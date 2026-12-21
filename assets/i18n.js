@@ -1,0 +1,407 @@
+/* Nokveth Chat — one file for every word the interface says.
+ * Arabic is the default. Adding a language means adding one block here.
+ */
+(function (global) {
+  'use strict';
+
+  var DICT = {
+    ar: {
+      'app.tagline': 'روم عام واحد. اسم وباسورد وبس.',
+      'auth.signin': 'تسجيل الدخول',
+      'auth.signup': 'إنشاء حساب',
+      'auth.username': 'الاسم',
+      'auth.password': 'الباسورد',
+      'auth.namePlaceholder': 'اسمك',
+      'auth.passPlaceholder': 'الباسورد بتاعك',
+      'auth.newPassPlaceholder': '6 حروف على الأقل',
+      'auth.repeatPass': 'اكتبه تاني',
+      'auth.signinBtn': 'دخول',
+      'auth.signupBtn': 'اعمل حساب',
+      'auth.ownerTitle': 'إعداد حساب المالك',
+      'auth.ownerNote': 'أول تشغيل · مفيش حسابات لسه',
+      'auth.ownerHint': 'حساب المالك اسمه دايمًا Nokveth وبيملك لوحة التحكم. اختار باسورد محدش يعرفه.',
+      'auth.ownerCreate': 'إنشاء حساب المالك',
+      'auth.foot': 'مفيش إيميل، مفيش جوجل، مفيش تحقق. بتفضل مسجل على الجهاز ده.',
+      'side.publicRoom': 'روم عام',
+      'side.online': 'أونلاين',
+      'side.members': 'الأعضاء',
+      'side.rooms': 'الرومات',
+      'side.direct': 'الخاص',
+      'side.noDm': 'مفيش محادثات خاصة',
+      'side.noMembers': 'مفيش حسابات لسه',
+      'side.nobody': 'مفيش حد تاني لسه',
+      'side.newRoom': 'روم جديد',
+      'side.profile': 'ملفي',
+      'side.deleteAccount': 'احذف حسابي',
+      'side.contactOwner': 'كلّم المالك',
+      'side.lock': 'قفل التطبيق',
+      'side.alerts': 'شغّل التنبيهات',
+      'side.themeDark': 'الثيم الغامق',
+      'side.themeLight': 'الثيم الفاتح',
+      'side.admin': 'لوحة التحكم',
+      'head.online': 'أونلاين · الكل شايف كل حاجة',
+      'head.sub': 'الكل شايف كل حاجة',
+      'composer.placeholder': 'اكتب رسالة',
+      'composer.send': 'إرسال',
+      'hero.line': 'روم عام واحد. كل اللي يفتح الموقع بيشوف كل رسالة فيه.',
+      'hero.start': 'ابدأ',
+      'owner.name': 'المالك',
+      'owner.tag': 'مميز',
+      'owner.sub': 'محادثة خاصة مع مالك الموقع',
+      'owner.placeholder': 'اكتب للمالك…',
+      'owner.empty': 'مفيش رسايل لسه. اكتب أول رسالة للمالك وهو هيرد عليك هنا.',
+      'composer.roomPlaceholder': 'اكتب في الروم',
+      'composer.dmPlaceholder': 'رسالة خاصة',
+      'composer.closed': 'الروم ده مقفول',
+      'composer.cantSend': 'مش مسموح لك تبعت هنا',
+      'msg.deleted': 'الرسالة دي اتحذفت',
+      'msg.burned': 'الرسالة دي احترقت',
+      'msg.burnSealed': 'رسالة محروقة · دوس مرة واحدة تفتحها',
+      'msg.whisper': 'همسة',
+      'msg.edited': 'معدّلة',
+      'msg.noMessages': 'مفيش رسايل لسه. اكتب حاجة.',
+      'msg.loadOlder': 'حمّل رسايل أقدم',
+      'msg.newMessages': 'رسايل جديدة ↓',
+      'hint.whisper': 'همسة: الرسالة دي تظهر لشخص واحد بس',
+      'hint.burn': 'بتحترق: تختفي بعد ما تتقرأ مرة واحدة',
+      'hint.schedule': 'مجدولة: تتبعت في الوقت اللي تختاره',
+      'sched.title': 'تبعت بعدين',
+      'sched.when': 'امتى',
+      'sched.button': 'جدول',
+      'sched.cancel': 'إلغاء',
+      'sched.cancelled': 'اتلغت.',
+      'sched.scheduled': 'اتجدولت لـ',
+      'sched.needText': 'اكتب الرسالة الأول، وبعدين اختار الوقت.',
+      'sched.tooSoon': 'اختار وقت بعد نص دقيقة على الأقل.',
+      'room.members': 'الأعضاء',
+      'room.permsNotePre': 'صلاحية الروم بتشيل بس. اللي العضو يقدر يبعته = صلاحية حسابه',
+      'room.permsAnd': 'و',
+      'room.permsNotePost': 'صلاحية الروم.',
+      'room.closedShort': 'مقفول',
+      'someone': 'حد',
+      'room.memberOne': 'عضو واحد',
+      'room.memberMany': 'أعضاء',
+      'room.youSupervisor': 'انت الـSupervisor',
+      'room.supervisor': 'مشرف',
+      'room.supervisorIntro': 'إنت المشرف على الروم دي. إنت اللي بتختار مين يدخلها، وإيه اللي كل واحد فيهم يقدر يبعته.',
+      'Today': 'النهاردة',
+      'dash.justNow': 'دلوقتي',
+      'dash.minAgo': '{n} دقيقة',
+      'dash.hAgo': '{n} ساعة',
+      'dash.reqSummary': '{n} طلب، منهم {open} لسه مفتوح. إنت الوحيد اللي بيقراهم.',
+      'Yesterday': 'امبارح',
+      'room.new': 'روم جديد',
+      'room.name': 'اسم الروم',
+      'room.create': 'اعمل الروم',
+      'room.settings': 'إعدادات الروم',
+      'room.close': 'اقفل الروم',
+      'room.delete': 'احذف الروم',
+      'room.addSomebody': 'ضيف حد',
+      'room.remove': 'شيل',
+      'room.done': 'تم',
+      'room.proOnly': 'الرومات لحسابات Pro. اطلب من المالك يشغّلها.',
+      'room.permsNote': 'صلاحية الروم بتشيل بس. اللي العضو يقدر يبعته = صلاحية حسابه AND صلاحية الروم.',
+      'room.supervisorNote': 'الـSupervisor بيبعت كل حاجة حسابه بيسمح بيها.',
+      'perm.chat': 'نص',
+      'perm.voiceNotes': 'فويس',
+      'perm.stickers': 'ستيكر',
+      'perm.images': 'صور',
+      'perm.videos': 'فيديو',
+      'perm.reply': 'رد',
+      'perm.reactions': 'رياكت',
+      'perm.off': 'مقفولة على الحساب نفسه',
+      'lang.label': 'اللغة',
+      'lang.ar': 'عربي',
+      'lang.en': 'English',
+      'lang.saved': 'اللغة اتغيرت.',
+      'common.cancel': 'إلغاء',
+      'common.save': 'حفظ',
+      'common.close': 'إغلاق',
+      'common.pick': 'اختار شخص…'
+    },
+    en: {
+      'app.tagline': 'One public room. Name and password, nothing else.',
+      'auth.signin': 'Sign in',
+      'auth.signup': 'Create account',
+      'auth.username': 'Username',
+      'auth.password': 'Password',
+      'auth.namePlaceholder': 'Your name',
+      'auth.passPlaceholder': 'Your password',
+      'auth.newPassPlaceholder': 'At least 6 characters',
+      'auth.repeatPass': 'Type it again',
+      'auth.signinBtn': 'Sign in',
+      'auth.signupBtn': 'Create account',
+      'auth.ownerTitle': 'Set up the owner account',
+      'auth.ownerNote': 'First run · no accounts exist yet',
+      'auth.ownerHint': 'The owner account is always named Nokveth and it owns the admin panel. Choose a password only you know.',
+      'auth.ownerCreate': 'Create owner account',
+      'auth.foot': 'No email, no Google, no verification. You stay signed in on this device.',
+      'side.publicRoom': 'Public room',
+      'side.online': 'Online',
+      'side.members': 'Members',
+      'side.rooms': 'Rooms',
+      'side.direct': 'Direct',
+      'side.noDm': 'No private chats yet',
+      'side.noMembers': 'No accounts yet',
+      'side.nobody': 'Nobody else yet',
+      'side.newRoom': 'New room',
+      'side.profile': 'My profile',
+      'side.deleteAccount': 'Delete my account',
+      'side.contactOwner': 'Contact the owner',
+      'side.lock': 'App lock',
+      'side.alerts': 'Turn on alerts',
+      'side.themeDark': 'Dark theme',
+      'side.themeLight': 'Light theme',
+      'side.admin': 'Admin panel',
+      'head.online': 'online · everyone sees everything',
+      'head.sub': 'Everyone sees everything',
+      'composer.placeholder': 'Message',
+      'composer.send': 'Send',
+      'hero.line': 'One public room. Everybody sees every message.',
+      'hero.start': 'Start',
+      'owner.name': 'The owner',
+      'owner.tag': 'Featured',
+      'owner.sub': 'A private conversation with the site owner',
+      'owner.placeholder': 'Write to the owner…',
+      'owner.empty': 'Nothing here yet. Write the first message and the owner answers here.',
+      'composer.roomPlaceholder': 'Message the room',
+      'composer.dmPlaceholder': 'Private message',
+      'composer.closed': 'This room is closed',
+      'composer.cantSend': 'You cannot send here',
+      'msg.deleted': 'This message was deleted',
+      'msg.burned': 'This message burned',
+      'msg.burnSealed': 'Burning message · tap once to open',
+      'msg.whisper': 'Whisper',
+      'msg.edited': 'edited',
+      'msg.noMessages': 'No messages yet. Say something.',
+      'msg.loadOlder': 'Load earlier messages',
+      'msg.newMessages': 'New messages ↓',
+      'hint.whisper': 'Whisper: only one person sees this message',
+      'hint.burn': 'Burning: it disappears once it has been opened',
+      'hint.schedule': 'Scheduled: it is sent at the time you pick',
+      'sched.title': 'Send later',
+      'sched.when': 'When',
+      'sched.button': 'Schedule',
+      'sched.cancel': 'Cancel',
+      'sched.cancelled': 'Cancelled.',
+      'sched.scheduled': 'Scheduled for ',
+      'sched.needText': 'Write the message first, then pick a time.',
+      'sched.tooSoon': 'Pick a time at least half a minute from now.',
+      'room.members': 'Members',
+      'room.permsNotePre': 'A room switch can only take away. What a person may send is their own account permission',
+      'room.permsAnd': 'and',
+      'room.permsNotePost': "this room's permission.",
+      'room.closedShort': 'closed',
+      'someone': 'someone',
+      'room.memberOne': '1 member',
+      'room.memberMany': 'members',
+      'room.youSupervisor': 'you are the Supervisor',
+      'room.supervisor': 'Supervisor',
+      'room.supervisorIntro': 'You are the Supervisor of this room. You choose who joins, and what each of them may send.',
+      'Today': 'Today',
+      'dash.justNow': 'just now',
+      'dash.minAgo': '{n} min ago',
+      'dash.hAgo': '{n} h ago',
+      'dash.reqSummary': '{n} requests, {open} still open. Only you can read them.',
+      'Yesterday': 'Yesterday',
+      'room.new': 'New room',
+      'room.name': 'Room name',
+      'room.create': 'Create room',
+      'room.settings': 'Room settings',
+      'room.close': 'Close the room',
+      'room.delete': 'Delete this room',
+      'room.addSomebody': 'Add somebody',
+      'room.remove': 'Remove',
+      'room.done': 'Done',
+      'room.proOnly': 'Rooms are for Pro accounts. Ask the owner to turn it on.',
+      'room.permsNote': 'A room switch can only take away. What a person may send is their own account permission and this room permission.',
+      'room.supervisorNote': 'The Supervisor can send everything his own account allows.',
+      'perm.chat': 'Chat',
+      'perm.voiceNotes': 'Voice notes',
+      'perm.stickers': 'Stickers',
+      'perm.images': 'Pictures',
+      'perm.videos': 'Video',
+      'perm.reply': 'Reply',
+      'perm.reactions': 'Reactions',
+      'perm.off': 'off on the account itself',
+      'lang.label': 'Language',
+      'lang.ar': 'عربي',
+      'lang.en': 'English',
+      'lang.saved': 'Language changed.',
+      'common.cancel': 'Cancel',
+      'common.save': 'Save',
+      'common.close': 'Close',
+      'common.pick': 'Pick a person…'
+    }
+  };
+
+  var current = 'ar';
+
+  function t(key, vars) {
+    var table = DICT[current] || DICT.ar;
+    var out = table[key];
+    if (out === undefined) out = (DICT.en[key] !== undefined ? DICT.en[key] : key);
+    if (vars) {
+      Object.keys(vars).forEach(function (k) {
+        out = out.replace(new RegExp('\\{' + k + '\\}', 'g'), vars[k]);
+      });
+    }
+    return out;
+  }
+
+  function setLang(lang) {
+    current = DICT[lang] ? lang : 'ar';
+    var html = document.documentElement;
+    html.setAttribute('lang', current);
+    html.setAttribute('dir', current === 'ar' ? 'rtl' : 'ltr');
+    document.body.classList.toggle('rtl', current === 'ar');
+    /* the direction of a mixed line is decided per line, so an English sentence
+       inside an Arabic page keeps its full stop in the right place */
+    if (document.body) {
+      if (current === 'ar') { paint(); translateTree(document.body); watch(); }
+      /* every Arabic word the pass put on the page goes back to English, so
+         the two directions are complete mirrors of each other */
+      else { restoreTree(document.body); paint(); }
+    }
+    return current;
+  }
+
+  function lang() { return current; }
+
+  /* every element that carries a data-i18n key, and every placeholder */
+  function paint(root) {
+    var scope = root || document;
+    Array.prototype.forEach.call(scope.querySelectorAll('[data-i18n]'), function (el) {
+      var key = el.getAttribute('data-i18n');
+      var text = t(key);
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.value = text;
+      else el.textContent = text;
+    });
+    Array.prototype.forEach.call(scope.querySelectorAll('[data-i18n-ph]'), function (el) {
+      el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph')));
+    });
+    Array.prototype.forEach.call(scope.querySelectorAll('[data-i18n-title]'), function (el) {
+      var text = t(el.getAttribute('data-i18n-title'));
+      el.setAttribute('title', text);
+      el.setAttribute('aria-label', text);
+    });
+  }
+
+  /* ---- the literal pass -------------------------------------------------
+   * The code still says "Delete message" and "No messages yet"; this walks what
+   * the page shows and swaps any exact English sentence for its Arabic line,
+   * including strings the code builds later. English is left untouched.
+   */
+  var LIT = global.NOKVETH_LITERALS || {};
+  var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CODE: 1, PRE: 1 };
+
+  function translateText(node) {
+    var raw = node.nodeValue;
+    if (!raw) return;
+    var text = raw.trim();
+    if (!text) return;
+    /* the English this node carried, kept once, so switching back to English
+       puts the page exactly as it was instead of leaving Arabic behind */
+    if (node.__nvOrig === undefined) node.__nvOrig = raw;
+    var hit = LIT[text];
+    if (hit === undefined) {
+      /* a label with a name glued to it: "Remove Khaled", "Ringing Mona" */
+      var keys = Object.keys(LIT);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (k.length > 3 && k.charAt(k.length - 1) === ' ' && text.indexOf(k) === 0) {
+          hit = LIT[k] + text.slice(k.length);
+          break;
+        }
+      }
+    }
+    if (hit === undefined) {
+      /* the small glued bits: "(you)", "Supervisor" inside a longer line */
+      var glued = raw.replace(/\s\(you\)/g, ' (انت)').replace(/\bSupervisor\b/g, 'مشرف');
+      if (glued !== raw) node.nodeValue = glued;
+      else node.__nvOrig = undefined;
+      return;
+    }
+    node.nodeValue = raw.replace(text, hit);
+  }
+
+  function translateTree(root) {
+    if (current !== 'ar') return;
+    var scope = root || document.body;
+    if (!scope) return;
+    var walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentNode;
+        if (!p || SKIP[p.nodeName]) return NodeFilter.FILTER_REJECT;
+        if (p.closest && p.closest('[data-no-i18n]')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var node, batch = [];
+    while ((node = walker.nextNode())) batch.push(node);
+    batch.forEach(translateText);
+    Array.prototype.forEach.call(scope.querySelectorAll('[placeholder]'), function (el) {
+      var v = el.getAttribute('placeholder');
+      if (LIT[v]) {
+        if (el.__nvOrigPh === undefined) el.__nvOrigPh = v;
+        el.setAttribute('placeholder', LIT[v]);
+      }
+    });
+    Array.prototype.forEach.call(scope.querySelectorAll('[title]'), function (el) {
+      var v = el.getAttribute('title');
+      if (LIT[v]) {
+        if (el.__nvOrigTitle === undefined) el.__nvOrigTitle = v;
+        el.setAttribute('title', LIT[v]);
+        el.setAttribute('aria-label', LIT[v]);
+      }
+    });
+  }
+
+  /* English mode: walk the page and give every node back the English it had
+     before the Arabic pass touched it */
+  function restoreTree(root) {
+    var scope = root || document.body;
+    if (!scope) return;
+    var walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, null);
+    var node, batch = [];
+    while ((node = walker.nextNode())) if (node.__nvOrig !== undefined) batch.push(node);
+    batch.forEach(function (n) {
+      if (n.__nvOrig !== undefined) { n.nodeValue = n.__nvOrig; n.__nvOrig = undefined; }
+    });
+    Array.prototype.forEach.call(scope.querySelectorAll('[placeholder]'), function (el) {
+      if (el.__nvOrigPh !== undefined) {
+        el.setAttribute('placeholder', el.__nvOrigPh);
+        el.__nvOrigPh = undefined;
+      }
+    });
+    Array.prototype.forEach.call(scope.querySelectorAll('[title]'), function (el) {
+      if (el.__nvOrigTitle !== undefined) {
+        el.setAttribute('title', el.__nvOrigTitle);
+        el.setAttribute('aria-label', el.__nvOrigTitle);
+        el.__nvOrigTitle = undefined;
+      }
+    });
+  }
+
+  var pending = null;
+  function scheduleTranslate() {
+    if (current !== 'ar' || pending) return;
+    pending = setTimeout(function () {
+      pending = null;
+      translateTree(document.body);
+    }, 60);
+  }
+
+  function watch() {
+    if (!global.MutationObserver || global.__nokvethI18nWatch) return;
+    global.__nokvethI18nWatch = true;
+    new MutationObserver(scheduleTranslate).observe(document.body, {
+      childList: true, subtree: true, characterData: true
+    });
+    document.addEventListener('DOMContentLoaded', scheduleTranslate);
+    setTimeout(scheduleTranslate, 0);
+  }
+
+  global.NokvethI18n = { t: t, setLang: setLang, lang: lang, paint: paint,
+    translate: translateTree, restore: restoreTree, watch: watch, dict: DICT };
+})(window);

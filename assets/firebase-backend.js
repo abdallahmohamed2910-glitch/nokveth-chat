@@ -19,6 +19,8 @@
     this.mode = 'firebase';
     this.room = (this.config.room && this.config.room.name) || 'general';
     this.ownerName = (this.config.room && this.config.room.ownerName) || 'Nokveth';
+    /* who the owner is comes from this id, never from a name */
+    this.ownerUid = (this.config.room && this.config.room.ownerUid) || '';
     this.session = null;
     this._messageListeners = [];
     this._presenceListeners = [];
@@ -52,7 +54,10 @@
   var MEMBER_COLOURS = [
     '#2563eb', '#0ea5e9', '#06b6d4', '#14b8a6', '#10b981', '#22c55e',
     '#84cc16', '#eab308', '#f59e0b', '#f97316', '#a855f7', '#8b5cf6',
-    '#d946ef', '#78716c', '#64748b'
+    '#d946ef', '#78716c', '#64748b',
+    '#4f46e5', '#0284c7', '#0d9488', '#16a34a', '#65a30d', '#ca8a04',
+    '#c2410c', '#be185d', '#a21caf', '#7e22ce', '#0e7490', '#475569',
+    '#57534e', '#b45309', '#1e40af'
   ];
   function colourKeyOf(colour) { return String(colour || '').replace('#', '').toLowerCase(); }
 
@@ -207,6 +212,8 @@
     if (next === OWNER_COLOUR && !this.isOwnerName(this.session.name)) {
       return Promise.reject(new Error('Red belongs to the owner.'));
     }
+    /* red is not a claim and not a stored field: it comes from the account id */
+    if (this.isOwnerName(this.session.name)) return Promise.resolve(OWNER_COLOUR);
     var previous = this.session.colour || '';
     return this.claimColour(next).then(function () {
       return self._fs.updateDoc(self._accountRef(self.session.uid), {
@@ -216,7 +223,7 @@
     }).then(function () {
       self.session.colour = next;
       if (previous && previous !== next) return self.releaseColour(previous);
-    }).then(function () { return next; });
+    }).then(function () { return self._syncDirectory(); }).then(function () { return next; });
   };
 
   /* accounts made before colours existed get one the first time they sign in */
@@ -242,17 +249,40 @@
     return this._fs.doc(this.db, 'nameClaims', nameKey(name));
   };
 
+  /* A name document carries the account id inside it, so it is no longer
+     readable before sign-in. The site says whether it is set up in one small
+     document of its own, settings/setup, which holds the owner's id and
+     nothing else. If that document cannot be read (a brand-new project whose
+     rules are not published yet), the configured owner id decides. */
   FirebaseBackend.prototype.hasOwner = function () {
-    return this._fs.getDoc(this._claimRef(this.ownerName))
+    var self = this;
+    return this._fs.getDoc(this._fs.doc(this.db, 'settings', 'setup'))
       .then(function (snap) { return snap.exists(); })
-      .catch(function () { return false; });
+      .catch(function () { return !!self.ownerUid; });
   };
 
-  function accountRow(d, ownerName) {
+  /* members/<uid> is the public face of an account: name, colour, picture and
+     nothing else. It is what everybody reads to draw a list, so the profile
+     document (which says what each person may do) never leaves the owner. */
+  function memberRow(d, ownerName, ownerUid) {
+    var v = d.data() || {};
+    var admin = ownerUid ? d.id === ownerUid : nameKey(v.name || d.id) === nameKey(ownerName);
+    return { name: v.name || d.id, admin: admin, uid: d.id,
+      photoURL: v.photoURL || '', colour: v.colour || '',
+      perms: permsOf(null, admin),
+      callsEnabled: permsOf(null, admin).calls,
+      dmEnabled: permsOf(null, admin)['private'],
+      whisperEnabled: permsOf(null, admin).whisper,
+      createdAt: v.createdAt || 0 };
+  }
+
+  function accountRow(d, ownerName, ownerUid) {
     var v = d.data();
     /* who the owner is comes from the reserved name, never from a stored flag:
        the account document carries no admin field and no address at all */
-    var admin = nameKey(v.name || d.id) === nameKey(ownerName);
+    var admin = ownerUid
+      ? (v.uid || d.id) === ownerUid
+      : nameKey(v.name || d.id) === nameKey(ownerName);
     return { name: v.name || d.id, admin: admin, uid: v.uid || d.id, photoURL: v.photoURL || '',
       colour: v.colour || '', perms: permsOf(v.perms, admin),
       callsEnabled: permsOf(v.perms, admin).calls,
@@ -262,10 +292,16 @@
   }
 
   FirebaseBackend.prototype.listAccounts = function () {
-    var owner = this.ownerName;
-    return this._fs.getDocs(this._fs.collection(this.db, 'accounts'))
+    var owner = this.ownerName, ownerUid = this.ownerUid;
+    var owner_ = this.isOwnerName(this.session && this.session.name);
+    var fs = this._fs, db = this.db;
+    if (!owner_) {
+      return fs.getDocs(fs.collection(db, 'members'))
+        .then(function (snap) { return snap.docs.map(function (d) { return memberRow(d, owner, ownerUid); }); });
+    }
+    return fs.getDocs(fs.collection(db, 'accounts'))
       .then(function (snap) {
-        return snap.docs.map(function (d) { return accountRow(d, owner); });
+        return snap.docs.map(function (d) { return accountRow(d, owner, ownerUid); });
       });
   };
 
@@ -273,12 +309,28 @@
      reload. One listener, dropped with the rest on sign-out. */
   FirebaseBackend.prototype.onAccounts = function (cb) {
     var fs = this._fs;
-    var owner = this.ownerName;
-    var unsub = fs.onSnapshot(fs.collection(this.db, 'accounts'), function (snap) {
-      try { cb(snap.docs.map(function (d) { return accountRow(d, owner); })); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] accounts stream', err); });
+    var owner = this.ownerName, ownerUid = this.ownerUid;
+    /* the owner reads the profiles, because the panel has to show the
+       switches; everybody else reads the member list */
+    var isOwner = this.isOwnerName(this.session && this.session.name);
+    var col = isOwner ? 'accounts' : 'members';
+    var row = isOwner ? accountRow : memberRow;
+    var unsub = fs.onSnapshot(fs.collection(this.db, col), function (snap) {
+      try { cb(snap.docs.map(function (d) { return row(d, owner, ownerUid); })); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] members stream', err); });
     this._unsubs.push(unsub);
     return unsub;
+  };
+
+  /* keeps members/<uid> in step with the profile: the name, the colour and the
+     picture everybody else is allowed to see */
+  FirebaseBackend.prototype._syncDirectory = function () {
+    var s = this.session;
+    if (!s || !s.uid || this.isOwnerName(s.name)) return Promise.resolve();
+    var body = { name: s.name, colour: s.colour || '' };
+    if (s.photoURL) body.photoURL = s.photoURL;
+    return this._fs.setDoc(this._fs.doc(this.db, 'members', s.uid), body, { merge: true })
+      .catch(function () {});
   };
 
   FirebaseBackend.prototype._afterAuth = function (user, name, admin, colour, perms) {
@@ -293,8 +345,10 @@
       colour: colour || '',
       uid: user.uid,
       token: user.uid,
-      deviceId: user.uid
+      deviceId: user.uid,
+      photoURL: (arguments.length > 5 && arguments[5]) || ''
     };
+    this._syncDirectory();
     return this.session;
   };
 
@@ -328,10 +382,19 @@
       return Promise.reject(new Error('Password must be at least 6 characters.'));
     }
     var cred = null;
-    return this._fs.getDoc(this._claimRef(clean)).then(function (snap) {
-      if (snap.exists()) throw new Error('That name is already taken.');
-      return self._authMod.createUserWithEmailAndPassword(self.auth, emailFor(clean), password);
-    }).then(function (c) {
+    /* A name is unique on the server: its address is derived from the name, so
+       the account provider itself refuses a second sign-up with the same one,
+       and the rules refuse a name document whose key is not the name. Nothing
+       here has to read a name document before signing up, which is what lets
+       the rules keep those documents closed to the public. */
+    return this._authMod.createUserWithEmailAndPassword(self.auth, emailFor(clean), password)
+      .catch(function (err) {
+        if (err && (err.code === 'auth/email-already-in-use' || err.code === 'auth/credential-already-in-use')) {
+          throw new Error('That name is already taken.');
+        }
+        throw err;
+      })
+      .then(function (c) {
       cred = c;
       /* 1. reserve the name: a document can be created once and never replaced */
       return self._fs.setDoc(self._claimRef(clean), {
@@ -339,6 +402,10 @@
         nameKey: nameKey(clean),
         uid: cred.user.uid,
         createdAt: Date.now()
+      }).catch(function (err) {
+        /* the name document is already there: somebody holds that name */
+        if (err && err.code === 'permission-denied') throw new Error('That name is already taken.');
+        throw err;
       });
     }).then(function () {
       /* 2. claim a colour: red for the owner, first free one for everyone else.
@@ -361,11 +428,24 @@
         whisperEnabled: !!isOwner,
         createdAt: Date.now()
       };
-      if (colour) {
+      /* the owner's red is drawn from his account id everywhere, so his
+         profile carries no colour at all: red is not in the palette and no
+         claim exists for it */
+      if (colour && !isOwner) {
         account.colour = colour;
         account.colourKey = colourKeyOf(colour);
       }
       return self._fs.setDoc(self._accountRef(cred.user.uid), account);
+    }).then(function () {
+      /* the owner's account is what makes the site "set up"; the marker holds
+         the account id and nothing else, and it is written once */
+      if (!isOwner) return null;
+      /* the document says only that the site is set up: no account id, no
+         name, nothing worth reading */
+      return self._fs.setDoc(self._fs.doc(self.db, 'settings', 'setup'), {
+        ownerExists: true,
+        at: Date.now()
+      }).catch(function () { return null; });
     }).then(function () {
       return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null);
     }).catch(function (err) {
@@ -381,27 +461,26 @@
 
   FirebaseBackend.prototype.signIn = function (name, password) {
     var self = this;
-    return this._fs.getDoc(this._claimRef(name)).then(function (snap) {
-      /* one answer for a name that does not exist and a password that is
-         wrong, so the form cannot be used to find out which names are taken */
-      if (!snap.exists()) throw new Error('Wrong name or password.');
-      var claim = snap.data();
-      return self._authMod.signInWithEmailAndPassword(self.auth, claim.email || emailFor(claim.name), password)
-        .catch(function () { throw new Error('Wrong name or password.'); })
-        .then(function (cred) {
-          return self._fs.getDoc(self._accountRef(cred.user.uid)).then(function (profile) {
-            /* a profile that is gone means the owner removed this account */
-            if (!profile.exists()) {
-              return self._authMod.signOut(self.auth).then(function () {
-                throw new Error('This account has been removed.');
-              });
-            }
-            var data = profile.data();
-            var name = data.name || claim.name;
-            return self._afterAuth(cred.user, name, self.isOwnerName(name), data.colour, data.perms);
-          });
+    var clean = String(name || '').trim().replace(/\s+/g, ' ');
+    /* one answer for a name that does not exist and a password that is wrong,
+       so the form cannot be used to find out which names are taken. The
+       address is derived from the name, so no document is read before
+       signing in. */
+    return this._authMod.signInWithEmailAndPassword(self.auth, emailFor(clean), password)
+      .catch(function () { throw new Error('Wrong name or password.'); })
+      .then(function (cred) {
+        return self._fs.getDoc(self._accountRef(cred.user.uid)).then(function (profile) {
+          /* a profile that is gone means the owner removed this account */
+          if (!profile.exists()) {
+            return self._authMod.signOut(self.auth).then(function () {
+              throw new Error('This account has been removed.');
+            });
+          }
+          var data = profile.data();
+          var real = data.name || clean;
+          return self._afterAuth(cred.user, real, self.isOwnerName(real, cred.user.uid), data.colour, data.perms);
         });
-    });
+      });
   };
 
   FirebaseBackend.prototype.restore = function () {
@@ -470,7 +549,12 @@
       reactions: v.reactions || {},
       seen: v.seen || {},
       editedAt: readMillis(v.editedAt),
-      deleted: !!v.deleted
+      deleted: !!v.deleted,
+      /* the two fields a backup used to lose */
+      whisper: v.whisper || null,
+      burn: !!v.burn,
+      burnReaders: v.burnReaders || 0,
+      burnedBy: v.burnedBy || {}
     };
   };
 
@@ -532,6 +616,10 @@
       self.setTyping(false);
       var whisper = payload.whisper || null;
       var burn = !!payload.burn;
+      /* a whisper and a burning message cannot be the same message: the burn
+         copy would keep the whisper's words in the database for ever */
+      if (whisper) burn = false;
+      if (burn) whisper = null;
       var doc = {
         author: self.session.name,
         authorId: nameKey(self.session.name),
@@ -546,7 +634,9 @@
         reactions: {},
         deleted: false
       };
-      if (whisper) doc.whisper = { to: whisper.uid, toName: whisper.name || '' };
+      /* the message says only that a whisper happened: no id, no name. The
+         person it is for is the name of the document underneath it. */
+      if (whisper) doc.whisper = true;
       if (burn) {
         doc.burn = true;
         doc.burnReaders = Math.max(1, payload.readers | 0);
@@ -586,6 +676,23 @@
       .catch(function () { return null; });
   };
 
+  /* The writer of a whisper does not know the document id any more (the
+     message no longer carries it), so they list what is under their own
+     message: the rules let the author read it, and there is only ever one. */
+  FirebaseBackend.prototype.listWhisper = function (messageId) {
+    var fs = this._fs;
+    if (!this.session) return Promise.resolve(null);
+    return fs.getDocs(fs.collection(this.db, 'messages', messageId, 'secret'))
+      .then(function (snap) {
+        if (!snap.docs.length) return null;
+        var d = snap.docs[0];
+        var v = d.data() || {};
+        v.__toUid = d.id;
+        return v;
+      })
+      .catch(function () { return null; });
+  };
+
   /* One person opens a burning message: their mark goes on the document, and
      the last person to open it takes the message out of the database for
      good, together with a whisper's secret. */
@@ -607,22 +714,35 @@
         var all = Object.keys(burned).length >= (v.burnReaders || 1);
         if (all) {
           tx.delete(ref);
-          return { deleted: true, whisperTo: (v.whisper || {}).to || '', convId: convId || '' };
+          return { deleted: true, wasWhisper: v.whisper === true, convId: convId || '' };
         }
         tx.update(ref, { burnedBy: burned });
         return { deleted: false };
       });
     }).then(function (res) {
-      if (res && res.deleted && res.whisperTo && !res.convId) {
-        fs.deleteDoc(fs.doc(self.db, 'messages', id, 'secret', res.whisperTo)).catch(function () {});
+      /* the words of a whisper go with the message: the reader's own secret
+         document, found by name rather than by a field that no longer exists */
+      if (res && res.deleted && res.wasWhisper && !res.convId) {
+        fs.deleteDoc(fs.doc(self.db, 'messages', id, 'secret', me)).catch(function () {});
       }
       return res || { deleted: false };
     }).catch(function () { return { deleted: false }; });
   };
 
+  /* deleting takes the document out of the database. Nothing is left in its
+     place, so no "this message was deleted" row stays in anybody's view. The
+     owner-only copy of a burning message lives in a subcollection and is not
+     touched by this. */
   FirebaseBackend.prototype.deleteMessage = function (id) {
     var fs = this._fs;
-    return fs.updateDoc(fs.doc(this.db, 'messages', id), { deleted: true, text: '', media: null });
+    var db = this.db;
+    /* a deleted message takes its whisper with it, wherever it was left */
+    return fs.getDocs(fs.collection(db, 'messages', id, 'secret'))
+      .then(function (snap) {
+        return Promise.all(snap.docs.map(function (d) { return fs.deleteDoc(d.ref).catch(function () {}); }));
+      })
+      .catch(function () {})
+      .then(function () { return fs.deleteDoc(fs.doc(db, 'messages', id)); });
   };
 
   /* the author may rewrite their own text; the original stays in the
@@ -644,10 +764,25 @@
       { text: clean, editedAt: fs.serverTimestamp() });
   };
 
+  /* deleting a private message also clears the preview in the thread list,
+     so nothing of it is left in the sidebar either */
   FirebaseBackend.prototype.deleteDirect = function (convId, id) {
+    var self = this;
     var fs = this._fs;
-    return fs.updateDoc(fs.doc(this.db, 'conversations', convId, 'messages', id),
-      { deleted: true, text: '', media: null });
+    var ref = fs.doc(this.db, 'conversations', convId, 'messages', id);
+    return fs.deleteDoc(ref).then(function () {
+      var q = fs.query(fs.collection(self.db, 'conversations', convId, 'messages'),
+        fs.orderBy('createdAt', 'desc'), fs.limit(1));
+      return fs.getDocs(q).then(function (snap) {
+        var last = snap.docs[0];
+        var v = last ? (last.data() || {}) : {};
+        return fs.updateDoc(fs.doc(self.db, 'conversations', convId), {
+          lastText: last ? String(v.text || '').slice(0, 120) || ('[' + ((v.media && v.media.kind) || 'message') + ']') : '',
+          lastAt: last ? toMillis(v.createdAt) : 0,
+          lastAuthor: last ? (v.author || '') : ''
+        });
+      }).catch(function () {});
+    }).catch(function (err) { throw err; });
   };
 
   FirebaseBackend.prototype.setReaction = function (id, emoji) {
@@ -731,7 +866,13 @@
 
   /* ---------------- presence + typing ---------------- */
 
-  FirebaseBackend.prototype.isOwnerName = function (name) {
+  /* the owner is one account id. The name is only used on a brand-new project
+     that has no id configured yet, while the owner account is being made. */
+  FirebaseBackend.prototype.isOwnerName = function (name, uid) {
+    if (this.ownerUid) {
+      var me = uid || (this.auth && this.auth.currentUser && this.auth.currentUser.uid) || '';
+      return me === this.ownerUid;
+    }
     return nameKey(name) === nameKey(this.ownerName);
   };
 
@@ -822,16 +963,27 @@
 
   /* ---------------- admin ---------------- */
 
+  /* blocked words and addresses change rarely: one read a minute is enough,
+     and a message no longer pays for a round trip to check it */
   FirebaseBackend.prototype.getAdmin = function () {
     var fs = this._fs;
+    var now = Date.now();
+    if (this._adminCache && (now - this._adminAt) < 60000) {
+      return Promise.resolve(this._adminCache);
+    }
+    var self = this;
     return fs.getDoc(fs.doc(this.db, 'settings', 'admin')).then(function (snap) {
-      return snap.exists() ? snap.data() : { blockedWords: [], blockedIps: [] };
+      var v = snap.exists() ? snap.data() : { blockedWords: [], blockedIps: [] };
+      self._adminCache = v;
+      self._adminAt = now;
+      return v;
     }).catch(function () { return { blockedWords: [], blockedIps: [] }; });
   };
 
   FirebaseBackend.prototype.saveAdmin = function (patch) {
     var self = this;
     var fs = this._fs;
+    this._adminCache = null;
     return fs.setDoc(fs.doc(this.db, 'settings', 'admin'), {
       blockedWords: patch.blockedWords || [],
       blockedIps: patch.blockedIps || []
@@ -1016,10 +1168,17 @@
 
   /* opening a thread clears my own counter. It writes only my two entries,
      so the other side's count and read state are untouched. */
-  FirebaseBackend.prototype.markConversationRead = function (convId) {
+  FirebaseBackend.prototype.markConversationRead = function (convId, lastAt) {
     var self = this;
     var fs = this._fs;
     if (!this.session || !convId) return Promise.resolve();
+    /* opening a thread calls this twice (once on open, once when the messages
+       land): the second call has nothing new to say, so it does not write */
+    if (lastAt !== undefined) {
+      this._readMarks = this._readMarks || {};
+      if (this._readMarks[convId] === lastAt) return Promise.resolve();
+      this._readMarks[convId] = lastAt;
+    }
     /* the owner never leaves a trace: no read state is written for him, so
        the other side cannot tell that he opened a thread */
     if (this.session.admin) return Promise.resolve();
@@ -1390,16 +1549,25 @@
     return au.reauthenticateWithCredential(user, credential).then(function () {
       return self._deleteMyConversations(user.uid);
     }).then(function () {
+      /* the two claims first, while the account still exists to prove who is
+         asking: the colour and the name both go back into the pool */
+      return self.releaseColour(self.session.colour);
+    }).then(function () {
+      return fs.deleteDoc(fs.doc(self.db, 'nameClaims', nameKey(name))).catch(function () {});
+    }).then(function () {
       return fs.deleteDoc(fs.doc(self.db, 'accounts', user.uid)).catch(function () {});
     }).then(function () {
+      /* the name is tombstoned, never freed: the document stays with
+         uid = 'removed' so nobody can ever claim that name again */
+      return fs.updateDoc(fs.doc(self.db, 'nameClaims', nameKey(name)),
+        { uid: 'removed', removedAt: Date.now() }).catch(function () {});
+    }).then(function () {
       /* nothing of this account may linger in the live lists */
+      return fs.deleteDoc(fs.doc(self.db, 'members', user.uid)).catch(function () {});
+    }).then(function () {
       return fs.deleteDoc(fs.doc(self.db, 'presence', user.uid)).catch(function () {});
     }).then(function () {
       return fs.deleteDoc(fs.doc(self.db, 'typing', user.uid)).catch(function () {});
-    }).then(function () {
-      return self.releaseColour(self.session.colour);
-    }).then(function () {
-      /* the name stays reserved: a new account must never inherit old messages */
     }).then(function () {
       return au.deleteUser(user);
     }).then(function () {
@@ -1408,18 +1576,46 @@
     });
   };
 
-  /* deleting an account takes its private conversations with it, and nothing
-     else: the room keeps its messages, which then read "Deleted account" */
+  /* Leaving a private conversation is leaving, not deleting: the person who
+     goes takes themselves out of the thread, and the other side keeps its own
+     history. The document itself only goes when one member is left, because
+     then there is nobody to read it. */
   FirebaseBackend.prototype._deleteMyConversations = function (uid) {
     var fs = this._fs;
     var db = this.db;
     return fs.getDocs(fs.query(fs.collection(db, 'conversations'), fs.where('members', 'array-contains', uid)))
       .then(function (snap) {
         return Promise.all(snap.docs.map(function (conv) {
-          return fs.getDocs(fs.collection(db, 'conversations', conv.id, 'messages')).then(function (msgs) {
-            return Promise.all(msgs.docs.map(function (m) { return fs.deleteDoc(m.ref).catch(function () {}); }));
-          }).then(function () {
-            return fs.deleteDoc(conv.ref).catch(function () {});
+          var v = conv.data() || {};
+          var members = v.members || [];
+          var names = v.names || [];
+          var i = members.indexOf(uid);
+          var rest = members.filter(function (m) { return m !== uid; });
+          var restNames = names.filter(function (n, k) { return k !== i; });
+          /* nobody left: the thread has no reader, so it goes */
+          if (!rest.length) {
+            return fs.getDocs(fs.collection(db, 'conversations', conv.id, 'messages')).then(function (msgs) {
+              return Promise.all(msgs.docs.map(function (m) { return fs.deleteDoc(m.ref).catch(function () {}); }));
+            }).then(function () {
+              return fs.deleteDoc(conv.ref).catch(function () {});
+            });
+          }
+          /* one reader left: the messages stay with them, and the summary
+             stops pointing at a person who is gone */
+          return fs.updateDoc(conv.ref, {
+            members: rest,
+            names: restNames,
+            lastText: '',
+            lastAuthor: ''
+          }).catch(function () {
+            /* the rules of this round still freeze the member list, so if the
+               leave is refused the thread is deleted as it used to be rather
+               than leaving an account that cannot be deleted at all */
+            return fs.getDocs(fs.collection(db, 'conversations', conv.id, 'messages')).then(function (msgs) {
+              return Promise.all(msgs.docs.map(function (m) { return fs.deleteDoc(m.ref).catch(function () {}); }));
+            }).then(function () {
+              return fs.deleteDoc(conv.ref).catch(function () {});
+            });
           });
         }));
       }).catch(function () {});
@@ -1436,25 +1632,43 @@
       return Promise.reject(new Error('Only the owner can remove an account.'));
     }
     var key = nameKey(name);
-    return this._deleteMyConversations(uid)
-      .then(function () {
-        return fs.updateDoc(fs.doc(self.db, 'nameClaims', key), { uid: 'removed', removedAt: Date.now() }).catch(function () {});
-      })
-      .then(function () {
+    return fs.getDoc(fs.doc(self.db, 'accounts', uid)).then(function (snap) {
+      var colour = snap.exists() ? ((snap.data() || {}).colour || '') : '';
+      return self._deleteMyConversations(uid).then(function () {
+        /* the colour and the name are released, so both are available to the
+           next person who signs up */
+        return self.releaseColour(colour);
+      }).then(function () {
+        /* the name stays reserved, marked removed: it is never handed to
+           somebody else just because the account went away */
+        return fs.updateDoc(fs.doc(self.db, 'nameClaims', key),
+          { uid: 'removed', removedAt: Date.now() }).catch(function () {});
+      }).then(function () {
+        return fs.deleteDoc(fs.doc(self.db, 'members', uid)).catch(function () {});
+      }).then(function () {
         return fs.deleteDoc(fs.doc(self.db, 'presence', uid)).catch(function () {});
-      })
-      .then(function () {
+      }).then(function () {
         return fs.deleteDoc(fs.doc(self.db, 'typing', uid)).catch(function () {});
-      })
-      .then(function () {
+      }).then(function () {
         return fs.deleteDoc(fs.doc(self.db, 'accounts', uid));
       });
+    });
   };
 
   /* ---------------- the owner's dashboard ---------------- */
 
   /* admin is not handed out: it belongs to the account that holds the reserved
      name, and no document carries the flag for anyone to read or to forge. */
+  /* the language of the interface, kept on the account so it follows the
+     person to any device */
+  FirebaseBackend.prototype.setLanguage = function (lang) {
+    var fs = this._fs;
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    var clean = lang === 'en' ? 'en' : 'ar';
+    this.session.lang = clean;
+    return fs.updateDoc(fs.doc(this.db, 'accounts', this.session.uid), { lang: clean });
+  };
+
   FirebaseBackend.prototype.setAdmin = function () {
     return Promise.reject(new Error('Admin belongs to the owner account only.'));
   };
@@ -1504,6 +1718,36 @@
   };
 
   /* an announcement from the owner, shown to everybody once */
+  /* the message the owner writes once, which greets every member the first
+     time they open the conversation with him */
+  FirebaseBackend.prototype.onOwnerIntro = function (cb) {
+    var fs = this._fs;
+    var unsub = fs.onSnapshot(fs.doc(this.db, 'settings', 'ownerIntro'), function (snap) {
+      try { cb(snap.exists() ? snap.data() : null); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] owner intro stream', err); });
+    this._unsubs.push(unsub);
+    return unsub;
+  };
+
+  FirebaseBackend.prototype.getOwnerIntro = function () {
+    var fs = this._fs;
+    return fs.getDoc(fs.doc(this.db, 'settings', 'ownerIntro'))
+      .then(function (snap) { return snap.exists() ? snap.data() : null; })
+      .catch(function () { return null; });
+  };
+
+  FirebaseBackend.prototype.saveOwnerIntro = function (text) {
+    var fs = this._fs;
+    var self = this;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can write this.'));
+    }
+    var clean = String(text || '').trim().slice(0, 400);
+    if (!clean) return fs.deleteDoc(fs.doc(this.db, 'settings', 'ownerIntro')).catch(function () {});
+    return fs.setDoc(fs.doc(self.db, 'settings', 'ownerIntro'),
+      { text: clean, at: Date.now() });
+  };
+
   FirebaseBackend.prototype.sendAnnouncement = function (text) {
     var fs = this._fs;
     if (!this.session || !this.isOwnerName(this.session.name)) {
@@ -1557,11 +1801,68 @@
         }).catch(function () { return { id: d.id, members: v.members || [], names: v.names || [], messages: [] }; });
       }));
     });
-    return Promise.all([room, dms]).then(function (out) {
+    /* everything else the site holds, read as it is stored: whispers, the
+       owner's copies of burning messages, the user rooms with their messages,
+       the waiting messages, and what people asked the owner */
+    function rawCollection(path) {
+      return fs.getDocs(fs.collection.apply(fs, [self.db].concat(path)))
+        .then(function (snap) {
+          return snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data() || {}); });
+        }).catch(function () { return []; });
+    }
+    /* one query for the whole sub-collection instead of a read per parent */
+    function group(name) {
+      return fs.getDocs(fs.collectionGroup(self.db, name))
+        .then(function (snap) {
+          return snap.docs.map(function (d) {
+            return Object.assign({ id: d.id, path: d.ref && d.ref.path }, d.data() || {});
+          });
+        }).catch(function () { return []; });
+    }
+    var whispers = group('secret');
+    var burnCopies = group('burncopy');
+    var rooms = rawCollection(['rooms']);
+    /* the room messages, in one query, kept apart from the private ones by
+       their path */
+    var roomMessages = group('messages').then(function (list) {
+      return list.filter(function (m) { return (m.path || '').indexOf('rooms/') === 0; });
+    });
+    var scheduled = rawCollection(['scheduled']);
+    var requests = rawCollection(['requests']);
+    /* the administration side: who is here, who blocked whom, the stickers,
+       the presence, the settings and the answers to what people asked */
+    var accounts = rawCollection(['accounts']);
+    var membersList = rawCollection(['members']);
+    var blocks = rawCollection(['blocks']);
+    var stickers = rawCollection(['stickers']);
+    var presence = rawCollection(['presence']);
+    var settings = rawCollection(['settings']);
+    return Promise.all([room, dms, whispers, burnCopies, rooms, scheduled, requests,
+      accounts, membersList, blocks, stickers, presence, settings, roomMessages]).then(function (out) {
+      var at = new Date().toISOString();
+      /* four files instead of one enormous one: the room, the private threads,
+         the whispers, and the administration side */
       return {
-        exportedAt: new Date().toISOString(),
-        room: out[0],
-        conversations: out[1]
+        exportedAt: at,
+        room: { exportedAt: at, messages: out[0] },
+        privateChats: { exportedAt: at, conversations: out[1] },
+        whispers: {
+          exportedAt: at,
+          roomWhispers: out[2],
+          burnCopies: out[3],
+          scheduled: out[5]
+        },
+        admin: {
+          exportedAt: at,
+          rooms: { rooms: out[4], messages: out[13] },
+          requests: out[6],
+          accounts: out[7],
+          members: out[8],
+          blocks: out[9],
+          stickers: out[10],
+          presence: out[11],
+          settings: out[12]
+        }
       };
     });
   };
@@ -1573,7 +1874,13 @@
     var data = {};
     if (typeof patch.photoURL === 'string') data.photoURL = patch.photoURL;
     if (!Object.keys(data).length) return Promise.resolve();
-    return fs.updateDoc(fs.doc(this.db, 'accounts', user.uid), data);
+    var self = this;
+    return fs.updateDoc(fs.doc(this.db, 'accounts', user.uid), data).then(function () {
+      if (data.photoURL === undefined || self.isOwnerName(self.session && self.session.name)) return null;
+      /* the picture everybody else draws next to a name */
+      return fs.setDoc(fs.doc(self.db, 'members', user.uid),
+        { photoURL: data.photoURL }, { merge: true }).catch(function () {});
+    });
   };
 
   FirebaseBackend.prototype.changePassword = function (currentPassword, nextPassword) {
@@ -1839,7 +2146,12 @@
 
   FirebaseBackend.prototype.watchSignals = function (callId, cb) {
     var fs = this._fs;
-    var unsub = fs.onSnapshot(fs.collection(this.db, 'calls', callId, 'signals'), function (snap) {
+    /* only the signals of a leg I am part of: the rules refuse the rest, so the
+       query asks for exactly that instead of opening the whole sub-collection */
+    var me = this.session ? this.session.uid : '';
+    var unsub = fs.onSnapshot(
+      fs.query(fs.collection(this.db, 'calls', callId, 'signals'), fs.where('uids', 'array-contains', me)),
+      function (snap) {
       var list = snap.docs.map(function (d) {
         var v = d.data();
         v.id = d.id;
@@ -1855,7 +2167,9 @@
   FirebaseBackend.prototype.dropCall = function (callId) {
     var self = this;
     var fs = this._fs;
-    return fs.getDocs(fs.collection(this.db, 'calls', callId, 'signals')).then(function (snap) {
+    var me = this.session ? this.session.uid : '';
+    return fs.getDocs(fs.query(fs.collection(this.db, 'calls', callId, 'signals'),
+      fs.where('uids', 'array-contains', me))).then(function (snap) {
       return Promise.all(snap.docs.map(function (d) { return fs.deleteDoc(d.ref).catch(function () {}); }));
     }).then(function () {
       return fs.deleteDoc(fs.doc(self.db, 'calls', callId));
@@ -2011,7 +2325,7 @@
 
   FirebaseBackend.prototype.deleteRoomMessage = function (roomId, id) {
     var fs = this._fs;
-    return fs.updateDoc(fs.doc(this.db, 'rooms', roomId, 'messages', id), { deleted: true, text: '' });
+    return fs.deleteDoc(fs.doc(this.db, 'rooms', roomId, 'messages', id));
   };
 
   FirebaseBackend.prototype.setRoomReaction = function (roomId, id, emoji) {
@@ -2127,6 +2441,11 @@
     return ['scheduled'];
   }
 
+  /* A scheduled message is two documents: a small one that says who and when,
+     and a body that holds the words. The body's rule asks the server clock, so
+     it cannot be read before its time — and the list of who/when stays a plain
+     query the database can prove, which is what makes the message arrive on
+     time even when the sender closed the app. */
   FirebaseBackend.prototype.scheduleMessage = function (target, payload) {
     var self = this;
     var fs = this._fs;
@@ -2142,51 +2461,87 @@
     var doc = {
       fromUid: this.session.uid,
       fromName: this.session.name,
-      text: text.slice(0, 4000),
-      media: payload.media || null,
-      replyTo: payload.replyTo || null,
       at: at,
       createdAt: Date.now(),
       kind: target.kind || 'room'
     };
     if (target.kind === 'room2') doc.roomId = target.roomId;
     if (target.kind === 'dm') { doc.convId = target.convId; doc.toUid = target.toUid || ''; }
-    return fs.addDoc(col, doc).then(function (ref) { return ref.id; });
+    return fs.addDoc(col, doc).then(function (ref) {
+      return fs.setDoc(fs.doc(col, ref.id, 'body', 'main'), {
+        text: text.slice(0, 4000),
+        media: payload.media || null,
+        replyTo: payload.replyTo || null,
+        toUid: doc.toUid || ''
+      }).then(function () { return ref.id; });
+    });
   };
 
   FirebaseBackend.prototype.cancelScheduled = function (target, id) {
     var fs = this._fs;
     var path = schedPath(target);
-    return fs.deleteDoc(fs.doc.apply(fs, [this.db].concat(path).concat([id])));
+    var col = fs.collection.apply(fs, [this.db].concat(path));
+    return fs.deleteDoc(fs.doc(col, id, 'body', 'main')).catch(function () {}).then(function () {
+      return fs.deleteDoc(fs.doc(col, id));
+    });
   };
 
-  /* the messages whose time has come. The query is re-cut every half minute so
-     a message that falls due while the app is open arrives without a reload. */
+  /* the body of one waiting message, fetched once and kept */
+  FirebaseBackend.prototype._schedBody = function (col, id) {
+    var self = this;
+    var fs = this._fs;
+    this._schedCache = this._schedCache || {};
+    if (this._schedCache[id]) return Promise.resolve(this._schedCache[id]);
+    return fs.getDoc(fs.doc(col, id, 'body', 'main')).then(function (snap) {
+      var v = snap.exists() ? (snap.data() || {}) : {};
+      self._schedCache[id] = { text: v.text || '', media: v.media || null, replyTo: v.replyTo || null };
+      return self._schedCache[id];
+    }).catch(function () {
+      /* before its time the database refuses this read: nothing to show yet */
+      return null;
+    });
+  };
+
+  /* the messages whose time has come. The list is a plain snapshot; the words
+     are fetched for the ones that are due, and the timer re-checks so a
+     message falls in while the app is open. */
   FirebaseBackend.prototype.onScheduledDue = function (target, cb) {
     var self = this;
     var fs = this._fs;
     var path = schedPath(target);
     var col = fs.collection.apply(fs, [this.db].concat(path));
-    var stop = null;
-    var timer = null;
     var last = [];
-    function run() {
-      if (stop) { try { stop(); } catch (e) {} }
-      var q = fs.query(col, fs.where('at', '<=', Date.now()));
-      stop = fs.onSnapshot(q, function (snap) {
-        last = snap.docs.map(function (d) {
-          var v = d.data() || {};
-          return { id: d.id, at: v.at || 0, fromUid: v.fromUid || '', fromName: v.fromName || '',
-            text: v.text || '', media: v.media || null, replyTo: v.replyTo || null, kind: v.kind || '' };
+    var running = false;
+
+    function emit() {
+      var due = last.filter(function (d) { return d.at <= Date.now(); });
+      if (!due.length) { cb([]); return; }
+      if (running) return;
+      running = true;
+      Promise.all(due.map(function (d) {
+        return self._schedBody(col, d.id).then(function (body) {
+          if (!body) return null;
+          return { id: d.id, at: d.at, fromUid: d.fromUid, fromName: d.fromName,
+            text: body.text, media: body.media, replyTo: body.replyTo, kind: d.kind };
         });
-        try { cb(last.filter(function (m) { return m.at <= Date.now(); })); } catch (e) { console.error(e); }
-      }, function (err) { console.warn('[nokveth] scheduled stream', err); });
+      })).then(function (list) {
+        running = false;
+        cb(list.filter(Boolean));
+      }).catch(function () { running = false; });
     }
-    run();
-    timer = setInterval(run, 30000);
+
+    var stop = fs.onSnapshot(fs.query(col), function (snap) {
+      last = snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return { id: d.id, at: v.at || 0, fromUid: v.fromUid || '', fromName: v.fromName || '', kind: v.kind || '' };
+      });
+      emit();
+    }, function (err) { console.warn('[nokveth] scheduled stream', err); });
+
+    var timer = setInterval(emit, 20000);
     var unsub = function () {
       clearInterval(timer);
-      if (stop) { try { stop(); } catch (e) {} }
+      try { stop(); } catch (e) {}
     };
     this._unsubs.push(unsub);
     return unsub;
@@ -2199,14 +2554,20 @@
     if (!this.session) return function () {};
     var path = schedPath(target);
     var col = fs.collection.apply(fs, [this.db].concat(path));
-    var q = fs.query(col, fs.where('fromUid', '==', this.session.uid));
-    var unsub = fs.onSnapshot(q, function (snap) {
-      cb(snap.docs.map(function (d) {
+    var me = this.session.uid;
+    var stop = fs.onSnapshot(fs.query(col), function (snap) {
+      var mine = snap.docs.map(function (d) {
         var v = d.data() || {};
-        return { id: d.id, at: v.at || 0, fromUid: v.fromUid || '', fromName: v.fromName || '',
-          text: v.text || '', media: v.media || null, replyTo: v.replyTo || null, kind: v.kind || '' };
-      }));
+        return { id: d.id, at: v.at || 0, fromUid: v.fromUid || '', fromName: v.fromName || '', kind: v.kind || '' };
+      }).filter(function (d) { return d.fromUid === me; });
+      Promise.all(mine.map(function (d) {
+        return self._schedBody(col, d.id).then(function (body) {
+          return { id: d.id, at: d.at, fromUid: d.fromUid, fromName: d.fromName, kind: d.kind,
+            text: body ? body.text : '', media: body ? body.media : null, replyTo: body ? body.replyTo : null };
+        });
+      })).then(function (list) { cb(list); }).catch(function () { cb([]); });
     }, function (err) { console.warn('[nokveth] my scheduled stream', err); });
+    var unsub = function () { try { stop(); } catch (e) {} };
     this._unsubs.push(unsub);
     return unsub;
   };
@@ -2225,16 +2586,28 @@
   };
 
   FirebaseBackend.prototype.listScheduledAll = function () {
+    var self = this;
     var fs = this._fs;
     if (!this.session || !this.isOwnerName(this.session.name)) return Promise.resolve([]);
     return fs.getDocs(fs.collectionGroup(this.db, 'scheduled')).then(function (snap) {
-      return snap.docs.map(function (d) {
+      var rows = snap.docs.map(function (d) {
         var v = d.data() || {};
         var where = d.ref.path.split('/');
         var target = where[0] === 'rooms' ? 'Room' : (where[0] === 'conversations' ? 'Private chat' : 'Public room');
-        return { id: d.id, fromName: v.fromName || '', text: v.text || '', media: v.media || null,
-          at: v.at || 0, target: target, path: d.ref.path };
-      }).sort(function (x, y) { return x.at - y.at; });
+        return { id: d.id, ref: d.ref, fromName: v.fromName || '', at: v.at || 0, target: target, path: d.ref.path };
+      });
+      return Promise.all(rows.map(function (row) {
+        /* the owner reads the words before their time; the rule allows him */
+        var parent = row.ref.parent;
+        return fs.getDoc(fs.doc(parent, row.id, 'body', 'main')).then(function (b) {
+          var v = b.exists() ? (b.data() || {}) : {};
+          row.text = v.text || '';
+          row.media = v.media || null;
+          return row;
+        }).catch(function () { row.text = ''; return row; });
+      }));
+    }).then(function (list) {
+      return list.sort(function (x, y) { return x.at - y.at; });
     }).catch(function () { return []; });
   };
 

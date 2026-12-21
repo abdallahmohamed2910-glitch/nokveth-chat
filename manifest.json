@@ -1,17 +1,24 @@
 {
   "id": "/nokveth-chat/",
+  "lang": "ar",
+  "dir": "rtl",
   "name": "Nokveth Chat",
   "short_name": "Nokveth",
   "description": "One public room. Name and password only.",
-  "lang": "en",
-  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
   "background_color": "#08080a",
   "theme_color": "#ff2b3d",
-  "categories": ["social", "communication"],
+  "categories": [
+    "social",
+    "communication"
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -59,7 +66,12 @@
       "name": "Open the room",
       "short_name": "Room",
       "url": "./",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

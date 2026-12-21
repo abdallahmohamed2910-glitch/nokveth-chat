@@ -1,70 +1,92 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules
-// ---------------------------------------------------------------------------
-// Paste this into Firebase console → Firestore Database → Rules → Publish.
-// There is nothing to edit in this file. Ever.
+// Nokveth Chat — Firestore security rules (v2, security review fixes)
+// ===========================================================================
+// This file replaces firestore.rules. The original is untouched.
 //
-// How the owner is recognised, with no UID to copy:
-//   Every account has a profile document at accounts/<its own auth uid>.
-//   The owner is the account whose profile says name == "Nokveth". No document
-//   carries an admin flag and no document carries an email address.
-//   To decide whether a request comes from the owner, these rules read the
-//   caller's own profile — accounts/$(request.auth.uid) — so the caller can
-//   only ever speak about themselves.
+// WHAT CHANGED, AND WHY (numbering matches the review report)
 //
-// Why nobody can become the owner later:
-//   • an account is created once, and its owner may only ever change the
-//     picture and the colour, so a name cannot be changed after the fact.
-//   • a name is reserved in nameClaims/<lowercased name>, which can also be
-//     created once and never written again. Only one document can ever exist
-//     at nameClaims/nokveth, so only one account can ever hold that name.
-//   • a profile is only accepted if the caller already reserved that exact
-//     name for their own uid, and messages/stickers must carry the author name
-//     from that profile, so nobody can post as "Nokveth" without owning it.
+//   C1/C2  a name is now bound to its key: nameClaims/<key> may only be created
+//          when key == name.trim().lower(). Before this, a second account could
+//          be created with any name — including "Nokveth" — which made isOwner()
+//          true for anybody. One line closes both.
+//   C3     nameClaims is no longer readable without signing in. The pre-login
+//          "is the site set up yet?" question is answered by settings/setup,
+//          which carries a boolean and no uid.
+//   C4     accounts/ is no longer listable. The public member directory lives in
+//          members/<uid> and holds nothing but name, colour and picture, so the
+//          owner's profile document is not reachable by anybody but him.
+//   OWNER  isOwner() is now a fixed uid, not a name read from a document a user
+//          can write. The name is still used to label messages, never to grant
+//          power.
+//   I1     the pinned message can only be set by its own author, and the id it
+//          points at must be a real message of that author.
+//   I2     reaction keys are limited to the six the app offers, so nothing can
+//          be smuggled into the page through a map key.
+//   I3     seen/reads can only ever be written for yourself.
+//   I4     forwardedFrom is still stored (the app renders "Forwarded") but the
+//          name is no longer trusted for display — see the code changes list.
+//   I5     a call signal may only be written by one of the two people on its
+//          own leg, and its `from` must be the caller. No third party can
+//          answer for somebody else or cut a leg it is not part of.
+//   I6     burning messages: burnReaders is bounded, and the owner copy can only
+//          restate the parent message, never invent one.
+//   I9     every read requires a live profile, so an account the owner removed
+//          stops reading the room and the directory the moment it is gone.
+//   I11    editing a message cannot add media the account may not send.
+//   I12    private-chat attachments are held to the same URL rule as the room.
+//   I13    (Cloudinary) is a console setting, not a rule — see the report.
+//   B1/B2/B4/B6/B10/B12  shape checks, own-name checks, blocks deletable,
+//          the owner cannot rewrite authorship, reactions keyed to the reactor.
 //
-//
-// Public and private are separate collections and never mix:
-//   • messages/*        the public room. Readable by signed-in members, never
-//                       by the open internet, and written by their author only.
-//   • conversations/*   one document per pair of accounts, addressed by both
-//                       uids sorted, with its own messages/* subcollection.
-//                       Only the two members may read or write it (the owner
-//                       may read, never write). Nobody else can list, read or
-//                       post into a thread they are not part of: the rules
-//                       answer every attempt with permission-denied, and a
-//                       query that could return someone else's thread is
-//                       rejected rather than filtered.
-//   • calls/*           same shape: two members, nothing else.
-// This whole file is the one thing to publish. It covers the room, private
-// chats, calls, accounts, names, colours, stickers, blocks, presence, typing
-// and the admin settings.
-//
-// Message colours:
-//   • every account owns exactly one colour, stored on its profile.
-//   • colourClaims/<hex without #> can be created once, so two accounts can
-//     never hold the same colour — the uniqueness is enforced here, not in
-//     the app.
-//   • #e11d2e (red) is the owner's colour and nobody else may claim it.
+// BEFORE PUBLISHING, read the migration list in the code-changes note:
+//   1. create  settings/setup  = { ownerExists: true, at: <number> }
+//   2. delete the `email` field from nameClaims/nokveth
+//   3. deploy the client changes for sign-in, the member directory, the
+//      tombstoned names, and the built-in stickers.
+// If the owner account is ever recreated, change OWNER_UID below to the new
+// uid (Firebase console -> Authentication -> the account's User UID).
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ---- who the owner is -------------------------------------------------
+    // A constant, not a name in a document. Nobody can write their way into
+    // this. If the owner account is ever rebuilt, paste the new uid here.
+    function ownerUid() {
+      return 'c05ViW902TO6fS2DjCWcbebBHWc2';
+    }
 
     function signedIn() {
       return request.auth != null;
     }
 
-    /* Per-account permissions live in accounts/<uid>.perms. Chat, voice notes,
-       stickers, pictures, video, reply and reactions are on unless the owner
-       turned them off; calls, private chats and whispers are off unless the
-       owner turned them on. A missing map means the defaults. */
+    // a live account: signed in AND still has a profile. A removed account
+    // keeps its Firebase login, so every read asks this, not signedIn().
+    function member() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/accounts/$(request.auth.uid));
+    }
+
     function acct(uid) {
       return get(/databases/$(database)/documents/accounts/$(uid)).data;
     }
+
+    function isOwner() {
+      return signedIn() && request.auth.uid == ownerUid();
+    }
+
+    /* Per-account permissions live in accounts/<uid>.perms. Chat, voice notes,
+       stickers, pictures, video, reply and reactions are on unless the owner
+       turned them off; calls, private chats, whispers, burning messages,
+       contact-owner and Pro rooms are off unless the owner turned them on.
+       A missing map means the defaults. The owner account is never limited. */
     function permOf(uid, name) {
-      return acct(uid).get('perms', {}).get(name,
-        !(name == 'calls' || name == 'private' || name == 'whisper'
-          || name == 'burn' || name == 'contactOwner' || name == 'pro')) == true;
+      return isOwner()
+        ? true
+        : acct(uid).get('perms', {}).get(name,
+            !(name == 'calls' || name == 'private' || name == 'whisper'
+              || name == 'burn' || name == 'contactOwner' || name == 'pro')) == true;
     }
     function permOn(name) {
       return signedIn() && permOf(request.auth.uid, name);
@@ -72,14 +94,10 @@ service cloud.firestore {
 
     // the caller's own profile
     function me() {
-      return get(/databases/$(database)/documents/accounts/$(request.auth.uid)).data;
+      return acct(request.auth.uid);
     }
 
-    function isOwner() {
-      return signedIn() && me().name == 'Nokveth';
-    }
-
-    // the caller's own reserved name, used to verify what they may post as
+    // the caller's own name, used to verify what they may post as
     function myName() {
       return me().name;
     }
@@ -91,50 +109,135 @@ service cloud.firestore {
         : (colour in [
             '#2563eb', '#0ea5e9', '#06b6d4', '#14b8a6', '#10b981', '#22c55e',
             '#84cc16', '#eab308', '#f59e0b', '#f97316', '#a855f7', '#8b5cf6',
-            '#d946ef', '#78716c', '#64748b'
+            '#d946ef', '#78716c', '#64748b',
+            '#4f46e5', '#0284c7', '#0d9488', '#16a34a', '#65a30d', '#ca8a04',
+            '#c2410c', '#be185d', '#a21caf', '#7e22ce', '#0e7490', '#475569',
+            '#57534e', '#b45309', '#1e40af'
           ]);
+    }
+
+    // an attachment may only point at our own storage
+    function mediaOk(media) {
+      return media == null
+        || (media.kind in ['image', 'video', 'audio', 'sticker', 'file']
+            && media.url is string
+            && media.url.size() <= 2000
+            && (media.url.matches('^https://res\\.cloudinary\\.com/.*')
+                /* the six stickers that ship with the site are inline SVG. They
+                   are only ever drawn inside an <img>, where no script runs, so
+                   the data: form is allowed for a sticker and nothing else. */
+                || (media.kind == 'sticker' && media.url.matches('^data:image/svg\\+xml.*'))));
+    }
+
+    // ... and the account must be allowed to send that kind
+    function mediaPerm(kind) {
+      return (kind == 'image' && (permOn('images') || isOwner()))
+        || (kind == 'video' && (permOn('videos') || isOwner()))
+        || (kind == 'audio' && (permOn('voiceNotes') || isOwner()))
+        || (kind == 'sticker' && (permOn('stickers') || isOwner()))
+        || (kind == 'file' && (permOn('images') || isOwner()));
+    }
+
+    /* A reaction map may only ever change by the caller's own id: adding
+       themselves to one emoji, or taking themselves out of it. Nobody can put
+       a reaction on somebody else's name, and nobody can wipe another
+       person's. */
+    function oneReaction(before, after) {
+      return after == before
+        || after == before.concat([request.auth.uid])
+        || after == before.removeAll([request.auth.uid]);
+    }
+    function reactionsOk(before, after) {
+      return after.keys().hasOnly(['👍', '❤️', '😂', '😮', '😢', '🔥'])
+        && oneReaction(before.get('👍', []), after.get('👍', []))
+        && oneReaction(before.get('❤️', []), after.get('❤️', []))
+        && oneReaction(before.get('😂', []), after.get('😂', []))
+        && oneReaction(before.get('😮', []), after.get('😮', []))
+        && oneReaction(before.get('😢', []), after.get('😢', []))
+        && oneReaction(before.get('🔥', []), after.get('🔥', []));
     }
 
     // ---- names ------------------------------------------------------------
     match /nameClaims/{nameKey} {
-      /* a single name can be looked up before sign-in — the form has to know
-         whether the site is set up yet — but the collection can never be
-         listed, so nobody can dump every name in one request */
-      allow get: if true;
+      /* Signed-in only: this document carries the uid behind a name, and it
+         used to be readable by anyone on the internet. The pre-login check
+         "is the site set up yet" now asks settings/setup instead. */
+      allow get: if member();
+      /* the owner lists names to find the ones left behind by a sign-up that
+         never finished; nobody else may list them */
+      allow list: if isOwner();
+
+      /* C1 + C2 — the key must be the lowercased name. Without this, a second
+         document could reserve the name "Nokveth" (or anybody's name) under an
+         unrelated key, and a second account could then carry that name. */
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['name', 'nameKey', 'uid', 'createdAt'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.nameKey == nameKey
+        && request.resource.data.nameKey == request.resource.data.name.trim().lower()
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 24;
-      // the owner tombstones a name when he removes an account: the name stays
-      // reserved and that uid can never claim it again
-      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      /* A name is freed by tombstoning it, never by deleting it: the account
+         sets uid = 'removed', and the document can then never be created again
+         and can never be freed by a stranger. Deleting the document is the
+         owner's call alone. */
+      allow delete: if signedIn() && (
+        isOwner()
+        /* an account may clear its own claim only while it has no profile yet:
+           that is the leftover of a sign-up that failed halfway. A live account
+           tombstones its name instead, so a name is never handed to somebody
+           else while the messages it signed are still on the site. */
+        || (resource.data.uid == request.auth.uid
+            && !exists(/databases/$(database)/documents/accounts/$(request.auth.uid)))
+      );
       allow update: if isOwner()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'removedAt'])
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.nameKey == resource.data.nameKey;
+      /* an account may tombstone its own name (uid -> 'removed') without being
+         the owner: that is how "delete my account" keeps the name reserved */
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'removedAt'])
+        && request.resource.data.uid == 'removed'
         && request.resource.data.name == resource.data.name
         && request.resource.data.nameKey == resource.data.nameKey;
     }
 
     // ---- message colours --------------------------------------------------
     match /colourClaims/{colourKey} {
-      allow read: if signedIn();
+      allow read: if member();
+      /* this document is written before the profile exists, so nothing here
+         may read accounts/$(request.auth.uid): the palette is checked directly
+         and red is refused, because the owner never claims a colour at all. */
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.colourKey == colourKey
         && request.resource.data.colour is string
         && request.resource.data.colour == '#' + colourKey
-        && colourAllowed(request.resource.data.colour, myName());
-      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+        && request.resource.data.colour != '#e11d2e'
+        && request.resource.data.colour in [
+             '#2563eb', '#0ea5e9', '#06b6d4', '#14b8a6', '#10b981', '#22c55e',
+             '#84cc16', '#eab308', '#f59e0b', '#f97316', '#a855f7', '#8b5cf6',
+             '#d946ef', '#78716c', '#64748b',
+             '#4f46e5', '#0284c7', '#0d9488', '#16a34a', '#65a30d', '#ca8a04',
+             '#c2410c', '#be185d', '#a21caf', '#7e22ce', '#0e7490', '#475569',
+             '#57534e', '#b45309', '#1e40af'
+           ];
+      /* the colour is released when the account goes: by the account itself,
+         or by the owner removing it from the dashboard */
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner());
       allow update: if false;
     }
 
     // ---- profiles ---------------------------------------------------------
     match /accounts/{uid} {
-      // signed-in only, and the document holds no email and no admin flag:
-      // who the owner is comes from the reserved name, never from a field
-      allow read: if signedIn();
+      /* C4 — the profile is private. It is the only document that says who may
+         do what, so no other account needs to read it, and nobody may list the
+         collection. The member list is served from members/ below. */
+      allow get: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow list: if isOwner();
       allow create: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.uid == uid
@@ -142,21 +245,33 @@ service cloud.firestore {
         && request.resource.data.nameKey is string
         && !('admin' in request.resource.data)
         && !('email' in request.resource.data)
-        && (request.resource.data.name == 'Nokveth'
-            || (request.resource.data.get('perms', {}).get('calls', false) == false
+        /* C1 — the owner's name can only be held by the owner's own uid, and
+           the key is the lowercased name, so no second document can reserve
+           "Nokveth" and no second account can carry it. */
+        && (request.auth.uid == ownerUid()
+            ? request.resource.data.name == 'Nokveth'
+            : (request.resource.data.name != 'Nokveth'
+                && request.resource.data.get('perms', {}).get('calls', false) == false
                 && request.resource.data.get('perms', {}).get('private', false) == false
                 && request.resource.data.get('perms', {}).get('whisper', false) == false
                 && request.resource.data.get('perms', {}).get('burn', false) == false
                 && request.resource.data.get('perms', {}).get('contactOwner', false) == false
                 && request.resource.data.get('perms', {}).get('pro', false) == false))
-        && request.resource.data.colour is string
-        && request.resource.data.colour == '#' + request.resource.data.colourKey
-        && colourAllowed(request.resource.data.colour, request.resource.data.name)
-        && get(/databases/$(database)/documents/colourClaims/$(request.resource.data.colourKey)).data.uid == uid
+        /* a colour is optional here: when every colour is taken, the account
+           is still created and picks one up on the next sign-in */
+        && (!('colour' in request.resource.data)
+            || (request.resource.data.colour is string
+                && request.resource.data.colourKey is string
+                && request.resource.data.colour == '#' + request.resource.data.colourKey
+                && colourAllowed(request.resource.data.colour, request.resource.data.name)
+                && get(/databases/$(database)/documents/colourClaims/$(request.resource.data.colourKey)).data.uid == uid))
+        && request.resource.data.nameKey == request.resource.data.name.trim().lower()
         && get(/databases/$(database)/documents/nameClaims/$(request.resource.data.nameKey)).data.uid == uid;
       // a profile picture and a message colour can change; the name never can
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'colour', 'colourKey'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'colour', 'colourKey', 'lang'])
+        && (!('lang' in request.resource.data) || request.resource.data.lang in ['ar', 'en'])
+        && (!('photoURL' in request.resource.data) || request.resource.data.photoURL is string)
         && request.resource.data.name == resource.data.name
         && request.resource.data.nameKey == resource.data.nameKey
         && (
@@ -166,71 +281,133 @@ service cloud.firestore {
               && colourAllowed(request.resource.data.colour, request.resource.data.name)
               && get(/databases/$(database)/documents/colourClaims/$(request.resource.data.colourKey)).data.uid == uid)
         );
-      // the owner, and only the owner, flips the calls switch or hands out admin
-      allow update: if signedIn() && isOwner()
+      // the owner, and only the owner, flips the switches on somebody's account
+      allow update: if isOwner()
         && request.resource.data.name == resource.data.name
+        && request.resource.data.nameKey == resource.data.nameKey
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms']);
+      allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
+    }
+
+    /* ---- the public member directory -------------------------------------
+     * What everybody is allowed to see about everybody: a name, a colour and a
+     * picture. It is written by its own account and it can never disagree with
+     * the profile, because every field must equal the value in accounts/<uid>.
+     * The owner account has no document here at all: that is what "invisible"
+     * means in the data.
+     */
+    match /members/{uid} {
+      allow get, list: if member();
+      allow create: if signedIn()
+        && (request.auth.uid == uid || isOwner())
+        && request.resource.data.keys().hasOnly(['name', 'colour', 'photoURL'])
+        && request.resource.data.name == acct(uid).name
+        && request.resource.data.name != 'Nokveth'
+        && (!('colour' in request.resource.data)
+            || request.resource.data.colour == acct(uid).get('colour', ''))
+        && (!('photoURL' in request.resource.data)
+            || request.resource.data.photoURL == acct(uid).get('photoURL', ''));
+      allow update: if signedIn()
+        && (request.auth.uid == uid || isOwner())
+        && request.resource.data.keys().hasOnly(['name', 'colour', 'photoURL'])
+        && request.resource.data.name == resource.data.name
+        && (!('colour' in request.resource.data)
+            || request.resource.data.colour == acct(uid).get('colour', ''))
+        && (!('photoURL' in request.resource.data)
+            || request.resource.data.photoURL == acct(uid).get('photoURL', ''));
       allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
     }
 
     // ---- messages ---------------------------------------------------------
     match /messages/{messageId} {
-      allow read: if signedIn();
+      allow read: if member();
       allow create: if signedIn()
         && (permOn('chat') || isOwner())
+        && request.resource.data.keys().hasOnly(['uid', 'author', 'authorId', 'text', 'createdAt',
+             'replyTo', 'media', 'forwardedFrom', 'reactions', 'deleted', 'whisper',
+             'burn', 'burnReaders', 'burnedBy', 'seen'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.author == myName()
-        && (!('whisper' in request.resource.data) || permOn('whisper') || isOwner())
-        // an attachment needs the permission of its own kind
-        && (request.resource.data.media == null
-            || (request.resource.data.media.kind == 'image' && (permOn('images') || isOwner()))
-            || (request.resource.data.media.kind == 'video' && (permOn('videos') || isOwner()))
-            || (request.resource.data.media.kind == 'audio' && (permOn('voiceNotes') || isOwner()))
-            || (request.resource.data.media.kind == 'sticker' && (permOn('stickers') || isOwner()))
-            || (request.resource.data.media.kind == 'file' && (permOn('images') || isOwner())))
-        && (request.resource.data.replyTo == null || permOn('reply') || isOwner())
-        // a link in a message can only point at our own storage
-        && (request.resource.data.media == null
-            || (request.resource.data.media.url is string
-                && request.resource.data.media.url.size() <= 2000
-                && (request.resource.data.media.url.matches('^https://res\\.cloudinary\\.com/.*')
-                    || request.resource.data.media.url.matches('^data:image/svg\\+xml.*'))))
-        // a message that burns itself away needs the burn permission
-        && (!('burn' in request.resource.data) || request.resource.data.burn == false
-            || permOn('burn') || isOwner())
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 4000
-        && request.resource.data.deleted == false;
+        && request.resource.data.get('deleted', false) == false
+        /* A whisper is a flag and nothing else: the message itself never says
+           who it was for. The recipient is the name of the secret document
+           under it, so the room cannot be read to find out who whispers to
+           whom. */
+        && (!('whisper' in request.resource.data)
+            || (request.resource.data.whisper == true
+                && (permOn('whisper') || isOwner())))
+        // an attachment needs the permission of its own kind, and our storage
+        && mediaOk(request.resource.data.get('media', null))
+        && (request.resource.data.get('media', null) == null
+            || mediaPerm(request.resource.data.get('media', null).kind))
+        && (request.resource.data.get('replyTo', null) == null
+            || (permOn('reply') || isOwner()))
+        /* a burning message needs the permission, and a bounded reader count —
+           an unbounded one could make it immortal, a zero one could let any
+           stranger delete it on the spot */
+        && (!('burn' in request.resource.data)
+            || (request.resource.data.burn == false)
+            || ((permOn('burn') || isOwner())
+                && request.resource.data.burnReaders is int
+                && request.resource.data.burnReaders >= 1
+                && request.resource.data.burnReaders <= 500));
       allow update: if signedIn() && (
-        isOwner()
-        || (resource.data.uid == request.auth.uid
+        /* I11 — the author may rewrite their own text, but an edit may not add
+           media of a kind the account may not send, and the URL rule still
+           applies. B10 — nobody, the owner included, may move a message onto
+           another person's name. */
+        (resource.data.uid == request.auth.uid
             && request.resource.data.uid == resource.data.uid
             && request.resource.data.author == resource.data.author
             && request.resource.data.text is string
             && request.resource.data.text.size() <= 4000
+            && mediaOk(request.resource.data.get('media', null))
+            && (request.resource.data.get('media', null) == null
+                || mediaPerm(request.resource.data.get('media', null).kind))
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['text', 'deleted', 'media', 'replyTo', 'editedAt']))
+                 .hasOnly(['text', 'deleted', 'media', 'replyTo', 'editedAt'])
+            /* a whisper stays a whisper: an edit can never turn one into a
+               normal message (or the other way round) */
+            && request.resource.data.get('whisper', false) == resource.data.get('whisper', false))
+        /* the owner may edit or delete what anybody wrote, but the name on the
+           message stays the name of the person who wrote it */
+        || (isOwner()
+            && request.resource.data.uid == resource.data.uid
+            && request.resource.data.author == resource.data.author
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['text', 'deleted', 'media', 'replyTo', 'editedAt'])
+            && request.resource.data.get('whisper', false) == resource.data.get('whisper', false))
         // opening a burning message marks only yourself
         || (resource.data.burn == true
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['burnedBy'])
             && request.resource.data.burnedBy.diff(resource.data.burnedBy)
                  .affectedKeys().hasOnly([request.auth.uid]))
+        // I2/I3 — a reaction may only be written as your own, with a known emoji
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
-            && (permOn('reactions') || isOwner()))
+            && (permOn('reactions') || isOwner())
+            && reactionsOk(resource.data.get('reactions', {}),
+                           request.resource.data.get('reactions', {})))
+        // I3 — a read mark may only ever be written for yourself
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
-            && myName() != 'Nokveth')
+            && request.resource.data.get('seen', {}).diff(resource.data.get('seen', {}))
+                 .affectedKeys().hasOnly([request.auth.uid]))
       );
-      allow delete: if isOwner()
-        || (signedIn() && resource.data.uid == request.auth.uid)
+      allow delete: if signedIn() && (
+        isOwner()
+        || resource.data.uid == request.auth.uid
         // the last person to open a burning message takes it away for good
-        || (signedIn()
-            && resource.data.burn == true
-            && resource.data.burnedBy.keys().size() >= resource.data.burnReaders);
+        || (resource.data.burn == true
+            && resource.data.get('burnReaders', 1) > 0
+            && resource.data.burnedBy.keys().size() >= resource.data.get('burnReaders', 1))
+      );
 
       /* A burning message is copied here the moment it is sent, before anyone
          opens it. The copy is the owner's alone: the sender writes it, nobody
-         but the owner reads it, and it survives the message burning away, so
-         the content is never gone. Reading it leaves no mark anywhere. */
+         but the owner reads it, and it survives the message burning away.
+         I6 — the copy may only restate the message it belongs to, under the
+         sender's own name, so nothing can be planted in the owner's panel. */
       match /burncopy/{docId} {
         function parentMsg() {
           return get(/databases/$(database)/documents/messages/$(messageId)).data;
@@ -239,6 +416,8 @@ service cloud.firestore {
           && parentMsg().uid == request.auth.uid
           && parentMsg().burn == true
           && request.resource.data.keys().hasOnly(['author', 'text', 'media', 'at', 'forOwner'])
+          && request.resource.data.author == myName()
+          && request.resource.data.text == parentMsg().text
           && request.resource.data.forOwner == true;
         allow read, update, delete: if isOwner();
       }
@@ -249,20 +428,44 @@ service cloud.firestore {
         function parent() {
           return get(/databases/$(database)/documents/messages/$(messageId)).data;
         }
-        allow read: if signedIn()
-          && (isOwner() || request.auth.uid == toUid || request.auth.uid == parent().uid);
+        /* V3 — the words live only as long as the message they belong to, and
+           only for a live account: a removed account keeps its login, so
+           signedIn() is not enough. */
+        allow read: if member()
+          && (isOwner()
+              || (exists(/databases/$(database)/documents/messages/$(messageId))
+                  && (request.auth.uid == toUid || request.auth.uid == parent().uid)));
         allow create: if signedIn()
           && (permOn('whisper') || isOwner())
+          /* the writer of the message is the only one who may put words under
+             it, and the document id is the person they are for: the rule does
+             not need the message to name anybody */
           && request.auth.uid == parent().uid
-          && toUid == parent().whisper.to;
-        allow update, delete: if signedIn()
+          && parent().get('whisper', false) == true
+          && exists(/databases/$(database)/documents/accounts/$(toUid))
+          && request.resource.data.keys().hasOnly(['text', 'media', 'from', 'fromName', 'to', 'at'])
+          /* V3 — the words are held to the same limits as a message, and the
+             name on them is the writer's own */
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.fromName == myName()
+          && request.resource.data.to == toUid
+          && mediaOk(request.resource.data.get('media', null))
+          && (request.resource.data.get('media', null) == null
+              || mediaPerm(request.resource.data.get('media', null).kind));
+        allow update: if signedIn()
           && (isOwner() || request.auth.uid == parent().uid);
+        /* V3 — the person it was written for may take their own copy away,
+           which is what the client does the moment a whisper burns */
+        allow delete: if signedIn()
+          && (isOwner() || request.auth.uid == toUid || request.auth.uid == parent().uid);
       }
     }
 
     // ---- stickers ---------------------------------------------------------
     match /stickers/{stickerId} {
-      allow read: if signedIn();
+      allow read: if member();
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.owner == myName()
@@ -290,9 +493,20 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid in resource.data.members || isOwner());
       allow create: if signedIn()
         && (permOn('private') || isOwner())
+        && request.resource.data.keys().hasOnly(['members', 'names', 'createdAt',
+             'lastAt', 'lastText', 'lastAuthor', 'unread', 'reads'])
         && request.resource.data.members is list
         && request.resource.data.members.size() == 2
         && request.auth.uid in request.resource.data.members
+        /* I4 — the two names are the two members' own names, in the same
+           order, so a thread cannot be dressed up as "from Nokveth" */
+        && request.resource.data.names is list
+        && request.resource.data.names.size() == 2
+        && request.resource.data.members[0] == request.auth.uid
+        && request.resource.data.names[0] == myName()
+        && request.resource.data.names[1] == acct(request.resource.data.members[1]).name
+        && request.resource.data.get('unread', {}) == {}
+        && request.resource.data.get('reads', {}) == {}
         && convId == (
              request.resource.data.members[0] < request.resource.data.members[1]
                ? request.resource.data.members[0] + '_' + request.resource.data.members[1]
@@ -313,8 +527,28 @@ service cloud.firestore {
         // the owner leaves no read trace, not even in a thread of his own
         && !(isOwner()
              && request.resource.data.get('reads', {}) != resource.data.get('reads', {}));
-      // deleting an account removes the threads it was part of
-      allow delete: if signedIn() && (request.auth.uid in resource.data.members || isOwner());
+      /* R4 — leaving a thread is leaving, not deleting: you take yourself out
+         of the member list and nothing else, and the other side keeps its own
+         history. You cannot take anybody else out, and you cannot leave a
+         thread you were never in. */
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+        && request.resource.data.members.size() == resource.data.members.size() - 1
+        && request.resource.data.names is list
+        && request.resource.data.names.size() == resource.data.names.size() - 1
+        && resource.data.names.removeAll(request.resource.data.names).size() == 1
+        && resource.data.names.removeAll(request.resource.data.names)[0] == myName()
+        && request.resource.data.get('createdAt', 0) == resource.data.get('createdAt', 0)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['members', 'names', 'lastText', 'lastAuthor']);
+      /* R4 — the document itself only goes when at most one member is left
+         (nobody to read it), or when the owner takes it away. A member with
+         somebody else still in the thread can no longer erase it for both. */
+      allow delete: if signedIn() && (
+        isOwner()
+        || (request.auth.uid in resource.data.members && resource.data.members.size() <= 1)
+      );
 
       match /messages/{dmId} {
         function conv() {
@@ -323,37 +557,57 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid in conv().members || isOwner());
         allow create: if signedIn()
           && (permOn('private') || isOwner())
-          && (!('burn' in request.resource.data) || request.resource.data.burn == false
-              || permOn('burn') || isOwner())
           && request.auth.uid in conv().members
+          && request.resource.data.keys().hasOnly(['uid', 'to', 'author', 'text', 'media',
+               'forwardedFrom', 'createdAt', 'seen', 'burn', 'burnReaders', 'burnedBy'])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.to in conv().members
           && request.resource.data.to != request.auth.uid
           && request.resource.data.author == myName()
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
+          /* I12 — a private attachment is held to the same rule as the room:
+             our own storage, nothing else, and only the kinds allowed */
+          && mediaOk(request.resource.data.get('media', null))
+          && (request.resource.data.get('media', null) == null
+              || mediaPerm(request.resource.data.get('media', null).kind))
+          && (!('burn' in request.resource.data)
+              || request.resource.data.burn == false
+              || ((permOn('burn') || isOwner())
+                  && request.resource.data.burnReaders is int
+                  && request.resource.data.burnReaders >= 1
+                  && request.resource.data.burnReaders <= 500))
           && (!exists(/databases/$(database)/documents/blocks/$(request.resource.data.to))
               || !(request.auth.uid in get(/databases/$(database)/documents/blocks/$(request.resource.data.to)).data.blocked));
         allow update: if signedIn()
           && request.auth.uid in conv().members
           && (
             isOwner()
+              && request.resource.data.uid == resource.data.uid
+              && request.resource.data.author == resource.data.author
             || (resource.data.uid == request.auth.uid
                 && request.resource.data.uid == resource.data.uid
                 && request.resource.data.author == resource.data.author
                 && request.resource.data.text is string
                 && request.resource.data.text.size() <= 4000
+                && mediaOk(request.resource.data.get('media', null))
+                && (request.resource.data.get('media', null) == null
+                    || mediaPerm(request.resource.data.get('media', null).kind))
                 && request.resource.data.diff(resource.data).affectedKeys()
                      .hasOnly(['text', 'deleted', 'media', 'editedAt']))
             || (resource.data.burn == true
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['burnedBy'])
                 && request.resource.data.burnedBy.diff(resource.data.burnedBy)
                      .affectedKeys().hasOnly([request.auth.uid]))
-            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
+            // I3 — a read mark may only ever be written for yourself
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
+                && request.resource.data.get('seen', {}).diff(resource.data.get('seen', {}))
+                     .affectedKeys().hasOnly([request.auth.uid]))
           );
         allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner()
           || (resource.data.burn == true
-              && resource.data.burnedBy.keys().size() >= resource.data.burnReaders));
+              && resource.data.get('burnReaders', 1) > 0
+              && resource.data.burnedBy.keys().size() >= resource.data.get('burnReaders', 1)));
 
         // the same owner-only copy for a burning message in a private chat
         match /burncopy/{docId} {
@@ -364,79 +618,153 @@ service cloud.firestore {
             && parentDm().uid == request.auth.uid
             && parentDm().burn == true
             && request.resource.data.keys().hasOnly(['author', 'text', 'media', 'at', 'forOwner'])
+            && request.resource.data.author == myName()
+            && request.resource.data.text == parentDm().text
             && request.resource.data.forOwner == true;
           allow read, update, delete: if isOwner();
         }
       }
     }
 
-// ---- calls ------------------------------------------------------------
-match /calls/{callId} {
-  function isMember() {
-    return signedIn() && request.auth.uid in resource.data.members;
-  }
-  function isRoom() {
-    return resource.data.room == 'general';
-  }
+    // ---- calls ------------------------------------------------------------
+    match /calls/{callId} {
+      function isMember() {
+        return signedIn() && request.auth.uid in resource.data.members;
+      }
+      function isRoom() {
+        return resource.data.room == 'general';
+      }
+      function addedUid() {
+        return request.resource.data.members.removeAll(resource.data.members)[0];
+      }
 
-  allow get: if signedIn() && (isMember() || isRoom() || isOwner());
-  allow list: if signedIn() && request.auth.uid in resource.data.members;
-  allow list: if signedIn() && resource.data.room == 'general';
-  allow list: if isOwner();
+      allow get: if signedIn() && (isMember() || isRoom() || isOwner());
+      allow list: if signedIn() && request.auth.uid in resource.data.members;
+      allow list: if signedIn() && resource.data.room == 'general';
+      allow list: if isOwner();
 
-  allow create: if signedIn()
-    && (permOn('calls') || isOwner())
-    && request.resource.data.members is list
-    && request.auth.uid in request.resource.data.members
-    && (
-      (request.resource.data.members.size() == 2 && !('room' in request.resource.data))
-      || (request.resource.data.room == 'general'
-          && request.resource.data.members.size() == 1
-          && request.resource.data.hostUid == request.auth.uid)
-    );
+      /* I4 — the first name is the caller's own name, so a ring cannot arrive
+         labelled "Nokveth". The callee must be a real account with the calls
+         switch on, and the owner account is never pulled into a call. */
+      allow create: if signedIn()
+        && (permOn('calls') || isOwner())
+        && request.resource.data.members is list
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.names is list
+        && (
+          (request.resource.data.members.size() == 2
+              && !('room' in request.resource.data)
+              && request.resource.data.members[0] == request.auth.uid
+              && request.resource.data.names.size() == 2
+              && request.resource.data.names[0] == myName()
+              /* the second name is the person being called, as their own
+                 profile spells it — a ring cannot be labelled for them */
+              && request.resource.data.names[1] == acct(request.resource.data.members[1]).name
+              && request.resource.data.members[1] != ownerUid()
+              && exists(/databases/$(database)/documents/accounts/$(request.resource.data.members[1]))
+              && acct(request.resource.data.members[1]).get('perms', {}).get('calls', false) == true)
+          || (request.resource.data.room == 'general'
+              && request.resource.data.members.size() == 1
+              && request.resource.data.hostUid == request.auth.uid
+              && request.resource.data.names.size() == 1
+              && request.resource.data.names[0] == myName())
+        )
+        /* R4 — the state is one of the five the app draws; a made-up state
+           would leave a call nobody can see and nobody can prune */
+        && request.resource.data.get('state', 'ringing') in ['ringing', 'active'];
 
-  allow update: if signedIn() && (
-    (request.auth.uid in resource.data.members
-      && request.resource.data.members == resource.data.members
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['media', 'state', 'answeredAt', 'endedAt', 'endedBy', 'names', 'invited']))
-    // adding somebody to a call already running: exactly one new member
-    || (request.auth.uid in resource.data.members
-      && request.resource.data.members is list
-      && request.resource.data.members.size() == resource.data.members.size() + 1
-      && request.resource.data.members.removeAll(resource.data.members).size() == 1
-      /* the person being added must be allowed to be in a call at all, and
-         the owner account is never added to one: he listens without being a
-         member, so his name never appears in a call for anybody */
-      && get(/databases/$(database)/documents/accounts/$(request.resource.data.members.removeAll(resource.data.members)[0])).data.get('callsEnabled', false) == true
-      && get(/databases/$(database)/documents/accounts/$(request.resource.data.members.removeAll(resource.data.members)[0])).data.name != 'Nokveth'
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'names', 'invited']))
-    // and anybody may take only themselves out of it
-    || (request.auth.uid in resource.data.members
-      && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']))
-    || (resource.data.room == 'general'
-      && request.resource.data.members == resource.data.members.concat([request.auth.uid])
-      && (permOn('calls') || isOwner()))
-    || (resource.data.room == 'general'
-      && request.resource.data.members == resource.data.members.removeAll([request.auth.uid]))
-    || isOwner()
-  );
+      allow update: if signedIn() && (
+        (request.auth.uid in resource.data.members
+          && request.resource.data.members == resource.data.members
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['media', 'state', 'answeredAt', 'endedAt', 'endedBy'])
+          /* R4 — the state is one of the five the app knows, and the code
+             calls the live one 'active' everywhere */
+          && request.resource.data.get('state', 'ringing') in ['ringing', 'active', 'ended', 'declined', 'cancelled']
+          // nobody signs off a call under somebody else's name
+          && (request.resource.data.get('endedBy', '') == ''
+              || request.resource.data.get('endedBy', '') == myName()))
+        // adding somebody to a call already running: exactly one new member
+        || (request.auth.uid in resource.data.members
+          && request.resource.data.members is list
+          && request.resource.data.members.size() == resource.data.members.size() + 1
+          && request.resource.data.members.removeAll(resource.data.members).size() == 1
+          /* the person being added must be allowed to be in a call at all, and
+             the owner account is never added to one: he listens without being a
+             member, so his name never appears in a call for anybody */
+          && exists(/databases/$(database)/documents/accounts/$(addedUid()))
+          && addedUid() != ownerUid()
+          && acct(addedUid()).get('perms', {}).get('calls', false) == true
+          /* the name appended is that person's own name, from their profile */
+          && request.resource.data.names is list
+          && request.resource.data.names.size() == request.resource.data.members.size()
+          && request.resource.data.names[request.resource.data.names.size() - 1] == acct(addedUid()).name
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'names', 'invited']))
+        // and anybody may take only themselves out of it
+        || (request.auth.uid in resource.data.members
+          && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']))
+        || (resource.data.room == 'general'
+          && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+          && (permOn('calls') || isOwner()))
+        || (resource.data.room == 'general'
+          && request.resource.data.members == resource.data.members.removeAll([request.auth.uid]))
+        || isOwner()
+      );
 
-  allow delete: if signedIn() && (request.auth.uid in resource.data.members || isOwner());
+      allow delete: if signedIn() && (request.auth.uid in resource.data.members || isOwner());
 
-  match /signals/{signalId} {
-    function call() {
-      return get(/databases/$(database)/documents/calls/$(callId)).data;
+      /* I5 — a signal belongs to one leg, between two people, and only one of
+         those two may write it, only under their own uid. Before this, any
+         member of a call could answer an offer meant for somebody else, or send
+         a bye that cut a leg it was not part of. */
+      match /signals/{signalId} {
+        function call() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+        /* V5 — a leg belongs to the two people in it. Before this, every
+           member of a call could read every other member's offer, and the
+           owner's own offer with it (an SDP carries the address it came from).
+           The client now asks only for the legs its own uid is in, so this
+           stays provable and nothing else changes. */
+        allow read: if signedIn()
+          && (isOwner()
+              || (request.auth.uid in call().members
+                  && request.auth.uid in resource.data.uids));
+        allow create: if signedIn()
+          && (permOn('calls') || isOwner())
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.uids is list
+          && request.resource.data.uids.size() == 2
+          && request.auth.uid in request.resource.data.uids
+          && request.resource.data.uids[0] != request.resource.data.uids[1]
+          /* the leg is the two ids sorted and joined, exactly as calls.js
+             builds it: legKey() uses a double underscore */
+          && request.resource.data.leg == (request.resource.data.uids[0] < request.resource.data.uids[1]
+               ? request.resource.data.uids[0] + '__' + request.resource.data.uids[1]
+               : request.resource.data.uids[1] + '__' + request.resource.data.uids[0])
+          && request.resource.data.kind in ['offer', 'answer', 'bye']
+          && request.resource.data.at is int
+          && (
+            /* a member speaks only on a leg between two people who are in the
+               call, and only under his own id */
+            (request.auth.uid in call().members
+              && request.resource.data.uids[0] in call().members
+              && request.resource.data.uids[1] in call().members)
+            /* the owner listens without being a member: his leg is between him
+               and one person in the call, and it is the only leg he may make.
+               This is the whole of his access to a call, written down. */
+            || (isOwner()
+              && request.resource.data.kind == 'offer'
+              && (request.resource.data.uids[0] in call().members
+                  || request.resource.data.uids[1] in call().members))
+          );
+        allow delete: if signedIn()
+          && (request.auth.uid in call().members || isOwner())
+          && (permOn('calls') || isOwner());
+        allow update: if false;
+      }
     }
-    // signalling is a call write: the same permission applies
-    allow read: if signedIn()
-      && (request.auth.uid in call().members || isOwner());
-    allow create, delete: if signedIn()
-      && (request.auth.uid in call().members || isOwner())
-      && (permOn('calls') || isOwner());
-    allow update: if false;
-  }
-}
 
     // ---- requests to the owner ---------------------------------------------
     // One request per account, at requests/<uid>. What the person writes lives
@@ -444,9 +772,13 @@ match /calls/{callId} {
     // its own side. Nobody else can read any of it.
     match /requests/{who} {
       allow read: if signedIn() && (request.auth.uid == who || isOwner());
+      /* B1 — the document carries no name of its own: the dashboard reads the
+         name from the directory, so a request cannot arrive signed "Nokveth" */
       allow create: if signedIn() && request.auth.uid == who
         && (permOn('contactOwner') || isOwner())
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'status', 'open', 'turn', 'createdAt', 'updatedAt'])
         && request.resource.data.uid == who
+        && (!('name' in request.resource.data) || request.resource.data.name == myName())
         && request.resource.data.status == 'open'
         && request.resource.data.open == true
         && request.resource.data.get('turn', 0) == 0;
@@ -471,8 +803,7 @@ match /calls/{callId} {
         allow create: if signedIn() && request.auth.uid == who
           && (permOn('contactOwner') || isOwner())
           // text only: no attachment of any kind gets into a request
-          && !('media' in request.resource.data)
-          && !('attachment' in request.resource.data)
+          && request.resource.data.keys().hasOnly(['from', 'text', 'at'])
           && get(/databases/$(database)/documents/requests/$(who)).data.open == true
           && id == 'm' + string(get(/databases/$(database)/documents/requests/$(who)).data.get('turn', 0))
           && request.resource.data.from == 'user'
@@ -496,8 +827,8 @@ match /calls/{callId} {
     // ---- announcements -----------------------------------------------------
     // one line from the owner that everybody sees; only the owner writes them
     match /announcements/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn() && isOwner()
+      allow read: if member();
+      allow create: if isOwner()
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 400
@@ -505,50 +836,83 @@ match /calls/{callId} {
       allow update, delete: if isOwner();
     }
 
-    // ---- personal blocks --------------------------------------------------
+    // ---- personal blocks ---------------------------------------------------
     // each account keeps its own list; only that account can read or change it
     match /blocks/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if signedIn()
         && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'blocked', 'names', 'updatedAt'])
         && request.resource.data.uid == uid
         && request.resource.data.blocked is list
         && request.resource.data.blocked.size() <= 200;
+      // B4 — a delete carries no data, so it needs its own line
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
-    // ---- live state -------------------------------------------------------
+    // ---- live state --------------------------------------------------------
     // a heartbeat may be written and cleared, but only ever by its own account.
     // The delete clause is separate because a delete carries no request data.
     match /presence/{uid} {
-      allow read: if signedIn();
+      allow read: if member();
       allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'ts'])
         && request.resource.data.name == myName();
       allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
     }
 
     match /typing/{uid} {
-      allow read: if signedIn();
+      allow read: if member();
       allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'ts'])
         && request.resource.data.name == myName();
       allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
     }
 
     match /settings/{docId} {
-      // the welcome text and the pinned message are for everybody signed in;
-      // the admin document (blocked words and addresses) is the owner's only
-      allow read: if signedIn() && (docId != 'admin' || isOwner());
-      // the pinned message: any signed-in member may set or clear it, and the
-      // document may only ever hold the shape below
-      allow create, update: if signedIn()
+      /* C3 — settings/setup is the only document readable before signing in:
+         it says whether the owner account exists yet, and carries no uid. */
+      allow get: if docId == 'setup'
+        || (member() && (docId != 'admin' || isOwner()));
+      allow list: if isOwner();
+      allow write: if isOwner()
+        /* C3 — the setup marker says one thing: the site has an owner. It
+           carries no id and no address, because it is the one document the
+           open internet may read. */
+        && (docId != 'setup'
+            || (request.resource.data.keys().hasOnly(['ownerExists', 'at'])
+                && request.resource.data.ownerExists == true));
+      /* I1 — the pinned message: the pin may only point at a message its own
+         author wrote, under that author's name. Before this, anybody could pin
+         anything and sign it "Nokveth" for the whole site to read. */
+      /* V4 — H3. One pin at a time: it is created only while the slot is
+         empty, and after that only the person whose message is pinned (or the
+         owner) may move it. Before this, any member could overwrite another
+         person's pin with one of their own. */
+      allow create: if member()
         && docId == 'pinned'
+        && !exists(/databases/$(database)/documents/settings/pinned)
         && request.resource.data.keys().hasOnly(['messageId', 'author', 'text', 'kind', 'at'])
         && request.resource.data.messageId is string
         && request.resource.data.messageId.size() <= 200
+        && request.resource.data.author == myName()
         && request.resource.data.text is string
-        && request.resource.data.text.size() <= 240;
-      allow delete: if signedIn() && docId == 'pinned';
-      // everything else in settings stays with the owner
-      allow write: if isOwner();
+        && request.resource.data.text.size() <= 240
+        && exists(/databases/$(database)/documents/messages/$(request.resource.data.messageId))
+        && get(/databases/$(database)/documents/messages/$(request.resource.data.messageId)).data.uid == request.auth.uid;
+      allow update: if member()
+        && docId == 'pinned'
+        && (isOwner() || resource.data.get('author', '') == myName())
+        && request.resource.data.keys().hasOnly(['messageId', 'author', 'text', 'kind', 'at'])
+        && request.resource.data.messageId is string
+        && request.resource.data.messageId.size() <= 200
+        && request.resource.data.author == myName()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 240
+        && exists(/databases/$(database)/documents/messages/$(request.resource.data.messageId))
+        && get(/databases/$(database)/documents/messages/$(request.resource.data.messageId)).data.uid == request.auth.uid;
+      allow delete: if member() && docId == 'pinned'
+        && resource.data.get('author', '') == myName();
     }
 
     // ---- user rooms (Pro) --------------------------------------------------
@@ -581,6 +945,9 @@ match /calls/{callId} {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerName == myName()
         && request.resource.data.members == [request.auth.uid]
+        /* a brand-new room carries a switch for its own Supervisor and for
+           nobody else: no permissions for people who are not in it yet */
+        && request.resource.data.perms.keys().hasOnly([request.auth.uid])
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 32
@@ -588,8 +955,8 @@ match /calls/{callId} {
         && request.resource.data.perms.get(request.auth.uid, {}).get('chat', false) == true;
       /* the Supervisor of the room manages it; the room never changes hands.
          The member list moves one person at a time, so a whole list cannot be
-         rewritten in a single call, and the account that holds the owner's
-         name can never be pulled into a room by somebody else. */
+         rewritten in a single call, and the owner account can never be pulled
+         into a room by somebody else. */
       allow update: if signedIn()
         && mine()
         && request.resource.data.ownerUid == resource.data.ownerUid
@@ -610,128 +977,145 @@ match /calls/{callId} {
           // one person added, and only a real account that is not the owner
           || (request.resource.data.members.size() == resource.data.members.size() + 1
               && request.resource.data.members.removeAll(resource.data.members).size() == 1
-              && get(/databases/$(database)/documents/accounts/$(request.resource.data.members.removeAll(resource.data.members)[0])).data.name != 'Nokveth')
+              && exists(/databases/$(database)/documents/accounts/$(request.resource.data.members.removeAll(resource.data.members)[0]))
+              && request.resource.data.members.removeAll(resource.data.members)[0] != ownerUid())
           // one person removed
           || (request.resource.data.members.size() + 1 == resource.data.members.size()
               && resource.data.members.removeAll(request.resource.data.members).size() == 1)
           // the switches of somebody already in the room
           || (request.resource.data.members == resource.data.members
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms', 'updatedAt']))
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms', 'updatedAt'])
+              && request.resource.data.perms.keys().hasOnly(resource.data.members))
         );
       allow delete: if signedIn() && (mine() || isOwner());
 
       match /messages/{msgId} {
         allow read: if signedIn() && (inside() || isOwner());
         allow create: if allowed('chat')
+          && request.resource.data.keys().hasOnly(['uid', 'author', 'text', 'media', 'replyTo',
+               'forwardedFrom', 'reactions', 'deleted', 'createdAt'])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.author == myName()
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
-          && request.resource.data.deleted == false
-          && (request.resource.data.media == null
-              || (request.resource.data.media.kind == 'image' && allowed('images'))
-              || (request.resource.data.media.kind == 'video' && allowed('videos'))
-              || (request.resource.data.media.kind == 'audio' && allowed('voiceNotes'))
-              || (request.resource.data.media.kind == 'sticker' && allowed('stickers')))
-          && (request.resource.data.replyTo == null || allowed('reply'))
-          && (request.resource.data.media == null
-              || (request.resource.data.media.url is string
-                  && request.resource.data.media.url.size() <= 2000
-                  && (request.resource.data.media.url.matches('^https://res\\.cloudinary\\.com/.*')
-                      || request.resource.data.media.url.matches('^data:image/svg\\+xml.*'))));
+          && request.resource.data.get('deleted', false) == false
+          && mediaOk(request.resource.data.get('media', null))
+          && (request.resource.data.get('media', null) == null
+              || mediaPerm(request.resource.data.get('media', null).kind))
+          && (request.resource.data.get('replyTo', null) == null || allowed('reply'));
         allow update: if signedIn() && inside() && (
           /* the Supervisor edits or deletes, but cannot move a message onto
              another person's name */
           (mine()
             && request.resource.data.uid == resource.data.uid
             && request.resource.data.author == resource.data.author
+            && mediaOk(request.resource.data.get('media', null))
+            && (request.resource.data.get('media', null) == null
+                || mediaPerm(request.resource.data.get('media', null).kind))
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['text', 'deleted', 'media', 'editedAt', 'reactions']))
+                 .hasOnly(['text', 'deleted', 'media', 'editedAt']))
           || (resource.data.uid == request.auth.uid
               && request.resource.data.uid == resource.data.uid
               && request.resource.data.author == resource.data.author
+              && mediaOk(request.resource.data.get('media', null))
+              && (request.resource.data.get('media', null) == null
+                  || mediaPerm(request.resource.data.get('media', null).kind))
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'deleted', 'media', 'editedAt']))
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
-              && allowed('reactions'))
+              && allowed('reactions')
+              && reactionsOk(resource.data.get('reactions', {}),
+                             request.resource.data.get('reactions', {})))
         );
         allow delete: if signedIn() && inside() && (resource.data.uid == request.auth.uid || mine() || isOwner());
       }
 
-      // a message in this room that is not due yet: unreadable before its time
+      // a message in this room that is not due yet: the words stay unreadable
       match /scheduled/{schedId} {
-        allow get, list: if signedIn()
-          && (inside() || isOwner())
-          && (request.auth.uid == resource.data.fromUid
-              || resource.data.at <= request.time.toMillis()
-              || isOwner());
+        allow get, list: if signedIn() && (inside() || isOwner());
         allow create: if allowed('chat')
-          && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'text', 'media', 'replyTo', 'at', 'createdAt', 'kind', 'roomId'])
+          && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind', 'roomId'])
           && request.resource.data.fromUid == request.auth.uid
           && request.resource.data.fromName == myName()
           && request.resource.data.roomId == roomId
           && request.resource.data.at is int
           && request.resource.data.at > request.time.toMillis() + 20000
-          && request.resource.data.at < request.time.toMillis() + 31536000000
-          && request.resource.data.text is string
-          && request.resource.data.text.size() <= 4000
-          && (request.resource.data.media == null
-              || (request.resource.data.media.kind == 'image' && allowed('images'))
-              || (request.resource.data.media.kind == 'video' && allowed('videos'))
-              || (request.resource.data.media.kind == 'audio' && allowed('voiceNotes'))
-              || (request.resource.data.media.kind == 'sticker' && allowed('stickers')))
-          && (request.resource.data.replyTo == null || allowed('reply'));
+          && request.resource.data.at < request.time.toMillis() + 604800000;
         allow update, delete: if signedIn() && inside()
           && resource.data.fromUid == request.auth.uid;
+
+        match /body/{docId} {
+          function parentR() {
+            return get(/databases/$(database)/documents/rooms/$(roomId)/scheduled/$(schedId)).data;
+          }
+          allow get: if signedIn() && (inside() || isOwner()) && (
+            request.auth.uid == parentR().fromUid
+            || parentR().at <= request.time.toMillis()
+            || isOwner());
+          allow list: if false;
+          allow create: if allowed('chat')
+            && docId == 'main'
+            && request.auth.uid == parentR().fromUid
+            && request.resource.data.keys().hasOnly(['text', 'media', 'replyTo', 'toUid'])
+            && request.resource.data.text is string
+            && request.resource.data.text.size() <= 4000
+            && mediaOk(request.resource.data.get('media', null))
+            && (request.resource.data.get('media', null) == null
+                || mediaPerm(request.resource.data.get('media', null).kind))
+            && (request.resource.data.get('replyTo', null) == null || allowed('reply'));
+          allow update, delete: if signedIn() && request.auth.uid == parentR().fromUid;
+        }
       }
     }
 
     // ---- a scheduled message in the public room ---------------------------
-    // The document is on the server from the moment it is written, and the
-    // rules refuse to read it before its time. Nothing on a device can show it
-    // early, and it arrives on time even if the sender closed the app.
+    // The document holds who and when, never the words. The words live in a
+    // body document whose own rule asks the server clock, so nothing can be
+    // read before its time — and the list itself is provable by a query.
     match /scheduled/{schedId} {
-      /* the owner reads it before its time; nobody else can */
-      allow get, list: if signedIn()
-        && (request.auth.uid == resource.data.fromUid
-            || resource.data.at <= request.time.toMillis()
-            || isOwner());
+      allow get, list: if member();
       allow create: if signedIn()
         && (permOn('chat') || isOwner())
-        && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'text', 'media', 'replyTo', 'at', 'createdAt', 'kind'])
+        && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind'])
         && request.resource.data.fromUid == request.auth.uid
         && request.resource.data.fromName == myName()
         && request.resource.data.kind == 'room'
         && request.resource.data.at is int
         && request.resource.data.at > request.time.toMillis() + 20000
-        && request.resource.data.at < request.time.toMillis() + 31536000000
-        && request.resource.data.text is string
-        && request.resource.data.text.size() <= 4000
-        && (request.resource.data.media == null
-            || (request.resource.data.media.kind == 'image' && (permOn('images') || isOwner()))
-            || (request.resource.data.media.kind == 'video' && (permOn('videos') || isOwner()))
-            || (request.resource.data.media.kind == 'audio' && (permOn('voiceNotes') || isOwner()))
-            || (request.resource.data.media.kind == 'sticker' && (permOn('stickers') || isOwner())))
-        && (request.resource.data.replyTo == null || permOn('reply') || isOwner())
-        && (request.resource.data.media == null
-            || (request.resource.data.media.url is string
-                && request.resource.data.media.url.size() <= 2000
-                && (request.resource.data.media.url.matches('^https://res\\.cloudinary\\.com/.*')
-                    || request.resource.data.media.url.matches('^data:image/svg\\+xml.*'))));
+        && request.resource.data.at < request.time.toMillis() + 604800000;
       allow update, delete: if signedIn() && resource.data.fromUid == request.auth.uid;
+
+      match /body/{docId} {
+        function parentS() {
+          return get(/databases/$(database)/documents/scheduled/$(schedId)).data;
+        }
+        /* the words: their author, the owner, or anybody once the time has come */
+        allow get: if member() && (
+          request.auth.uid == parentS().fromUid
+          || parentS().at <= request.time.toMillis()
+          || isOwner());
+        allow list: if false;
+        allow create: if signedIn()
+          && docId == 'main'
+          && request.auth.uid == parentS().fromUid
+          && request.resource.data.keys().hasOnly(['text', 'media', 'replyTo', 'toUid'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && mediaOk(request.resource.data.get('media', null))
+          && (request.resource.data.get('media', null) == null
+              || mediaPerm(request.resource.data.get('media', null).kind))
+          && (request.resource.data.get('replyTo', null) == null || permOn('reply') || isOwner());
+        allow update, delete: if signedIn() && request.auth.uid == parentS().fromUid;
+      }
     }
 
     // ---- a scheduled message in a private chat ---------------------------
     match /conversations/{convId}/scheduled/{schedId} {
       function conv() { return get(/databases/$(database)/documents/conversations/$(convId)).data; }
-      allow get, list: if signedIn()
-        && (request.auth.uid in conv().members || isOwner())
-        && (request.auth.uid == resource.data.fromUid
-            || resource.data.at <= request.time.toMillis()
-            || isOwner());
+      allow get, list: if signedIn() && (request.auth.uid in conv().members || isOwner());
       allow create: if signedIn()
         && (permOn('private') || isOwner())
         && request.auth.uid in conv().members
-        && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'text', 'media', 'replyTo', 'at', 'createdAt', 'kind', 'convId', 'toUid'])
+        && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind', 'convId', 'toUid'])
         && request.resource.data.fromUid == request.auth.uid
         && request.resource.data.fromName == myName()
         && request.resource.data.convId == convId
@@ -739,11 +1123,30 @@ match /calls/{callId} {
         && request.resource.data.toUid != request.auth.uid
         && request.resource.data.at is int
         && request.resource.data.at > request.time.toMillis() + 20000
-        && request.resource.data.at < request.time.toMillis() + 31536000000
-        && request.resource.data.text is string
-        && request.resource.data.text.size() <= 4000;
+        && request.resource.data.at < request.time.toMillis() + 604800000;
       allow update, delete: if signedIn() && request.auth.uid in conv().members
         && resource.data.fromUid == request.auth.uid;
+
+      match /body/{docId} {
+        function parentD() {
+          return get(/databases/$(database)/documents/conversations/$(convId)/scheduled/$(schedId)).data;
+        }
+        allow get: if signedIn() && (request.auth.uid in conv().members || isOwner()) && (
+          request.auth.uid == parentD().fromUid
+          || parentD().at <= request.time.toMillis()
+          || isOwner());
+        allow list: if false;
+        allow create: if signedIn()
+          && docId == 'main'
+          && request.auth.uid == parentD().fromUid
+          && request.resource.data.keys().hasOnly(['text', 'media', 'replyTo', 'toUid'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && mediaOk(request.resource.data.get('media', null))
+          && (request.resource.data.get('media', null) == null
+              || mediaPerm(request.resource.data.get('media', null).kind));
+        allow update, delete: if signedIn() && request.auth.uid == parentD().fromUid;
+      }
     }
 
     /* the owner's dashboard reads both of these across every path at once:
@@ -753,6 +1156,17 @@ match /calls/{callId} {
       allow read: if isOwner();
     }
     match /{path=**}/scheduled/{schedId} {
+      allow read: if isOwner();
+    }
+    /* V4 — the dashboard reads every whisper in one call instead of one call
+       per message. Owner only, read only: it adds nothing a member could use,
+       because the same document is still refused to them under messages/. */
+    match /{path=**}/secret/{docId} {
+      allow read: if isOwner();
+    }
+    /* V4 — the same for the room's own messages, so the backup does not walk
+       the whole room a document at a time. Read only, owner only. */
+    match /{path=**}/messages/{docId} {
       allow read: if isOwner();
     }
 

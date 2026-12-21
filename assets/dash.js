@@ -37,22 +37,28 @@
     if (!ts) return '—';
     var d = new Date(ts);
     if (ts > Date.now() + 60000) {
-      return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleDateString(localeTag()) + ' ' + d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' });
     }
     return when(ts);
+  }
+  function localeTag() {
+    return (window.NokvethI18n && window.NokvethI18n.lang() === 'ar') ? 'ar-EG-u-nu-latn' : 'en-GB';
+  }
+  function T(key, vars) {
+    return window.NokvethI18n ? window.NokvethI18n.t(key, vars) : key;
   }
   function when(ts) {
     if (!ts) return '—';
     var d = new Date(ts);
     var diff = Date.now() - ts;
-    if (diff < 60000) return 'just now';
-    if (diff < 3600000) return Math.round(diff / 60000) + ' min ago';
-    if (diff < 86400000) return Math.round(diff / 3600000) + ' h ago';
-    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (diff < 60000) return T('dash.justNow');
+    if (diff < 3600000) return T('dash.minAgo', { n: Math.round(diff / 60000) });
+    if (diff < 86400000) return T('dash.hAgo', { n: Math.round(diff / 3600000) });
+    return d.toLocaleDateString(localeTag()) + ' ' + d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' });
   }
   function day(ts) {
     if (!ts) return '—';
-    return new Date(ts).toLocaleDateString();
+    return new Date(ts).toLocaleDateString(localeTag());
   }
 
   /* ------------------------------------------------------------------ shell */
@@ -80,6 +86,8 @@
 
   function close() {
     if (!D.root) return;
+    D.numbers = null;
+    D.numbersAt = 0;
     D.root.hidden = true;
     document.body.classList.remove('dash-open');
     D.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
@@ -190,8 +198,16 @@
       card('Online now', online, 'heartbeat in the last minute') +
       card('Room messages', D.numbers ? D.numbers.total : '—', 'all time') +
       card('Today', D.numbers ? D.numbers.today : '—', 'since midnight');
-    if (backend().roomNumbers && !D.numbers) {
-      backend().roomNumbers().then(function (n) { D.numbers = n; paint(); });
+    /* counted fresh every time the dashboard opens, and again whenever the
+       numbers are older than half a minute, so the strip never goes stale */
+    if (backend().roomNumbers && !D.numbersBusy && (!D.numbers || Date.now() - (D.numbersAt || 0) > 30000)) {
+      D.numbersBusy = true;
+      backend().roomNumbers().then(function (n) {
+        D.numbersBusy = false;
+        D.numbers = n;
+        D.numbersAt = Date.now();
+        paint();
+      }).catch(function () { D.numbersBusy = false; });
     }
   }
 
@@ -314,7 +330,7 @@
         var uid = btn.getAttribute('data-del');
         var name = btn.getAttribute('data-name');
         askTwice('Remove ' + name + '?',
-          'Their private chats go, their room messages stay as “Deleted account”, and the name stays reserved for good.',
+          'Their private chats go, their room messages stay as “Deleted account”, and both the name and the colour go back into the pool — somebody new could take that name.',
           'Remove account', function () {
             return backend().ownerRemoveAccount(uid, name).then(function () {
               toast(name + ' is gone.');
@@ -324,6 +340,43 @@
           });
       });
     });
+
+    /* names left behind by a sign-up that never finished: no account exists,
+       so the name is stuck until somebody frees it */
+    if (backend().listOrphanNames) {
+      var orphans = document.createElement('div');
+      orphans.className = 'dash-orphans';
+      orphans.innerHTML = '<h3 class="dash-h3">Names without an account</h3><div class="dash-loading" id="orphanBody">Loading…</div>';
+      body.appendChild(orphans);
+      backend().listOrphanNames().then(function (list) {
+        var box = document.getElementById('orphanBody');
+        if (!box) return;
+        if (!list.length) {
+          box.innerHTML = '<p class="dash-note">Nothing stuck. Every name has an account behind it.</p>';
+          return;
+        }
+        box.innerHTML = '<p class="dash-note">These names were reserved by a sign-up that failed halfway. Freeing one makes it available again.</p>' +
+          list.map(function (row) {
+            return '<div class="hidden-row"><div class="hidden-head"><strong>' + esc(row.name) + '</strong>' +
+              '<span class="muted">' + esc(when(row.createdAt)) + '</span></div>' +
+              '<div class="dash-row-actions"><button type="button" class="dash-open" data-free-name="' + esc(row.key) + '" data-name="' + esc(row.name) + '">Free the name</button></div></div>';
+          }).join('');
+        box.querySelectorAll('[data-free-name]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var key = btn.getAttribute('data-free-name');
+            var name = btn.getAttribute('data-name');
+            btn.disabled = true;
+            backend().releaseName(key).then(function () {
+              toast(name + ' is free again.');
+              paintAccounts();
+            }).catch(function (err) {
+              btn.disabled = false;
+              toast(err.message || 'Could not free that name.');
+            });
+          });
+        });
+      });
+    }
   }
 
   /* --------------------------------------------------------------- messages */
@@ -516,7 +569,15 @@
       }
       var open = list.filter(function (r) { return r.status === 'open'; }).length;
       body.innerHTML =
-        '<p class="dash-note">' + list.length + ' requests, ' + open + ' still open. Only you can read them.</p>' +
+        /* the message every member meets the first time they open the
+           conversation with the owner */
+        '<div class="dash-intro-box">' +
+        '<label for="dashIntro">الرسالة التلقائية في شات المالك</label>' +
+        '<textarea id="dashIntro" rows="2" maxlength="400" placeholder="اكتب هنا أول رسالة يشوفها كل عضو أول مرة…"></textarea>' +
+        '<div class="dash-intro-foot"><span class="dash-note" id="dashIntroNote">بتظهر مرة واحدة لكل عضو، وأول ما تغيّرها هتظهر تاني للعضو اللي يفتح بعد التغيير.</span>' +
+        '<button type="button" class="dash-open" id="dashIntroSave">حفظ</button></div>' +
+        '</div>' +
+        '<p class="dash-note">' + esc(T('dash.reqSummary', { n: list.length, open: open })) + '</p>' +
         '<div class="dash-table-wrap"><table class="dash-table"><thead><tr>' +
         '<th>Who</th><th>Status</th><th>Last move</th><th></th></tr></thead><tbody>' +
         list.map(function (r) {
@@ -525,6 +586,27 @@
             '<td class="muted">' + esc(when(r.updatedAt)) + '</td>' +
             '<td class="right"><button type="button" class="dash-open" data-req="' + esc(r.uid) + '" data-name="' + esc(r.name) + '">Open</button></td></tr>';
         }).join('') + '</tbody></table></div>';
+      if (backend().getOwnerIntro) {
+        backend().getOwnerIntro().then(function (intro) {
+          var box = $('#dashIntro');
+          if (box && intro && intro.text) box.value = intro.text;
+        }).catch(function () {});
+      }
+      var saveIntro = $('#dashIntroSave');
+      if (saveIntro && backend().saveOwnerIntro) {
+        saveIntro.addEventListener('click', function () {
+          var box = $('#dashIntro');
+          var note = $('#dashIntroNote');
+          saveIntro.disabled = true;
+          backend().saveOwnerIntro(box ? box.value : '').then(function () {
+            saveIntro.disabled = false;
+            if (note) note.textContent = 'اتحفظت.';
+          }).catch(function (err) {
+            saveIntro.disabled = false;
+            if (note) note.textContent = err.message || 'مش قادر أحفظ.';
+          });
+        });
+      }
       body.querySelectorAll('[data-req]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           openRequest(btn.getAttribute('data-req'), btn.getAttribute('data-name'));
@@ -667,7 +749,8 @@
     var body = $('#dashBody');
     body.innerHTML =
       '<div class="dash-panel"><h2>Download everything</h2>' +
-      '<p class="dash-note">One JSON file with the whole room and every private thread, message by message. It downloads to this device and is not uploaded anywhere.</p>' +
+      '<p class="dash-note">Four JSON files: the room, the private threads, the whispers, and the administration side (accounts, rooms, requests, settings). They download to this device and are not uploaded anywhere.</p>' +
+      '<p class="dash-warn"><strong>This file holds every whisper, every private message and every burning message, in plain text.</strong> Keep it somewhere only you can open, and delete it when you are done with it.</p>' +
       '<button type="button" class="dash-open" id="dashExport">Download the backup</button>' +
       '<p class="dash-note" id="dashExportNote"></p></div>';
     var btn = $('#dashExport');
@@ -676,14 +759,21 @@
       btn.disabled = true;
       note.textContent = 'Collecting…';
       backend().exportAll().then(function (data) {
-        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = 'nokveth-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+        var day = new Date().toISOString().slice(0, 10);
+        var parts = ['room', 'privateChats', 'whispers', 'admin'].filter(function (k) { return data[k]; });
+        parts.forEach(function (k, i) {
+          setTimeout(function () {
+            var blob = new Blob([JSON.stringify(data[k], null, 2)], { type: 'application/json' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'nokveth-' + k + '-' + day + '.json';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          }, i * 400);
+        });
         setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
         note.textContent = 'Done — ' + (data.room || []).length + ' room messages and ' +
           (data.conversations || []).length + ' private threads.';

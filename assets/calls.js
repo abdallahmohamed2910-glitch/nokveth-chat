@@ -455,7 +455,8 @@
     if (!callId) return;
 
     backend().getCall(callId).then(function (call) {
-      if (!call || call.state !== 'active') { toast('That call has ended.'); return; }
+      /* a call that is over cannot be joined, whatever the button says */
+      if (!call || call.state !== 'active' || call.endedAt) { toast('That call has ended.'); return; }
       var members = (call.members || []).filter(function (u) { return u !== myUid(); });
       if (API.isOwner && API.isOwner()) {
         /* the owner listens, never joins */
@@ -512,6 +513,14 @@
     if (S.call && S.call.names && S.call.members) {
       var i = S.call.members.indexOf(uid);
       if (i !== -1 && S.call.names[i]) return S.call.names[i];
+    }
+    /* the call document may not carry a name for somebody who joined late;
+       the member list does */
+    if (API && API.accounts) {
+      var list = API.accounts() || [];
+      for (var k = 0; k < list.length; k++) {
+        if (list[k] && list[k].uid === uid) return list[k].name || '';
+      }
     }
     return '';
   }
@@ -792,6 +801,9 @@
     if (!S.callId || !S.open) return;
     (list || []).forEach(function (sig) {
       if (!sig || !sig.uids || sig.uids.indexOf(myUid()) === -1) return;
+      /* a signal is only accepted from one of the two people in its own leg,
+         so nobody can speak for somebody else's connection */
+      if (!sig.from || sig.uids.indexOf(sig.from) === -1) return;
       var leg = sig.leg || legKey(sig.uids[0], sig.uids[1]);
       var key = leg + '|' + sig.id;
 

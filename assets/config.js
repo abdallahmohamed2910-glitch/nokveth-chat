@@ -20,6 +20,16 @@ window.NOKVETH_CONFIG = {
     messagingSenderId: "581545548426",   // firebaseConfig.messagingSenderId
     appId: "1:581545548426:web:0f629461592bad11526b73"                // firebaseConfig.appId
   },
+  room: {
+    name: "general",
+    ownerName: "Nokveth",
+    /* The owner's account id, from Firebase Authentication -> Users.
+       The rules decide who the owner is by this id alone, so nothing else can
+       ever be the owner. Leave it empty only on a brand-new project: the site
+       then offers to create the owner account itself. */
+    ownerUid: "c05ViW902TO6fS2DjCWcbebBHWc2",
+    pageSize: 30          // messages loaded per page
+  },
   cloudinary: {
     // Cloudinary dashboard -> Dashboard -> "Cloud name"
     cloudName: "e1d5n0vi",
@@ -41,9 +51,4 @@ window.NOKVETH_CONFIG = {
       { urls: "stun:stun1.l.google.com:19302" }
     ]
   },
-  room: {
-    name: "general",      // room name shown in the header
-    ownerName: "Nokveth", // the account that owns the admin panel
-    pageSize: 30          // messages loaded per page
-  }
 };

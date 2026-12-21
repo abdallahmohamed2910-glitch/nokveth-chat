@@ -63,8 +63,12 @@ service-account JSON, an API secret, or a Cloudinary API secret anywhere in this
 4. **Project settings (⚙) → Your apps → Web (</>)** → register the app → copy the
    `firebaseConfig` values into `assets/config.js`.
 5. Open `firestore.rules` from this folder and paste it into **Firestore → Rules**,
-   then Publish. There is nothing to edit in it: the owner is recognised by the name
-   `Nokveth`, not by an ID.
+   then Publish. One line holds the owner's account id, and that id is the only thing
+   that makes anybody the owner:
+   `request.auth.uid == 'c05ViW902TO6fS2DjCWcbebBHWc2'`. If you build this site on a
+   new Firebase project, copy the new owner's uid from **Authentication → Users** into
+   that line, and into `room.ownerUid` in `assets/config.js`. No name, no field in a
+   document and no client flag can make an account the owner.
 
 ## 4. Cloudinary (images, video, voice notes, files)
 
@@ -92,13 +96,16 @@ protection lives in the Firestore rules, not in the page.
 
 ## 6. First run — create the owner account
 
-1. Open the site. It offers **Set up the owner account** with the name `Nokveth`
-   fixed. Choose a password only you know. Nobody, including this project, knows it.
+1. With `room.ownerUid` left empty in `assets/config.js`, the site offers
+   **Set up the owner account** with the name `Nokveth` fixed. Choose a password only
+   you know. Nobody, including this project, knows it. Then put that account's uid in
+   `room.ownerUid` and in the rules line above: from then on the site opens on the
+   sign-in form and the setup screen never appears again.
 2. That account is the only admin: it sees **Admin panel** in the sidebar. No other
    account renders or can reach that panel.
-3. Nothing else to edit. The rules recognise the owner by name, not by UID: they read
-   the caller's own profile document and compare `name` to `Nokveth`, so there is no
-   ID to copy anywhere.
+3. Nothing else to edit. The rules recognise the owner by account id alone, so a name
+   is only a label: claiming the name `Nokveth` in a document does nothing, and a
+   second account with somebody else's name is refused by the rules themselves.
 
 Why nobody can take the name later: a name is reserved in `nameClaims/<lowercased name>`,
 a document that can be created once and never updated or deleted, and profile documents

@@ -47,6 +47,8 @@
     live: false,
     messagesLive: false,
     blocks: { uids: [], names: [] },
+    ownerMsgs: [], ownerReq: null, ownerUnsub: null, ownerIntro: null, ownerIntroUnsub: null,
+    ownerIntroShow: null,
     dm: { open: false, uid: '', name: '', convId: '', messages: [], unsub: null },
     admin: { blockedWords: [], blockedIps: [] },
     pendingMedia: null,
@@ -95,7 +97,8 @@
   }
 
   function authorLabel(name) {
-    return accountGone(name) ? 'Deleted account' : name;
+    /* the owner is never "gone": his account is the one that cannot leave */
+    return (isOwnerName(name) || !accountGone(name)) ? name : 'Deleted account';
   }
 
   function avatarTag(name) {
@@ -103,6 +106,12 @@
     var acct = state.accounts.filter(function (a) { return same(a.name, name); })[0];
     var photo = acct && acct.photoURL;
     if (photo) return '<span class="avatar has-photo"><img src="' + esc(photo) + '" alt=""></span>';
+    /* the owner's avatar is red everywhere, whatever colour the account
+       carries and whatever the name would hash to */
+    if (isOwnerName(name)) {
+      return '<span class="avatar" style="background:rgba(225,29,46,.18);border-color:rgba(225,29,46,.42);color:#e11d2e">' +
+        esc(initials(name)) + '</span>';
+    }
     var PALETTE = [0, 14, 330, 285, 205, 168, 38];
     var seed = 0;
     for (var i = 0; i < name.length; i++) seed = (seed * 31 + name.charCodeAt(i)) % 9973;
@@ -111,20 +120,27 @@
   }
   function same(a, b) { return String(a || '').toLowerCase() === String(b || '').toLowerCase(); }
 
+  /* the clock and the day dividers speak the language the interface is in */
+  function localeTag() {
+    return (window.NokvethI18n && window.NokvethI18n.lang() === 'ar')
+      ? 'ar-EG-u-nu-latn' : 'en-GB';
+  }
   function formatTime(ts) {
     var d = new Date(ts), now = new Date();
-    var t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    var loc = localeTag();
+    var t = d.toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' });
     if (d.toDateString() === now.toDateString()) return t;
     var yesterday = new Date(now.getTime() - 86400000);
-    if (d.toDateString() === yesterday.toDateString()) return 'Yesterday ' + t;
-    return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + t;
+    if (d.toDateString() === yesterday.toDateString()) return window.NokvethI18n.t('Yesterday') + ' ' + t;
+    return d.toLocaleDateString(loc, { month: 'short', day: 'numeric' }) + ' ' + t;
   }
   function dayLabel(ts) {
     var d = new Date(ts), now = new Date();
-    if (d.toDateString() === now.toDateString()) return 'Today';
+    var loc = localeTag();
+    if (d.toDateString() === now.toDateString()) return window.NokvethI18n.t('Today');
     var y = new Date(now.getTime() - 86400000);
-    if (d.toDateString() === y.toDateString()) return 'Yesterday';
-    return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    if (d.toDateString() === y.toDateString()) return window.NokvethI18n.t('Yesterday');
+    return d.toLocaleDateString(loc, { weekday: 'short', month: 'short', day: 'numeric' });
   }
   function formatBytes(bytes) {
     if (!bytes) return '';
@@ -223,6 +239,28 @@
     });
   }
 
+  /* One short line over a button the first time it is pressed, so the icon
+     says what it does before anything opens. Once per session per button. */
+  var HINTS = {};
+  function hintOnce(key, text, el) {
+    if (HINTS[key]) return;
+    HINTS[key] = true;
+    var target = el && el.getBoundingClientRect ? el : null;
+    var tip = document.createElement('div');
+    tip.className = 'hint-tip';
+    tip.textContent = text;
+    document.body.appendChild(tip);
+    var rect = target ? target.getBoundingClientRect() : { top: 120, left: 24, width: 0, bottom: 140 };
+    var top = rect.top - tip.offsetHeight - 8;
+    if (top < 8) top = rect.bottom + 8;
+    tip.style.top = top + 'px';
+    tip.style.left = Math.max(10, Math.min(rect.left, window.innerWidth - tip.offsetWidth - 10)) + 'px';
+    setTimeout(function () {
+      tip.classList.add('out');
+      setTimeout(function () { tip.remove(); }, 260);
+    }, 2600);
+  }
+
   function toast(html, actionLabel, action) {
     var host = $('#toasts');
     var el = document.createElement('div');
@@ -248,6 +286,8 @@
   }
 
   function showSetupNeeded() {
+    var heroSetup = $('#heroScreen');
+    if (heroSetup) heroSetup.hidden = true;
     $('#authScreen').hidden = false;
     $('#app').hidden = true;
     $('#ownerSetup').hidden = true;
@@ -257,6 +297,16 @@
 
   function boot() {
     initTheme();
+    /* the interface language: the account's own choice, kept on the device too
+       so the first paint is already in the right direction */
+    try {
+      var savedLang = localStorage.getItem('nokveth.lang') || 'ar';
+      window.NokvethI18n.setLang(savedLang);
+      window.NokvethI18n.paint();
+    } catch (e) {}
+    document.addEventListener('click', function () {
+      if (window.NokvethI18n) window.NokvethI18n.paint();
+    }, true);
 
     var params = new URLSearchParams(location.search);
     if (params.get('theme') === 'light' || params.get('theme') === 'dark') {
@@ -265,15 +315,20 @@
 
     state.backend = pickBackend();
     if (!state.backend) {
+      heroDone = true; heroSessionReady = true;
       showSetupNeeded();
       wireStaticHandlers();
       return;
     }
+    /* the opening runs straight away; the session is checked behind it, and
+       where it lands is decided when both are done */
+    showHero();
     state.backend.init().then(function () {
       return state.backend.restore();
     }).then(function (session) {
-      if (session) return enterApp();
-      return showAuth();
+      heroSession = session || null;
+      heroSessionReady = true;
+      return heroRoute();
     }).catch(function (err) {
       showAuthError(err && err.message ? err.message : 'Could not start Nokveth Chat.');
       showAuth();
@@ -289,7 +344,56 @@
 
   /* ------------------------------------------------------------------ auth */
 
+  /* The opening screen: three seconds, no button, and a tap anywhere skips
+     the wait. Where it lands depends on whether an account is already saved. */
+  var HERO_MS = 3000;
+  var heroTimer = null;
+  var heroDone = false;
+  var heroSession = null;
+  var heroSessionReady = false;
+
+  function heroRoute() {
+    if (!heroDone || !heroSessionReady) return;
+    if (heroSession) return enterApp();
+    return showAuth();
+  }
+
+  function finishHero() {
+    if (heroDone) return;
+    heroDone = true;
+    if (heroTimer) { clearTimeout(heroTimer); heroTimer = null; }
+    var hero = $('#heroScreen');
+    if (!hero || hero.hidden) return heroRoute();
+    hero.classList.add('leaving');
+    setTimeout(function () {
+      hero.hidden = true;
+      hero.classList.remove('leaving');
+      heroRoute();
+    }, 320);
+  }
+
+  function showHero() {
+    var hero = $('#heroScreen');
+    if (!hero) { heroDone = true; return heroRoute(); }
+    hero.hidden = false;
+    hero.classList.remove('leaving');
+    $('#authScreen').hidden = true;
+    $('#app').hidden = true;
+    /* a tap, a click or a key skips the three seconds */
+    var skip = function () { finishHero(); };
+    hero.addEventListener('click', skip);
+    hero.addEventListener('touchstart', skip, { passive: true });
+    document.addEventListener('keydown', function onKey(ev) {
+      if (hero.hidden) { document.removeEventListener('keydown', onKey); return; }
+      if (ev.key) skip();
+    });
+    if (heroTimer) clearTimeout(heroTimer);
+    heroTimer = setTimeout(finishHero, HERO_MS);
+  }
+
   function showAuth() {
+    var hero = $('#heroScreen');
+    if (hero) hero.hidden = true;
     $('#authScreen').hidden = false;
     $('#app').hidden = true;
     state.backend.hasOwner().then(function (hasOwner) {
@@ -351,10 +455,18 @@
       }
     }, 1200);
     state.me = state.backend.session;
+    /* the account's language wins over the device's */
+    if (state.me && (state.me.lang === 'ar' || state.me.lang === 'en')) {
+      window.NokvethI18n.setLang(state.me.lang);
+      try { localStorage.setItem('nokveth.lang', state.me.lang); } catch (e) {}
+      window.NokvethI18n.paint();
+    }
     /* the admin panel belongs to the account named Nokveth, whatever the
        backend says — the rules enforce the same thing server-side */
     state.me.admin = same(state.me.name, OWNER);
     $('#authScreen').hidden = true;
+    var heroEl = $('#heroScreen');
+    if (heroEl) heroEl.hidden = true;
     $('#app').hidden = false;
 
     $('#meName').textContent = state.me.name;
@@ -475,6 +587,9 @@
       beep: beep,
       blockedUid: blockedUid,
       nameForUid: nameForUid,
+      /* the member list, so a tile still has a name when the call document
+         does not carry one */
+      accounts: function () { return state.accounts || []; },
       isOwner: function () { return !!(state.me && state.me.admin); },
       onCallUI: function (open) {
         document.body.classList.toggle('in-call', !!open);
@@ -662,6 +777,8 @@
     $('#typingRow').hidden = true;
     $('#app').hidden = true;
     $('#authScreen').hidden = false;
+    var heroBack = $('#heroScreen');
+    if (heroBack) heroBack.hidden = true;
     $('#setupNeeded').hidden = true;
     $('#authForms').hidden = false;
     showAuthError(message || '');
@@ -709,7 +826,7 @@
     $('#memberCount').textContent = others.length;
     /* the same filtered number everywhere: one list, one count, no gap that
        would tell somebody a hidden account is online */
-    $('#headSub').textContent = onlineSorted.length + ' online · everyone sees everything';
+    $('#headSub').textContent = onlineSorted.length + ' ' + window.NokvethI18n.t('head.online');
   }
 
   function renderTyping(names) {
@@ -819,15 +936,20 @@
     var mine = state.me ? state.me.name : '';
     fresh.forEach(function (m) {
       if (m.deleted || same(m.author, mine)) return;
-      alertIncoming(m.author, m.text || (m.media ? '[' + m.media.kind + ']' : 'New message'),
+      /* a burning message never puts its words on a lock screen: the banner
+         outlives the message, and the message is meant to disappear */
+      var dmBody = m.burn ? 'Burning message'
+        : (m.text || (m.media ? '[' + m.media.kind + ']' : 'New message'));
+      alertIncoming(m.author, dmBody,
         { conv: meta.convId, uid: meta.uid, name: meta.name, id: m.id });
     });
   }
 
   function notifyFor(msg) {
     if (!state.me || same(msg.author, state.me.name) || msg.deleted) return;
-    alertIncoming(msg.author, msg.text || (msg.media ? '[' + msg.media.kind + ']' : 'New message'),
-      { place: 'room', id: msg.id });
+    var body = msg.burn ? 'Burning message'
+      : (msg.text || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
+    alertIncoming(msg.author, body, { place: 'room', id: msg.id });
     var text = msg.text || '';
     var mentioned = new RegExp('@' + escRe(state.me.name) + '\\b', 'i').test(text);
     var replied = msg.replyTo && same(msg.replyTo.author, state.me.name);
@@ -1093,9 +1215,9 @@
 
   function forwardedHtml(msg) {
     var f = msg && msg.forwardedFrom;
-    if (!f || !f.author) return '';
-    return '<div class="forwarded-line">' + ICON.forward + '<span>Forwarded from <strong>' +
-      esc(f.author) + '</strong></span></div>';
+    if (!f) return '';
+    /* who wrote it is not carried across: a forwarded line never names anybody */
+    return '<div class="forwarded-line">' + ICON.forward + '<span>Forwarded</span></div>';
   }
 
   function mediaHtml(msg, url) {
@@ -1161,6 +1283,12 @@
   }
 
   function colourVars(name) {
+    /* the owner's colour is red everywhere, in the footer, the messages and
+       every list, whatever a stored colour says */
+    if (isOwnerName(name)) {
+      var red = '#e11d2e';
+      return '--mc:' + red + ';--mcs:' + hexToRgba(red, 0.15) + ';--mcl:' + hexToRgba(red, 0.5);
+    }
     var hex = colourOf(name);
     if (!hex) {
       var list = (state.backend && state.backend.colours) || ['#64748b'];
@@ -1202,9 +1330,14 @@
   function fetchWhisper(msg) {
     if (!msg.whisper || whisperContent(msg)) return Promise.resolve(null);
     var me = state.me || {};
-    var allowed = msg.whisper.to === me.uid || msg.uid === me.uid || me.admin;
-    if (!allowed) return Promise.resolve(null);
-    return state.backend.getWhisper(msg.id, msg.whisper.to).then(function (secret) {
+    /* I am the one it was written for: the document is named after me */
+    var forMe = !!(me.uid && state.backend.getWhisper);
+    var mine = msg.uid === me.uid;
+    if (!forMe && !mine) return Promise.resolve(null);
+    var read = mine && state.backend.listWhisper
+      ? state.backend.listWhisper(msg.id)
+      : state.backend.getWhisper(msg.id, me.uid);
+    return read.then(function (secret) {
       state.whisperCache[msg.id] = secret || { missing: true, text: '', media: null };
       return secret;
     });
@@ -1276,10 +1409,11 @@
         }
 
         if (msg.whisper && !whisperContent(msg)) {
-          var toMe = state.me && msg.whisper.to === state.me.uid;
+          /* the message no longer says who it was for, so the words are asked
+             for and the answer decides: the recipient finds it under their own
+             id, the writer finds it under their own message */
           var fromMe = mine;
-          var owner = state.me && state.me.admin;
-          if (toMe || fromMe || owner) return divider + whisperLoading(msg, mine);
+          if (fromMe) return divider + whisperLoading(msg, mine);
           return divider + '<article class="msg whisper' + (mine ? ' mine' : '') + '" data-id="' + esc(msg.id) + '">' +
             avatarTag(msg.author) +
             '<div class="msg-body">' +
@@ -1296,7 +1430,7 @@
           var names = reactorNames(people);
           var isMine = state.me && names.some(function (n) { return same(n, state.me.name); });
           return '<button type="button" class="reaction' + (isMine ? ' mine' : '') + '" data-react="' + esc(emoji) + '" data-id="' + esc(msg.id) + '" title="' + esc(names.join(', ')) + '">' +
-            '<span>' + emoji + '</span><span>' + people.length + '</span></button>';
+            '<span>' + esc(emoji) + '</span><span>' + people.length + '</span></button>';
         }).join('');
 
         var replyHtml = '';
@@ -1310,10 +1444,20 @@
 
         var whisperLine = '';
         if (msg.whisper) {
-          var toMeW = state.me && msg.whisper.to === state.me.uid;
+          var toMeW = !!(state.me && !same(msg.author, state.me.name));
+          var mineW = !!(state.me && same(msg.author, state.me.name));
+          /* only the two people in a whisper ever read a name here: the person
+             it was written for, and the person who wrote it. Everybody else
+             sees that a whisper went by, and nothing more. */
+          /* the message carries no name at all: the person it was for is
+             whoever the secret under it is named after, and only the two of
+             them ever see more than the word "Whisper" */
+          /* the words came back for me: either I wrote it (and the message is
+             under my name) or I am the one it was written for */
+          var forName = (whisperContent(msg) && !mineW) ? 'you' : '';
           whisperLine = '<div class="whisper-line">' +
-            (toMeW ? 'Whisper for you from <strong>' + esc(msg.author) + '</strong>'
-                   : 'Whisper to <strong>' + esc(msg.whisper.toName || 'someone') + '</strong>') +
+            (mineW ? 'Whisper'
+                   : (forName ? 'Whisper for you from <strong>' + esc(msg.author) + '</strong>' : 'Whisper')) +
             '</div>';
         }
 
@@ -1328,7 +1472,10 @@
           '<button type="button" data-act="react" data-id="' + esc(msg.id) + '" title="React">' + ICON.smile + '</button>' +
           '<button type="button" data-act="reply" data-id="' + esc(msg.id) + '" title="Reply">' + ICON.reply + '</button>' +
           '<button type="button" data-act="forward" data-id="' + esc(msg.id) + '" title="Forward">' + ICON.forward + '</button>' +
-          (state.me
+          /* the server only accepts a pin that carries the writer's own name,
+             so the button appears on your own message, and on the pin itself
+             so anybody can clear one */
+          (state.me && (mine || state.me.admin)
             ? '<button type="button" data-act="pin" data-id="' + esc(msg.id) + '" title="' + (state.pinned && state.pinned.messageId === msg.id ? 'Unpin message' : 'Pin message') + '">' + ICON.pin + '</button>' : '') +
           (mine
             ? '<button type="button" data-act="edit" data-id="' + esc(msg.id) + '" title="Edit message">' + ICON.pencil + '</button>' : '') +
@@ -1346,8 +1493,8 @@
           forwardedHtml(msg) +
           replyHtml +
           (whisperContent(msg) && whisperContent(msg).text
-            ? '<div class="msg-text">' + highlightMentions(whisperContent(msg).text) + '</div>'
-            : (msg.text ? '<div class="msg-text">' + highlightMentions(msg.text) + '</div>' : '')) +
+            ? '<div class="msg-text" dir="auto">' + highlightMentions(whisperContent(msg).text) + '</div>'
+            : (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : '')) +
           (whisperContent(msg) && whisperContent(msg).media
             ? mediaHtml({ media: whisperContent(msg).media }, whisperContent(msg).media.url)
             : mediaHtml(msg, item.url)) +
@@ -1497,7 +1644,7 @@
       var names = reactorNames(reactions[emoji]);
       var mine = state.me && names.some(function (n) { return same(n, state.me.name); });
       return '<button type="button" class="react-row' + (mine ? ' mine' : '') + '" data-emoji="' + esc(emoji) + '" data-id="' + esc(msg.id) + '" title="' + esc(mine ? 'Tap to remove your reaction' : 'Tap to react with ' + emoji) + '">' +
-        '<span class="react-emoji">' + emoji + '</span>' +
+        '<span class="react-emoji">' + esc(emoji) + '</span>' +
         '<span class="react-who">' + esc(names.join(', ')) + '</span>' +
         '<span class="react-count">' + names.length + '</span></button>';
     }).join('');
@@ -2029,7 +2176,7 @@
   function loadBlocks() {
     if (!state.backend.getBlocks) return;
     state.backend.getBlocks().then(function (b) {
-      state.blocks = b || { uids: [], names: [] };
+      state.blocks = { uids: (b && b.uids) || [], names: (b && b.names) || [] };
       renderMessages({ keepScroll: true });
       paintBlockButton();
     });
@@ -2116,7 +2263,7 @@
       '<div class="msg-head"><span class="name">' + esc(authorLabel(m.author)) + '</span><time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
       '<div class="bubble">' +
       forwardedHtml(m) +
-      (m.text ? '<div class="msg-text">' + highlightMentions(m.text) + '</div>' : '') +
+      (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '') +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' + seenHtml +
       (mine && !state.dm.readOnly
@@ -2165,6 +2312,8 @@
     $('#dmCall').hidden = !!opts.readOnly;
     $('#dmVideo').hidden = !!opts.readOnly;
     $('#dmView').hidden = false;
+    var ownerV = $('#ownerView');
+    if (ownerV) ownerV.hidden = true;
     $('.chat').classList.add('dm-open');
     $('#sidebar').classList.remove('open');
     $('#drawerScrim').hidden = true;
@@ -2186,10 +2335,14 @@
       });
       return;
     }
-    state.backend.ensureConversation(uid, name).then(function (convId) {
+    state.backend.ensureConversation(uid, name).catch(function (err) {
+      toast(esc(err && err.message ? err.message : 'Could not open that conversation.'));
+      throw err;
+    }).then(function (convId) {
       state.dm.convId = convId;
       if (!state.dm.readOnly && state.backend.markConversationRead) {
-        state.backend.markConversationRead(convId);
+        var seed = (state.threads || []).filter(function (x) { return x.id === convId; })[0];
+        state.backend.markConversationRead(convId, seed ? (seed.lastAt || 0) : 0);
       }
       state.dm.unsub = state.backend.onDirectMessages(convId, function (list) {
         state.dm.messages = list || [];
@@ -2199,7 +2352,8 @@
            the badge clears on this side without a reload */
         if (!state.dm.readOnly && state.dm.open && state.dm.convId === convId
             && state.backend.markConversationRead) {
-          state.backend.markConversationRead(convId);
+          var newest = (list || []).reduce(function (a, m) { return Math.max(a, m.createdAt || 0); }, 0);
+          state.backend.markConversationRead(convId, newest);
         }
       });
     }).catch(function (err) {
@@ -2326,85 +2480,110 @@
     badge.hidden = !(last > seen);
   }
 
-  function openOwnerContact() {
-    if (!state.backend.onMyRequest) return;
-    if (!can('contactOwner')) {
-      return permRefused('Contacting the owner');
-    }
-    var root = $('#modalRoot');
-    root.innerHTML =
-      '<div class="modal-scrim" id="reqScrim"><div class="modal req-modal">' +
-      '<div class="modal-head"><h3>Contact the owner</h3><button class="icon-btn" id="reqClose" aria-label="Close">✕</button></div>' +
-      '<div class="modal-body">' +
-      '<p class="hint">Write what you need. The owner reads it here and answers in this same panel.</p>' +
-      '<div class="req-thread" id="reqThread"><p class="dash-note">Loading…</p></div>' +
-      '<textarea id="reqText" rows="3" maxlength="1000" placeholder="Your message…"></textarea>' +
-      '<p class="lock-err" id="reqErr" role="alert"></p>' +
-      '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" id="reqDone">Close</button>' +
-      '<button type="button" class="btn primary" id="reqSend">Send</button></div>' +
-      '</div></div>';
+  /* the conversation with the owner is a chat of its own, not a panel: the
+     same bubbles, times and ticks as a private chat, in the owner's colour.
+     It is stored where it always was, so the badge and the counter keep
+     working, and only the two people in it can read it. */
+  function ownerBubble(m) {
+    var mine = m.from !== 'owner';
+    var face = mine ? '<span class="avatar">' + esc(initials(state.me && state.me.name)) + '</span>'
+      : '<span class="owner-face" aria-hidden="true">N</span>';
+    return '<article class="msg owner-msg' + (mine ? ' mine' : '') + '" data-id="' + esc(m.id || '') + '">' +
+      face +
+      '<div class="msg-body">' +
+      '<div class="msg-head"><span class="name">' + esc(mine ? (state.me && state.me.name) || '' : window.NokvethI18n.t('owner.name')) + '</span>' +
+      '<time>' + esc(formatTime(m.at)) + '</time></div>' +
+      '<div class="bubble"><div class="msg-text" dir="auto">' + esc(m.text) + '</div></div>' +
+      /* the owner reads without leaving a trace anywhere, so his reading is
+         never shown; a message of mine reads as sent */
+      (mine ? '<div class="seen-line" title="' + esc(window.NokvethI18n.t('Sent')) + '">✓</div>' : '') +
+      '</div></article>';
+  }
 
-    var close = function () {
-      if (unsub) { try { unsub(); } catch (e) {} }
-      root.innerHTML = '';
-    };
-    root.querySelector('#reqClose').addEventListener('click', close);
-    root.querySelector('#reqDone').addEventListener('click', close);
+  /* the owner's automatic message shows once per member: it is kept in
+     settings/ownerIntro with the moment it was written, and the member keeps
+     the moment they last saw, so a new text greets them once more and an old
+     one never repeats */
+  function ownerIntroKey() {
+    return 'nokveth.ownerIntro.' + (state.me ? state.me.uid : '');
+  }
 
-    var unsub = state.backend.onMyRequest(function (data) {
-      var box = root.querySelector('#reqThread');
-      if (!box) return;
-      var list = data.messages || [];
-      var req = data.req;
-      /* one message per request: the box closes itself until the owner opens it */
-      var canWrite = !req || req.open === true;
-      var field = root.querySelector('#reqText');
-      var sendBtn = root.querySelector('#reqSend');
-      if (field) {
-        field.disabled = !canWrite;
-        field.placeholder = canWrite ? 'Your message…' : 'Your request has been sent.';
-        if (!canWrite && !field.value) field.value = '';
+  function introBubble(intro) {
+    return '<article class="msg owner-msg owner-intro" data-id="intro">' +
+      '<span class="owner-face" aria-hidden="true">N</span>' +
+      '<div class="msg-body">' +
+      '<div class="msg-head"><span class="name">' + esc(window.NokvethI18n.t('owner.name')) + '</span>' +
+      '<time>' + esc(formatTime(intro.at)) + '</time></div>' +
+      '<div class="bubble"><div class="msg-text" dir="auto">' + esc(intro.text) + '</div></div>' +
+      '</div></article>';
+  }
+
+  function introSeen() {
+    try { return Number(localStorage.getItem(ownerIntroKey()) || 0); } catch (e) { return 0; }
+  }
+
+  function renderOwnerChat() {
+    var box = $('#ownerList');
+    if (!box) return;
+    var list = state.ownerMsgs || [];
+    var intro = state.ownerIntro;
+    /* decided once per opening: the marker is written when the chat opens, so
+       a second render in the same visit does not take the message away */
+    if (state.ownerIntroShow === null && intro && intro.text) {
+      state.ownerIntroShow = !!(intro && intro.text && (intro.at || 0) > introSeen());
+      if (state.ownerIntroShow) {
+        try { localStorage.setItem(ownerIntroKey(), String(intro.at || Date.now())); } catch (e) {}
       }
-      if (sendBtn) sendBtn.disabled = !canWrite;
-      box.innerHTML =
-        (req && req.open !== true
-          ? '<p class="dash-note">Your request has been sent. The owner will answer here; if they want more from you, the box opens again.</p>'
-          : '') +
-        (list.length
-          ? list.map(function (m) {
-              return '<div class="req-msg ' + (m.from === 'owner' ? 'owner' : 'mine') + '">' +
-                '<span>' + (m.from === 'owner' ? 'Owner' : 'You') + '</span>' +
-                '<div>' + esc(m.text) + '</div>' +
-                '<em>' + esc(formatTime(m.at)) + '</em></div>';
-            }).join('')
-          : '<p class="dash-note">Nothing here yet. Write your first message below.</p>');
+    }
+    var showIntro = !!state.ownerIntroShow && !!(intro && intro.text);
+    box.innerHTML = (showIntro ? introBubble(intro) : '') +
+      (list.length
+        ? list.map(ownerBubble).join('')
+        : (showIntro ? '' : '<div class="owner-empty">' + esc(window.NokvethI18n.t('owner.empty')) + '</div>'));
+    var scroller = $('#ownerMessages');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function closeOwnerChat() {
+    if (state.ownerUnsub) { try { state.ownerUnsub(); } catch (e) {} state.ownerUnsub = null; }
+    if (state.ownerIntroUnsub) { try { state.ownerIntroUnsub(); } catch (e) {} state.ownerIntroUnsub = null; }
+    $('#ownerView').hidden = true;
+    $('.chat').classList.remove('dm-open');
+  }
+
+  function openOwnerChat() {
+    if (!state.backend.onMyRequest) return;
+    if (!can('contactOwner')) return permRefused('Contacting the owner');
+    $('#dmView').hidden = true;
+    var roomView = $('#roomView');
+    if (roomView) roomView.hidden = true;
+    $('#ownerView').hidden = false;
+    $('.chat').classList.add('dm-open');
+    $('#sidebar').classList.remove('open');
+    state.ownerIntroShow = null;
+    renderOwnerChat();
+    if (state.ownerUnsub) { try { state.ownerUnsub(); } catch (e) {} }
+    if (state.ownerIntroUnsub) { try { state.ownerIntroUnsub(); } catch (e) {} }
+    if (state.backend.onOwnerIntro) {
+      state.ownerIntroUnsub = state.backend.onOwnerIntro(function (intro) {
+        state.ownerIntro = intro;
+        renderOwnerChat();
+      });
+    }
+    state.ownerUnsub = state.backend.onMyRequest(function (data) {
+      state.ownerMsgs = (data && data.messages) || [];
+      state.ownerReq = (data && data.req) || null;
+      renderOwnerChat();
       var last = 0;
-      list.forEach(function (m) { if (m.from === 'owner') last = Math.max(last, m.at || 0); });
+      state.ownerMsgs.forEach(function (m) { if (m.from === 'owner') last = Math.max(last, m.at || 0); });
       if (last) { try { localStorage.setItem(ownerContactSeenKey(), String(last)); } catch (e) {} }
       paintOwnerBadge([]);
-      box.scrollTop = box.scrollHeight;
     });
+    setTimeout(function () { var i = $('#ownerInput'); if (i) i.focus(); }, 120);
+  }
 
-    var send = function () {
-      var box = root.querySelector('#reqText');
-      var text = box.value.trim();
-      if (!text) return;
-      var btn = root.querySelector('#reqSend');
-      btn.disabled = true;
-      state.backend.sendRequestMessage(text).then(function () {
-        box.value = '';
-        btn.disabled = false;
-      }).catch(function (e) {
-        root.querySelector('#reqErr').textContent = e.message || 'Could not send that.';
-        btn.disabled = false;
-      });
-    };
-    root.querySelector('#reqSend').addEventListener('click', send);
-    root.querySelector('#reqText').addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) send();
-    });
-    setTimeout(function () { root.querySelector('#reqText').focus(); }, 100);
+  function openOwnerContact() {
+    return openOwnerChat();
   }
 
   /* ---------------- app lock + alerts ---------------- */
@@ -2593,7 +2772,7 @@
 
   function loadPinned() {
     if (!state.backend.getPinned) return;
-    state.backend.getPinned().then(function (pin) {
+    state.backend.getPinned().catch(function () { return null; }).then(function (pin) {
       state.pinned = pin;
       renderPinned();
     });
@@ -2833,6 +3012,11 @@
       '<div class="field"><label>Message colour</label>' +
       '<div class="swatches" id="swatches"></div>' +
       '<p>Your messages appear in this colour. One colour per account, and red is the owner\'s.</p></div>' +
+      '<div class="field"><label>' + window.NokvethI18n.t('lang.label') + '</label>' +
+      '<div class="lang-row">' +
+      '<button type="button" class="btn ghost lang-btn' + (window.NokvethI18n.lang() === 'ar' ? ' on' : '') + '" data-lang="ar">عربي</button>' +
+      '<button type="button" class="btn ghost lang-btn' + (window.NokvethI18n.lang() === 'en' ? ' on' : '') + '" data-lang="en">English</button>' +
+      '</div><p>' + window.NokvethI18n.t('lang.label') + ' · ' + esc(state.me.name) + '</p></div>' +
       '<div class="field"><label>Change password</label>' +
       '<input id="oldPass" type="password" placeholder="Current password" autocomplete="current-password">' +
       '<input id="newPass" type="password" placeholder="New password (6+ characters)" autocomplete="new-password" style="margin-top:8px">' +
@@ -2842,6 +3026,22 @@
       '</div></div>';
 
     function close() { $('#modalRoot').innerHTML = ''; }
+    root.querySelectorAll('[data-lang]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var pick = btn.getAttribute('data-lang');
+        window.NokvethI18n.setLang(pick);
+        try { localStorage.setItem('nokveth.lang', pick); } catch (e) {}
+        window.NokvethI18n.paint();
+        if (state.backend.setLanguage) {
+          state.backend.setLanguage(pick).catch(function () {});
+        }
+        root.querySelectorAll('[data-lang]').forEach(function (b) {
+          b.classList.toggle('on', b.getAttribute('data-lang') === pick);
+        });
+        toast(window.NokvethI18n.t('lang.saved'));
+        setTimeout(function () { location.reload(); }, 350);
+      });
+    });
     $('#profClose').addEventListener('click', close);
     $('#profDone').addEventListener('click', close);
     $('#profScrim').addEventListener('click', function (ev) { if (ev.target.id === 'profScrim') close(); });
@@ -3008,18 +3208,38 @@
     });
 
     $('#ownerContactBtn').addEventListener('click', openOwnerContact);
+    $('#ownerBack').addEventListener('click', closeOwnerChat);
+    $('#ownerComposer').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var box = $('#ownerInput');
+      var text = (box.value || '').trim();
+      if (!text) return;
+      box.value = '';
+      state.backend.sendRequestMessage(text).catch(function (err) {
+        toast(esc(err.message || 'Could not send that.'));
+      });
+    });
+    $('#ownerInput').addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && !ev.shiftKey) {
+        ev.preventDefault();
+        $('#ownerComposer').dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
     $('#lockBtn').addEventListener('click', function () { openLockModal(); });
-    $('#whisperBtn').addEventListener('click', function () {
+    $('#whisperBtn').addEventListener('click', function (ev) {
       if (state.whisperTo) { clearWhisper(); return; }
+      hintOnce('whisper', window.NokvethI18n.t('hint.whisper'), ev.currentTarget);
       openWhisperPicker();
     });
     $('#whisperClear').addEventListener('click', clearWhisper);
-    $('#burnBtn').addEventListener('click', function () {
+    $('#burnBtn').addEventListener('click', function (ev) {
       if (!can('burn')) return permRefused('Burning messages');
+      hintOnce('burn', window.NokvethI18n.t('hint.burn'), ev.currentTarget);
       setBurnRoom(!state.burnRoom);
     });
-    $('#dmBurnBtn').addEventListener('click', function () {
+    $('#dmBurnBtn').addEventListener('click', function (ev) {
       if (!can('burn')) return permRefused('Burning messages');
+      hintOnce('burn', window.NokvethI18n.t('hint.burn'), ev.currentTarget);
       setBurnDm(!state.burnDm);
     });
     $('#searchBtn').addEventListener('click', function () { toggleSearch(); });
@@ -3066,6 +3286,10 @@
       }
         if (act === 'pin' && msg) {
           var already = state.pinned && state.pinned.messageId === id;
+          /* one pin at a time: somebody else's has to be cleared first */
+          if (!already && state.pinned && !same(state.pinned.author, state.me.name)) {
+            return toast('There is already a pinned message. Clear it first, then pin yours.');
+          }
           state.backend.setPinned(already ? null : msg).then(function () {
             return loadPinned();
           }).then(function () {
@@ -3167,9 +3391,14 @@
       btn.addEventListener('click', function () {
         var kind = btn.getAttribute('data-kind');
         $('#attachMenu').hidden = true;
-        if (kind === 'whisper') { openWhisperPicker(); return; }
+        if (kind === 'whisper') {
+          hintOnce('whisper', window.NokvethI18n.t('hint.whisper'), btn);
+          openWhisperPicker();
+          return;
+        }
         if (kind === 'burn') {
           if (!can('burn')) return permRefused('Burning messages');
+          hintOnce('burn', window.NokvethI18n.t('hint.burn'), btn);
           setBurnRoom(!state.burnRoom);
           return;
         }
@@ -3541,11 +3770,12 @@
     var room = state.room.data;
     if (!room) return;
     $('#roomTitle').textContent = room.name;
+    var T = window.NokvethI18n.t;
     var n = (room.members || []).length;
-    var bits = [n === 1 ? '1 member' : n + ' members'];
-    if (roomSupervisor(room)) bits.push('you are the Supervisor');
-    else bits.push('Supervisor: ' + (room.ownerName || 'someone'));
-    if (room.closed) bits.push('closed');
+    var bits = [T('room.members') + ' ' + n];
+    if (roomSupervisor(room)) bits.push(T('room.youSupervisor'));
+    else bits.push(T('room.supervisor') + ': ' + (room.ownerName || T('someone')));
+    if (room.closed) bits.push(T('room.closedShort'));
     $('#roomSub').textContent = bits.join(' · ');
     $('#roomSettingsBtn').hidden = !roomSupervisor(room);
     var send = $('#roomSend');
@@ -3558,10 +3788,6 @@
     if (send) send.disabled = !canSend;
   }
 
-  function roomAvatar(name, supervisor) {
-    return '<span class="avatar">' + esc((name || '?').charAt(0).toUpperCase()) + '</span>';
-  }
-
   function roomMsgHtml(m) {
     var room = state.room.data || {};
     var mine = state.me && same(m.author, state.me.name);
@@ -3572,7 +3798,7 @@
       if (!people.length) return '';
       var isMine = state.me && people.some(function (n) { return same(n, state.me.name); });
       return '<button type="button" class="reaction' + (isMine ? ' mine' : '') + '" data-room-react="' + esc(emoji) +
-        '" data-id="' + esc(m.id) + '" title="' + esc(people.join(', ')) + '"><span>' + emoji + '</span><span>' + people.length + '</span></button>';
+        '" data-id="' + esc(m.id) + '" title="' + esc(people.join(', ')) + '"><span>' + esc(emoji) + '</span><span>' + people.length + '</span></button>';
     }).join('');
     var replyHtml = '';
     if (m.replyTo) {
@@ -3602,7 +3828,7 @@
       (isSup ? '<span class="sup-badge">Supervisor</span>' : '') + '</span>' +
       '<time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
       '<div class="bubble">' + replyHtml +
-      (m.text ? '<div class="msg-text">' + highlightMentions(m.text) + '</div>' : '') +
+      (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '') +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' +
       (reactionHtml ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
@@ -3736,9 +3962,9 @@
     });
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="rmScrim"><div class="modal wide">' +
-      '<div class="modal-head"><h3>' + esc(room.name) + ' · members</h3><button class="icon-btn" id="rmClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>' + esc(room.name) + ' · ' + window.NokvethI18n.t('room.members') + '</h3><button class="icon-btn" id="rmClose" aria-label="Close">✕</button></div>' +
       '<div class="modal-body">' +
-      '<p class="hint">A room switch can only take away. What a person may send is their own account permission <strong>and</strong> this room\'s permission.</p>' +
+      '<p class="hint">' + window.NokvethI18n.t('room.permsNotePre') + ' <strong>' + window.NokvethI18n.t('room.permsAnd') + '</strong> ' + window.NokvethI18n.t('room.permsNotePost') + '</p>' +
       '<div class="room-members">' + rows + '</div>' +
       (sup ? '<div class="field"><label for="rmAdd">Add somebody</label><select id="rmAdd"><option value="">Pick a person…</option>' +
         addable.map(function (acc) { return '<option value="' + esc(acc.uid) + '">' + esc(acc.name) + '</option>'; }).join('') +
@@ -3826,7 +4052,7 @@
       '<div class="modal-head"><h3>New room</h3><button class="icon-btn" id="crClose" aria-label="Close">✕</button></div>' +
       '<div class="modal-body">' +
       '<div class="field"><label for="crName">Room name</label><input id="crName" maxlength="32" placeholder="For example: Study group"></div>' +
-      '<p class="hint">You are the Supervisor of this room. You choose who joins, and what each of them may send.</p>' +
+      '<p class="hint">' + window.NokvethI18n.t('room.supervisorIntro') + '</p>' +
       '</div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="crCancel">Cancel</button>' +
       '<button type="button" class="btn primary" id="crCreate">Create room</button></div></div></div>';
@@ -3912,9 +4138,9 @@
     var d = new Date(at);
     var now = new Date();
     var sameDay = d.toDateString() === now.toDateString();
-    var time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (sameDay) return 'Today ' + time;
-    return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + time;
+    var time = d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' });
+    if (sameDay) return window.NokvethI18n.t('Today') + ' ' + time;
+    return d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' }) + ' ' + time;
   }
 
   /* the schedule dialog: one time field, then it is on the server */
@@ -3953,6 +4179,7 @@
       var when = $('#scWhen').value;
       var at = when ? new Date(when).getTime() : 0;
       if (!at || at < Date.now() + 30000) return toast('Pick a time at least half a minute from now.');
+      if (at > Date.now() + 7 * 24 * 60 * 60 * 1000) return toast('The furthest you can schedule is one week ahead.');
       var btn = $('#scSet');
       btn.disabled = true;
       state.backend.scheduleMessage(target, { text: text, media: media, at: at, replyTo: null }).then(function () {
@@ -4082,7 +4309,8 @@
       file.click();
     });
     $('#roomStickerBtn').addEventListener('click', openRoomStickers);
-    $('#roomScheduleBtn').addEventListener('click', function () {
+    $('#roomScheduleBtn').addEventListener('click', function (ev) {
+      hintOnce('schedule', window.NokvethI18n.t('hint.schedule'), ev.currentTarget);
       openScheduleDialog({
         input: $('#roomInput'),
         media: state.room.pending,
@@ -4136,10 +4364,12 @@
     });
 
     /* the schedule buttons of the other two composers */
-    $('#scheduleBtn').addEventListener('click', function () {
+    $('#scheduleBtn').addEventListener('click', function (ev) {
+      hintOnce('schedule', window.NokvethI18n.t('hint.schedule'), ev.currentTarget);
       openScheduleDialog({ input: $('#input'), media: state.pendingMedia, clearMedia: clearPendingMedia });
     });
-    $('#dmScheduleBtn').addEventListener('click', function () {
+    $('#dmScheduleBtn').addEventListener('click', function (ev) {
+      hintOnce('schedule', window.NokvethI18n.t('hint.schedule'), ev.currentTarget);
       openScheduleDialog({ input: $('#dmInput') });
     });
   }
@@ -4148,7 +4378,11 @@
      him read it, and the view stays read-only because he has no room perms */
   window.NokvethOpenRoom = function (id) {
     if (!state.backend || !state.backend.getRoom) return;
-    state.backend.getRoom(id).then(function (room) {
+    state.backend.getRoom(id).catch(function (err) {
+      toast(esc(err && err.message ? err.message : 'Could not open the room.'));
+      return null;
+    }).then(function (room) {
+      if (!room) return;
       if (!room) return toast('That room is gone.');
       state.rooms = (state.rooms || []).filter(function (r) { return r.id !== id; }).concat([room]);
       openRoom(id);
