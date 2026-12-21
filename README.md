@@ -1,0 +1,158 @@
+# Nokveth Chat
+
+One public room. Name and password only — no email, no Google, no verification.
+Red on black in dark mode, red on white in light mode.
+
+Everything in this folder is a static site: no build step, no server of your own.
+Host it on GitHub Pages, keep messages in Firebase Firestore, keep media on Cloudinary.
+All three have a free tier that needs no card.
+
+---
+
+## 1. Before it can open
+
+There is no local mode and no demo data. The site talks to Firestore and Cloudinary
+from the first run, so until `assets/config.js` is filled in the page shows a single
+**Connect Firebase** screen and nothing else.
+
+The room starts genuinely empty: no accounts, no messages, no stickers except the six
+built-in ones. The first account created is **Nokveth** and it owns the admin panel;
+every account after that is a real person signing up.
+
+To look at the code without a project, serve the folder and read the setup screen:
+
+```bash
+python3 -m http.server 8080
+# then open http://localhost:8080/site/
+```
+
+> Microphone recording needs `http://localhost` or `https://`. It will not work from `file://`.
+
+## 2. The config block — the only edit
+
+`assets/config.js` ships empty on purpose: no fake values, no placeholders that look
+real. Paste the seven values below and that is the whole configuration.
+
+| Paste this | Into this field | Where it comes from |
+|---|---|---|
+| `apiKey` | `firebase.apiKey` | Firebase → ⚙ Project settings → Your apps → Web app → `firebaseConfig` |
+| `authDomain` | `firebase.authDomain` | same `firebaseConfig` |
+| `projectId` | `firebase.projectId` | same `firebaseConfig` |
+| `storageBucket` | `firebase.storageBucket` | same `firebaseConfig` |
+| `messagingSenderId` | `firebase.messagingSenderId` | same `firebaseConfig` |
+| `appId` | `firebase.appId` | same `firebaseConfig` |
+| Cloud name | `cloudinary.cloudName` | Cloudinary dashboard → Dashboard → Cloud name |
+| Preset name | `cloudinary.uploadPreset` | Cloudinary → ⚙ Settings → Upload → Upload presets → the **Unsigned** preset |
+
+`room` is already filled in and does not need touching (`name`, `ownerName`, `pageSize`).
+
+Nothing in this file is a secret. A Firebase **web** config is public by design, and an
+unsigned Cloudinary preset is meant to be used from the browser. Do not put a Firebase
+service-account JSON, an API secret, or a Cloudinary API secret anywhere in this folder.
+
+## 3. Firebase (messages + accounts)
+
+1. Go to <https://console.firebase.google.com> → **Add project**. Name it anything
+   (e.g. `nokveth-chat`). Google Analytics is not needed.
+2. In the project: **Build → Authentication → Get started → Email/Password → Enable → Save**.
+   This is the sign-in method even though people never type an email: the site turns the
+   username into a private internal address (`u-<hex>@nokveth-chat.app`). Nothing is ever
+   emailed or verified.
+3. **Build → Firestore Database → Create database** → pick a region near Egypt
+   (`europe-west1` or `me-west1` if offered) → **Production mode** → Create.
+4. **Project settings (⚙) → Your apps → Web (</>)** → register the app → copy the
+   `firebaseConfig` values into `assets/config.js`.
+5. Open `firestore.rules` from this folder and paste it into **Firestore → Rules**,
+   then Publish. There is nothing to edit in it: the owner is recognised by the name
+   `Nokveth`, not by an ID.
+
+## 4. Cloudinary (images, video, voice notes, files)
+
+1. Sign up free at <https://cloudinary.com/users/register/free> — no card.
+2. Dashboard → copy the **Cloud name** into `config.js`.
+3. **Settings (⚙) → Upload → Upload presets → Add upload preset**:
+   - Signing mode: **Unsigned**
+   - Folder: `nokveth`
+   - Save, then copy the preset name into `uploadPreset`.
+
+Free plan limits used by this app: 25 credits/month (1 credit = 1 GB stored or 1 GB delivered),
+max image 10 MB, max video 100 MB. The app refuses anything larger.
+
+## 5. GitHub Pages (the site itself)
+
+1. Create a public repository, e.g. `nokveth-chat`.
+2. Upload everything in this folder (`index.html`, `assets/`, `firestore.rules`,
+   `.nojekyll`) to the repository root.
+3. **Settings → Pages → Source: Deploy from a branch → Branch: main / (root) → Save**.
+4. After a minute the site is at `https://<your-username>.github.io/nokveth-chat/`.
+
+Free tier: 1 GB site size, 100 GB/month bandwidth, 10 builds per hour. No card.
+A public repository means anyone can read the code — that is fine, because all the
+protection lives in the Firestore rules, not in the page.
+
+## 6. First run — create the owner account
+
+1. Open the site. It offers **Set up the owner account** with the name `Nokveth`
+   fixed. Choose a password only you know. Nobody, including this project, knows it.
+2. That account is the only admin: it sees **Admin panel** in the sidebar. No other
+   account renders or can reach that panel.
+3. Nothing else to edit. The rules recognise the owner by name, not by UID: they read
+   the caller's own profile document and compare `name` to `Nokveth`, so there is no
+   ID to copy anywhere.
+
+Why nobody can take the name later: a name is reserved in `nameClaims/<lowercased name>`,
+a document that can be created once and never updated or deleted, and profile documents
+are equally immutable. Only one document can ever exist at `nameClaims/nokveth`, so only
+one account can ever hold that name, and nobody can rename themselves into it.
+
+## What the room can do
+
+| | |
+|---|---|
+| Messages | one public room, 4,000 characters max, live counter from 3,500 |
+| Replies | reply to any message, quoted above your own |
+| Mentions | type `@` to pick a member, mention is highlighted, they get a notice |
+| Reactions | six emoji, anyone can add or remove their own |
+| Typing | "X is typing" while someone writes |
+| Online | online list and member list in the sidebar |
+| History | 30 messages at a time, earlier ones load on scroll |
+| Search | search the room from the header |
+| Stickers | sticker panel on the message bar, six built-in, upload your own as **only me** or **shared on the site** |
+| Media | photo, video, voice note (recorded in the browser), any file |
+| Admin | owner only: delete any message, blocked words, blocked devices |
+| Theme | dark (red on black) / light (red on white), follows the device until you toggle |
+
+## Free tier limits, in one place
+
+**Firestore (messages)** — 50,000 reads/day · 20,000 writes/day · 20,000 deletes/day ·
+1 GB stored · 10 GB/month out. Resets daily. Over the limit the service pauses until reset;
+it does not bill you, because the Spark plan has no card on file.
+
+**Cloudinary (media)** — 25 credits/month (1 credit = 1 GB stored **or** 1 GB delivered) ·
+max image 10 MB · max video 100 MB.
+
+**GitHub Pages (the page)** — 1 GB site · 100 GB/month · 10 builds/hour.
+
+## Known limits of this build
+
+- **IP blocking** is only real on Firebase with a Cloud Function (Blaze plan). On the free
+  Spark plan the browser cannot see another visitor's IP, so the admin panel blocks the
+  *device id* instead. The panel says so.
+- **Search** covers the newest 300 messages (Firestore has no full-text search).
+- **Passwords** are handled by Firebase Authentication; they are never stored by this app.
+- Deleting a message hides it for everyone but the document stays in Firestore (as a
+  tombstone) so replies to it do not break.
+- The owner account name is reserved: nobody else can register `Nokveth`.
+
+## Files
+
+```
+index.html            the whole UI
+assets/app.css        themes and layout
+assets/app.js         UI controller (messages, composer, stickers, admin)
+assets/config.js      ← the one block you fill in
+assets/firebase-backend.js Firestore + Cloudinary
+assets/stickers.js    six built-in vector stickers
+assets/favicon.svg
+firestore.rules       paste into Firebase console
+```

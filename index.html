@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nokveth Chat</title>
+<meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<!-- ============ Auth ============ -->
+<div id="authScreen" class="auth-screen">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="mark">N</span>
+      <div>
+        <h1>Nokveth Chat</h1>
+        <p>One public room. Name and password only.</p>
+      </div>
+    </div>
+
+    <!-- First run: owner account -->
+    <div id="ownerSetup" class="auth-panel" hidden>
+      <div class="panel-note">First run · no accounts exist yet</div>
+      <h2>Set up the owner account</h2>
+      <p class="hint">The owner account is always named <strong>Nokveth</strong> and it owns the admin panel. Choose a password only you know.</p>
+      <form id="ownerForm" autocomplete="on">
+        <label for="ownerName">Username</label>
+        <input id="ownerName" type="text" value="Nokveth" readonly spellcheck="false">
+        <label for="ownerPass">Password</label>
+        <input id="ownerPass" type="password" autocomplete="new-password" placeholder="At least 6 characters">
+        <label for="ownerPass2">Confirm password</label>
+        <input id="ownerPass2" type="password" autocomplete="new-password" placeholder="Type it again">
+        <button id="ownerCreate" class="btn primary" type="submit">Create owner account</button>
+      </form>
+    </div>
+
+    <!-- Normal sign in / sign up -->
+    <div id="authForms" class="auth-panel" hidden>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="signin" role="tab">Sign in</button>
+        <button class="tab" data-tab="signup" role="tab">Create account</button>
+      </div>
+
+      <form id="signinForm" autocomplete="on">
+        <label for="inName">Username</label>
+        <input id="inName" type="text" autocomplete="username" spellcheck="false" placeholder="Your name">
+        <label for="inPass">Password</label>
+        <input id="inPass" type="password" autocomplete="current-password" placeholder="Your password">
+        <button class="btn primary" type="submit">Sign in</button>
+      </form>
+
+      <form id="signupForm" hidden autocomplete="on">
+        <label for="upName">Username</label>
+        <input id="upName" type="text" autocomplete="username" spellcheck="false" placeholder="Pick a name">
+        <label for="upPass">Password</label>
+        <input id="upPass" type="password" autocomplete="new-password" placeholder="At least 6 characters">
+        <label for="upPass2">Confirm password</label>
+        <input id="upPass2" type="password" autocomplete="new-password" placeholder="Type it again">
+        <button class="btn primary" type="submit">Create account</button>
+      </form>
+    </div>
+
+    <div id="setupNeeded" class="auth-panel" hidden>
+      <div class="panel-note">Not connected</div>
+      <h2>Connect Firebase to open the room</h2>
+      <p class="hint">This copy of Nokveth Chat has no Firebase project attached yet. Paste your Firebase web config and your Cloudinary cloud name into <code>assets/config.js</code>, then reload.</p>
+      <p class="hint">The room starts empty: no accounts, no messages. The first account created on the site is <strong>Nokveth</strong>, and it owns the admin panel. The steps are in <code>README.md</code>.</p>
+    </div>
+
+    <p class="auth-msg" id="authMsg" role="status"></p>
+    <p class="auth-foot">No email, no Google, no verification. You stay signed in on this device.</p>
+  </div>
+</div>
+
+<!-- ============ App ============ -->
+<div id="app" class="app" hidden>
+  <div class="drawer-scrim" id="drawerScrim" hidden></div>
+
+  <aside class="sidebar" id="sidebar">
+    <div class="side-head">
+      <div class="brand">
+        <span class="mark">N</span>
+        <div class="brand-text">
+          <strong>Nokveth Chat</strong>
+          <span class="room"># general</span>
+        </div>
+      </div>
+      <button class="icon-btn only-mobile" id="closeDrawer" aria-label="Close menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <div class="side-section">
+      <div class="side-title">Online <span class="pill" id="onlineCount">0</span></div>
+      <ul class="people" id="onlineList"></ul>
+    </div>
+
+    <div class="side-section side-grow">
+      <div class="side-title">Members <span class="pill" id="memberCount">0</span></div>
+      <ul class="people dim" id="memberList"></ul>
+    </div>
+
+    <div class="side-section side-actions">
+      <button class="side-link" id="adminBtn" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> Admin panel</button>
+      <button class="side-link" id="themeBtn2"><span class="ico" id="themeIco2"></span> <span id="themeLabel2">Dark theme</span></button>
+    </div>
+
+    <div class="me-chip">
+      <span class="avatar" id="meAvatar">N</span>
+      <div class="me-text">
+        <strong id="meName">Nokveth</strong>
+        <span id="meRole">Owner</span>
+      </div>
+      <button class="icon-btn" id="signOutBtn" title="Sign out" aria-label="Sign out"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg></button>
+    </div>
+  </aside>
+
+  <main class="chat">
+    <header class="chat-head">
+      <button class="icon-btn only-mobile" id="menuBtn" aria-label="Menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="head-info">
+        <h2># general</h2>
+        <span id="headSub">Public room · everyone sees everything</span>
+      </div>
+      <div class="head-actions">
+        <button class="icon-btn" id="searchBtn" title="Search messages" aria-label="Search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+        <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme"><span id="themeIco">☾</span></button>
+      </div>
+    </header>
+
+    <div class="search-panel" id="searchPanel" hidden>
+      <div class="search-field">
+        <span class="search-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span>
+        <input id="searchInput" type="search" placeholder="Search this room" autocomplete="off">
+        <button class="icon-btn" id="searchClose" aria-label="Close search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+
+    <div class="messages-wrap">
+      <div class="chat-fade"></div>
+      <div class="messages" id="messages">
+      <div class="room-intro">
+        <span class="mark big">N</span>
+        <h3>Welcome to #general</h3>
+        <p>The only room on Nokveth Chat. Everyone who opens the site sees every message here.</p>
+      </div>
+      <div class="load-older" id="loadOlder" hidden>
+        <button type="button" id="loadOlderBtn">Load earlier messages</button>
+      </div>
+        <div id="messageList"></div>
+      </div>
+    </div>
+
+    <div class="typing-row" id="typingRow" hidden></div>
+
+    <div class="reply-bar" id="replyBar" hidden>
+      <span class="reply-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10l-5 4 5 4"/><path d="M4 14h9a7 7 0 0 0 7-7"/></svg></span>
+      <div class="reply-text">
+        <strong id="replyWho">Nokveth</strong>
+        <span id="replySnippet">…</span>
+      </div>
+      <button class="icon-btn" id="replyCancel" aria-label="Cancel reply"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <form class="composer" id="composer">
+      <div class="attach-wrap">
+        <button type="button" class="icon-btn attach-btn" id="attachBtn" title="Attach" aria-label="Attach"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <div class="attach-menu" id="attachMenu" hidden>
+          <button type="button" data-kind="image"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15.5l-4.5-4.5L7 20"/></svg> Photo</button>
+          <button type="button" data-kind="video"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg> Video</button>
+          <button type="button" data-kind="file"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg> File</button>
+        </div>
+      </div>
+
+      <div class="input-wrap">
+        <textarea id="input" rows="1" maxlength="4000" placeholder="Message #general" autocomplete="off"></textarea>
+        <span class="char-count" id="charCount" hidden></span>
+        <div class="mention-menu" id="mentionMenu" hidden></div>
+      </div>
+
+      <div class="sticker-wrap">
+        <button type="button" class="icon-btn sticker-btn" id="stickerBtn" title="Stickers" aria-label="Stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
+        <div class="sticker-panel" id="stickerPanel" hidden>
+          <div class="sticker-head">
+            <strong>Stickers</strong>
+            <button type="button" class="sticker-new" id="stickerUpload">+ New sticker</button>
+          </div>
+          <div class="sticker-grid" id="stickerGrid"></div>
+          <p class="sticker-hint">Tap a sticker to send it.</p>
+        </div>
+      </div>
+
+      <button type="button" class="icon-btn mic-btn" id="voiceBtn" title="Record a voice note" aria-label="Record voice note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+      <button type="submit" class="send-btn" id="sendBtn">Send</button>
+
+      <div class="recording" id="recording" hidden>
+        <span class="rec-dot"></span>
+        <span id="recTime">0:00</span>
+        <button type="button" class="rec-cancel" id="recCancel">Cancel</button>
+        <button type="button" class="rec-stop" id="recStop">Send</button>
+      </div>
+    </form>
+
+    <div class="upload-strip" id="uploadStrip" hidden></div>
+  </main>
+</div>
+
+<div class="toasts" id="toasts"></div>
+<div class="modal-root" id="modalRoot"></div>
+
+<input type="file" id="filePicker" hidden>
+
+<script src="assets/config.js"></script>
+<script src="assets/stickers.js"></script>
+<script src="assets/firebase-backend.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
