@@ -23,6 +23,7 @@
     image: svgIcon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15.5l-4.5-4.5L7 20"/>'),
     video: svgIcon('<rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/>'),
     file: svgIcon('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
+    pin: svgIcon('<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/>'),
     sticker: svgIcon('<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/>')
   };
 
@@ -44,6 +45,11 @@
     pickerMode: 'message',
     knownIds: {},
     olderBusy: false,
+    atBottom: true,
+    unread: 0,
+    seenIds: {},
+    titleUnread: 0,
+    pinned: null,
     mediaCache: {},
     searchTimer: null
   };
@@ -57,6 +63,17 @@
   }
   function escRe(str) { return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function initials(name) { return String(name || '?').trim().charAt(0).toUpperCase() || '?'; }
+
+  function avatarTag(name) {
+    var acct = state.accounts.filter(function (a) { return same(a.name, name); })[0];
+    var photo = acct && acct.photoURL;
+    if (photo) return '<span class="avatar has-photo"><img src="' + esc(photo) + '" alt=""></span>';
+    var PALETTE = [0, 14, 330, 285, 205, 168, 38];
+    var seed = 0;
+    for (var i = 0; i < name.length; i++) seed = (seed * 31 + name.charCodeAt(i)) % 9973;
+    var hue = PALETTE[seed % PALETTE.length];
+    return '<span class="avatar" style="background:hsl(' + hue + ' 55% 45% / .18);border-color:hsl(' + hue + ' 55% 50% / .42);color:hsl(' + hue + ' 65% 55%)">' + esc(initials(name)) + '</span>';
+  }
   function same(a, b) { return String(a || '').toLowerCase() === String(b || '').toLowerCase(); }
 
   function formatTime(ts) {
@@ -105,6 +122,37 @@
   }
   function toggleTheme() {
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  }
+
+  /* ------------------------------------------------------------------ notify */
+
+  function beep() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.13, ctx.currentTime + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.28);
+      setTimeout(function () { ctx.close(); }, 700);
+    } catch (e) {}
+  }
+
+  function bumpTitle() {
+    state.titleUnread += 1;
+    document.title = '(' + state.titleUnread + ') Nokveth Chat';
+  }
+  function clearTitle() {
+    state.titleUnread = 0;
+    document.title = 'Nokveth Chat';
   }
 
   /* ------------------------------------------------------------------ toasts */
@@ -236,7 +284,8 @@
     $('#app').hidden = false;
 
     $('#meName').textContent = state.me.name;
-    $('#meAvatar').textContent = initials(state.me.name);
+    var meChipAvatar = $('#meAvatar');
+    if (meChipAvatar) meChipAvatar.outerHTML = avatarTag(state.me.name).replace('<span class="avatar', '<span id="meAvatar" class="avatar');
     $('#meRole').textContent = state.me.admin ? 'Owner · admin' : 'Member';
     $('#adminBtn').hidden = !state.me.admin;
 
@@ -249,6 +298,7 @@
     state.backend.getAdmin().then(function (admin) { state.admin = admin || state.admin; });
     if (state.backend.onStickers) state.backend.onStickers(loadStickers);
     loadStickers();
+    loadPinned();
 
     return loadInitial();
   }
@@ -267,7 +317,7 @@
     var onlineEl = $('#onlineList'), memberEl = $('#memberList');
     if (!onlineEl) return;
 
-    var onlineSorted = state.online.slice().sort();
+    var onlineSorted = state.online.filter(function (n) { return !isOwnerName(n); }).sort();
     onlineEl.innerHTML = onlineSorted.map(function (name) {
       return '<li><span class="dot"></span>' +
         (same(name, state.me && state.me.name) ? '<strong>' + esc(name) + ' (you)</strong>' : esc(name)) +
@@ -275,16 +325,18 @@
     }).join('') || '<li class="empty-row">Nobody else yet</li>';
 
     var others = state.accounts
+      .filter(function (a) { return !isOwnerName(a.name); })
       .filter(function (a) { return !state.online.some(function (n) { return same(n, a.name); }); })
       .sort(function (a, b) { return a.name.localeCompare(b.name); });
 
     memberEl.innerHTML = others.map(function (a) {
-      return '<li><span class="avatar">' + esc(initials(a.name)) + '</span>' + esc(a.name) +
+      return '<li>' + avatarTag(a.name) + esc(a.name) +
         (a.admin ? '<span class="tag-owner">OWNER</span>' : '') + '</li>';
     }).join('') || '<li class="empty-row">No other accounts yet</li>';
 
-    $('#onlineCount').textContent = state.online.length;
-    $('#memberCount').textContent = state.accounts.length;
+    var visibleMembers = state.accounts.filter(function (a) { return !isOwnerName(a.name); });
+    $('#onlineCount').textContent = onlineSorted.length;
+    $('#memberCount').textContent = visibleMembers.length;
     $('#headSub').textContent = state.online.length + ' online · everyone sees everything';
   }
 
@@ -310,6 +362,7 @@
       return renderMessages();
     }).then(function () {
       scrollToBottom();
+      state.atBottom = true;
       state.backend.subscribeMessages(onLiveUpdate);
     });
   }
@@ -328,12 +381,17 @@
       : state.backend.loadMessages({ limit: PAGE }).then(function (p) { return p.messages; });
 
     fetchPage.then(function (page) {
-      var nearBottom = isNearBottom();
+      var follow = state.atBottom;
       var fresh = (page || []).filter(function (m) { return !state.knownIds[m.id]; });
       mergeMessages(page);
       fresh.forEach(function (m) { state.knownIds[m.id] = true; });
-      return renderMessages({ keepScroll: !nearBottom }).then(function () {
-        if (nearBottom) scrollToBottom();
+      return renderMessages({ keepScroll: !follow }).then(function () {
+        if (follow) {
+          scrollToBottom();
+        } else if (fresh.length) {
+          state.unread += fresh.length;
+          showJump(state.unread);
+        }
         fresh.forEach(function (m) { notifyFor(m); });
       });
     });
@@ -341,6 +399,7 @@
 
   function notifyFor(msg) {
     if (!state.me || same(msg.author, state.me.name) || msg.deleted) return;
+    if (document.hidden || !document.hasFocus()) { beep(); bumpTitle(); }
     var text = msg.text || '';
     var mentioned = new RegExp('@' + escRe(state.me.name) + '\\b', 'i').test(text);
     var replied = msg.replyTo && same(msg.replyTo.author, state.me.name);
@@ -353,11 +412,24 @@
 
   function isNearBottom() {
     var el = $('#messages');
-    return el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 160;
   }
   function scrollToBottom() {
     var el = $('#messages');
     el.scrollTop = el.scrollHeight;
+    state.atBottom = true;
+    hideJump();
+  }
+  function showJump(count) {
+    var btn = $('#jumpLatest');
+    if (!btn) return;
+    btn.textContent = count > 1 ? count + ' new messages ↓' : 'New message ↓';
+    btn.hidden = false;
+  }
+  function hideJump() {
+    var btn = $('#jumpLatest');
+    if (btn) btn.hidden = true;
+    state.unread = 0;
   }
 
   function highlightMentions(text) {
@@ -417,6 +489,20 @@
       : '<span class="file-card">' + inner + '</span>') + '</div>';
   }
 
+  function isOwnerName(name) { return same(name, OWNER); }
+
+  function nameForUid(uid) {
+    var found = state.accounts.filter(function (a) { return a.uid === uid; })[0];
+    return found ? found.name : '';
+  }
+
+  function seenNames(msg) {
+    var seen = msg.seen || {};
+    return Object.keys(seen).map(nameForUid).filter(function (n) {
+      return n && !isOwnerName(n);
+    });
+  }
+
   function renderMessages(opts) {
     opts = opts || {};
     var listEl = $('#messageList');
@@ -424,32 +510,30 @@
     var beforeHeight = scroller.scrollHeight;
     var beforeTop = scroller.scrollTop;
 
-    var jobs = state.messages.filter(function (m) { return !m.deleted; }).map(function (msg, index, arr) {
-      var prev = arr[index - 1];
-      var grouped = prev && same(prev.author, msg.author) && (msg.createdAt - prev.createdAt) < 5 * 60 * 1000
-        && !msg.replyTo;
-      return resolveMediaUrl(msg).then(function (url) {
-        return { msg: msg, grouped: grouped, url: url };
-      });
+    var visible = state.messages.filter(function (m) { return !m.deleted; });
+    var jobs = visible.map(function (msg) {
+      return resolveMediaUrl(msg).then(function (url) { return { msg: msg, url: url }; });
     });
 
     return Promise.all(jobs).then(function (items) {
       var lastDay = null;
       var html = items.map(function (item) {
         var msg = item.msg;
-        var isOwner = same(msg.author, OWNER);
+        var mine = state.me && same(msg.author, state.me.name);
+        var owner = isOwnerName(msg.author);
         var day = dayLabel(msg.createdAt);
         var divider = '';
         if (day !== lastDay) {
           divider = '<div class="day-divider"><span>' + esc(day) + '</span></div>';
           lastDay = day;
         }
+
         var reactions = msg.reactions || {};
         var reactionHtml = Object.keys(reactions).map(function (emoji) {
           var people = reactions[emoji] || [];
           if (!people.length) return '';
-          var mine = state.me && people.some(function (n) { return same(n, state.me.name); });
-          return '<button type="button" class="reaction' + (mine ? ' mine' : '') + '" data-react="' + esc(emoji) + '" data-id="' + esc(msg.id) + '" title="' + esc(people.join(', ')) + '">' +
+          var isMine = state.me && people.some(function (n) { return same(n, state.me.name); });
+          return '<button type="button" class="reaction' + (isMine ? ' mine' : '') + '" data-react="' + esc(emoji) + '" data-id="' + esc(msg.id) + '" title="' + esc(people.join(', ')) + '">' +
             '<span>' + emoji + '</span><span>' + people.length + '</span></button>';
         }).join('');
 
@@ -462,23 +546,34 @@
             '</div>';
         }
 
+        var readers = seenNames(msg);
+        var seenHtml = '';
+        if (mine) {
+          seenHtml = '<div class="seen-line' + (readers.length ? ' has' : '') + '">' +
+            (readers.length ? '✓✓ ' + readers.length : '✓') + '</div>';
+        }
+
         var actions = '<div class="msg-actions">' +
           '<button type="button" data-act="react" data-id="' + esc(msg.id) + '" title="React">' + ICON.smile + '</button>' +
           '<button type="button" data-act="reply" data-id="' + esc(msg.id) + '" title="Reply">' + ICON.reply + '</button>' +
+          ((state.me && state.me.admin)
+            ? '<button type="button" data-act="pin" data-id="' + esc(msg.id) + '" title="Pin message">' + ICON.pin + '</button>' : '') +
           ((state.me && (state.me.admin || same(msg.author, state.me.name)))
             ? '<button type="button" data-act="delete" data-id="' + esc(msg.id) + '" title="Delete message">' + ICON.trash + '</button>' : '') +
           '</div>';
 
-        return divider + '<article class="msg' + (item.grouped ? ' grouped' : '') + '" data-id="' + esc(msg.id) + '" data-author="' + esc(msg.author) + '">' +
-          '<span class="avatar">' + esc(initials(msg.author)) + '</span>' +
+        return divider + '<article class="msg' + (mine ? ' mine' : '') + '" data-id="' + esc(msg.id) + '" data-author="' + esc(msg.author) + '">' +
+          avatarTag(msg.author) +
           '<div class="msg-body">' +
-          '<div class="msg-head"><span class="name' + (isOwner ? ' owner' : '') + '">' + esc(msg.author) + '</span>' +
-          (isOwner ? '<span class="tag-owner">OWNER</span>' : '') +
+          '<div class="msg-head"><span class="name' + (owner ? ' owner' : '') + '">' + esc(msg.author) + '</span>' +
           '<time>' + esc(formatTime(msg.createdAt)) + '</time></div>' +
+          '<div class="bubble">' +
           replyHtml +
           (msg.text ? '<div class="msg-text">' + highlightMentions(msg.text) + '</div>' : '') +
           mediaHtml(msg, item.url) +
+          '</div>' +
           (reactionHtml ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
+          seenHtml +
           '</div>' + actions +
           '</article>';
       }).join('');
@@ -490,7 +585,50 @@
         var delta = scroller.scrollHeight - beforeHeight;
         scroller.scrollTop = beforeTop + delta;
       }
+
+      markVisibleSeen(items);
     });
+  }
+
+  /* everyone who is not the author and not the owner records that they saw it */
+  function markVisibleSeen(items) {
+    if (!state.backend.markSeen || !state.me) return;
+    var pending = items.filter(function (item) {
+      var m = item.msg;
+      if (!m || same(m.author, state.me.name) || isOwnerName(state.me.name)) return false;
+      if (state.seenIds[m.id]) return false;
+      var seen = m.seen || {};
+      return !seen[state.me.uid];
+    }).slice(-12);
+    pending.forEach(function (item) {
+      state.seenIds[item.msg.id] = true;
+      state.backend.markSeen(item.msg.id);
+    });
+  }
+
+  function openSeenPopover(article, msg) {
+    closeSeenPopover();
+    var readers = seenNames(msg);
+    var pop = document.createElement('div');
+    pop.className = 'seen-pop';
+    pop.innerHTML = '<strong>Seen by</strong>' +
+      (readers.length
+        ? '<ul>' + readers.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>'
+        : '<p>Nobody yet.</p>');
+    document.body.appendChild(pop);
+    var rect = article.getBoundingClientRect();
+    var top = rect.bottom + 6;
+    if (top + 120 > window.innerHeight) top = Math.max(8, rect.top - 6 - pop.offsetHeight);
+    var left = Math.min(rect.left, window.innerWidth - pop.offsetWidth - 12);
+    pop.style.top = top + 'px';
+    pop.style.left = Math.max(8, left) + 'px';
+    setTimeout(function () {
+      document.addEventListener('click', closeSeenPopover, { once: true });
+    }, 0);
+  }
+
+  function closeSeenPopover() {
+    $$('.seen-pop').forEach(function (el) { el.remove(); });
   }
 
   function resolveMediaUrl(msg) {
@@ -775,6 +913,7 @@
       updateCounter();
       clearReply();
       clearPendingMedia();
+      scrollToBottom();
       input.focus();
     }).catch(function (err) {
       toast(esc(err.message || 'Could not send.'));
@@ -834,7 +973,16 @@
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       recStream = stream;
       recChunks = [];
-      recorder = new MediaRecorder(stream);
+      var mime = '';
+      ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].forEach(function (m) {
+        if (!mime && window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) mime = m;
+      });
+      try {
+        recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      } catch (e) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        return toast('This browser cannot record audio.');
+      }
       recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) recChunks.push(ev.data); };
       recorder.onstop = finishRecording;
       recorder.start();
@@ -911,6 +1059,24 @@
 
   /* ---------------- admin ---------------- */
 
+  function loadPinned() {
+    if (!state.backend.getPinned) return;
+    state.backend.getPinned().then(function (pin) {
+      state.pinned = pin;
+      renderPinned();
+    });
+  }
+
+  function renderPinned() {
+    var bar = $('#pinnedBar');
+    if (!bar) return;
+    var pin = state.pinned;
+    if (!pin || !pin.messageId) { bar.hidden = true; return; }
+    bar.hidden = false;
+    $('#pinText').textContent = (pin.author ? pin.author + ': ' : '') + (pin.text || '[' + (pin.kind || 'message') + ']');
+    $('#pinUnpin').hidden = !(state.me && state.me.admin);
+  }
+
   function openAdmin() {
     if (!state.me || !state.me.admin) return;
     var admin = state.admin || { blockedWords: [], blockedIps: [] };
@@ -927,6 +1093,9 @@
       '<div class="chips" id="ipChips"></div>' +
       '<p id="ipNote"></p></div>' +
       '<div class="danger-note">To delete a message: hover it and press the bin. The owner can delete any message, members can delete their own.</div>' +
+      '<div class="field" style="margin-top:16px"><label>Clear the room</label>' +
+      '<button type="button" class="btn danger" id="clearRoom" style="width:auto;padding:0 16px;height:38px">Delete every message</button>' +
+      '<p>Empties the room for everyone. Accounts and stickers stay.</p></div>' +
       '</div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="adminCancel">Close</button>' +
       '<button type="button" class="btn primary" id="adminSave">Save changes</button></div>' +
@@ -963,10 +1132,115 @@
         toast('Admin settings saved.');
       });
     });
+    $('#clearRoom').addEventListener('click', function () {
+      if (!confirm('Delete every message in the room? This cannot be undone.')) return;
+      var btn = $('#clearRoom');
+      btn.disabled = true;
+      btn.textContent = 'Clearing…';
+      state.backend.clearRoom().then(function (count) {
+        closeModal();
+        toast('Room cleared — ' + count + ' messages deleted.');
+      }).catch(function (err) {
+        btn.disabled = false;
+        btn.textContent = 'Delete every message';
+        toast(esc(err.message || 'Could not clear the room.'));
+      });
+    });
     $('#adminClose').addEventListener('click', closeModal);
     $('#adminCancel').addEventListener('click', closeModal);
     $('#adminScrim').addEventListener('click', function (ev) {
       if (ev.target.id === 'adminScrim') closeModal();
+    });
+  }
+
+  function openProfile() {
+    if (!state.me) return;
+    var acct = state.accounts.filter(function (a) { return same(a.name, state.me.name); })[0] || {};
+    var root = $('#modalRoot');
+    root.innerHTML =
+      '<div class="modal-scrim" id="profScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>My profile</h3><button class="icon-btn" id="profClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body">' +
+      '<div class="profile-top">' + avatarTag(state.me.name) +
+      '<div><strong>' + esc(state.me.name) + '</strong><span>Names cannot be changed.</span></div></div>' +
+      '<div class="field" style="margin-top:14px"><label>Profile picture</label>' +
+      '<div class="profile-actions"><button type="button" class="btn ghost" id="pickPhoto" style="width:auto;padding:0 14px;height:36px">Choose a picture</button>' +
+      (acct.photoURL ? '<button type="button" class="btn ghost" id="clearPhoto" style="width:auto;padding:0 14px;height:36px">Remove</button>' : '') +
+      '</div><p>The picture is uploaded to Cloudinary and shown next to your messages.</p></div>' +
+      '<div class="field"><label>Change password</label>' +
+      '<input id="oldPass" type="password" placeholder="Current password" autocomplete="current-password">' +
+      '<input id="newPass" type="password" placeholder="New password (6+ characters)" autocomplete="new-password" style="margin-top:8px">' +
+      '<button type="button" class="btn ghost" id="changePass" style="width:auto;padding:0 14px;height:36px;margin-top:8px">Update password</button></div>' +
+      '</div>' +
+      '<div class="modal-foot"><button type="button" class="btn primary" id="profDone">Done</button></div>' +
+      '</div></div>';
+
+    function close() { $('#modalRoot').innerHTML = ''; }
+    $('#profClose').addEventListener('click', close);
+    $('#profDone').addEventListener('click', close);
+    $('#profScrim').addEventListener('click', function (ev) { if (ev.target.id === 'profScrim') close(); });
+
+    $('#pickPhoto').addEventListener('click', function () {
+      var picker = $('#filePicker');
+      picker.value = '';
+      state.pickerMode = 'photo';
+      picker.accept = 'image/*';
+      picker.click();
+    });
+    if ($('#clearPhoto')) {
+      $('#clearPhoto').addEventListener('click', function () {
+        state.backend.updateProfile({ photoURL: '' }).then(function () {
+          return refreshAccounts();
+        }).then(function () { close(); toast('Picture removed.'); })
+          .catch(function (err) { toast(esc(err.message || 'Could not update the profile.')); });
+      });
+    }
+    $('#changePass').addEventListener('click', function () {
+      var current = $('#oldPass').value;
+      var next = $('#newPass').value;
+      if (next.length < 6) return toast('The new password needs 6 characters or more.');
+      $('#changePass').disabled = true;
+      state.backend.changePassword(current, next).then(function () {
+        close();
+        toast('Password updated.');
+      }).catch(function (err) {
+        $('#changePass').disabled = false;
+        toast(esc(err && err.code === 'auth/wrong-password' ? 'The current password is not right.' : (err.message || 'Could not change the password.')));
+      });
+    });
+  }
+
+  function openDeleteAccount() {
+    if (!state.me) return;
+    var root = $('#modalRoot');
+    root.innerHTML =
+      '<div class="modal-scrim" id="delScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>Delete my account</h3><button class="icon-btn" id="delClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body">' +
+      '<p class="hint">This removes <strong>' + esc(state.me.name) + '</strong> for good: your messages in the room, your stickers, and the name itself, which becomes free for someone else to take. It cannot be undone.</p>' +
+      (state.me.admin ? '<div class="danger-note">You are the owner. Deleting this account leaves the room without an owner, and nobody will be able to open the admin panel again.</div>' : '') +
+      '<div class="field"><label for="delPass">Type your password to confirm</label>' +
+      '<input id="delPass" type="password" autocomplete="current-password" placeholder="Password"></div>' +
+      '</div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="delCancel">Keep my account</button>' +
+      '<button type="button" class="btn danger" id="delConfirm">Delete forever</button></div>' +
+      '</div></div>';
+
+    $('#delClose').addEventListener('click', closeModal);
+    $('#delCancel').addEventListener('click', closeModal);
+    $('#delScrim').addEventListener('click', function (ev) { if (ev.target.id === 'delScrim') closeModal(); });
+    $('#delConfirm').addEventListener('click', function () {
+      var password = $('#delPass').value;
+      if (!password) { $('#delPass').focus(); return; }
+      $('#delConfirm').disabled = true;
+      $('#delConfirm').textContent = 'Deleting…';
+      state.backend.deleteAccount(password).then(function () {
+        location.reload();
+      }).catch(function (err) {
+        $('#delConfirm').disabled = false;
+        $('#delConfirm').textContent = 'Delete forever';
+        toast(esc(err && err.code === 'auth/wrong-password' ? 'That password is not right.' : (err.message || 'Could not delete the account.')));
+      });
     });
   }
 
@@ -997,6 +1271,14 @@
     });
 
     $('#adminBtn').addEventListener('click', openAdmin);
+    $('#deleteAccountBtn').addEventListener('click', openDeleteAccount);
+    $('#profileBtn').addEventListener('click', openProfile);
+    $('#pinJump').addEventListener('click', function () {
+      if (state.pinned && state.pinned.messageId) scrollToMessage(state.pinned.messageId);
+    });
+    $('#pinUnpin').addEventListener('click', function () {
+      state.backend.setPinned(null).then(loadPinned).catch(function (err) { toast(esc(err.message)); });
+    });
 
     $('#searchBtn').addEventListener('click', function () { toggleSearch(); });
     $('#searchClose').addEventListener('click', function () { toggleSearch(false); });
@@ -1020,6 +1302,14 @@
         var act = actionBtn.getAttribute('data-act');
         if (act === 'reply' && msg) setReply(msg);
         if (act === 'react') openReactionPicker(actionBtn, id);
+        if (act === 'pin' && msg) {
+          var already = state.pinned && state.pinned.messageId === id;
+          state.backend.setPinned(already ? null : msg).then(function () {
+            return loadPinned();
+          }).then(function () {
+            toast(already ? 'Unpinned.' : 'Pinned to the top.');
+          }).catch(function (err) { toast(esc(err.message)); });
+        }
         if (act === 'delete') {
           if (confirm('Delete this message for everyone?')) {
             state.backend.deleteMessage(id).catch(function (err) { toast(esc(err.message)); });
@@ -1038,6 +1328,9 @@
         var open = article.classList.contains('show-actions');
         $$('.msg.show-actions').forEach(function (m) { m.classList.remove('show-actions'); });
         if (!open) article.classList.add('show-actions');
+        var tapped = state.messages.filter(function (m) { return m.id === article.getAttribute('data-id'); })[0];
+        if (tapped) openSeenPopover(article, tapped);
+        return;
       }
 
       var playBtn = ev.target.closest('.voice-play');
@@ -1053,8 +1346,25 @@
     });
 
     $('#messages').addEventListener('scroll', function () {
-      if ($('#messages').scrollTop < 90) loadOlder();
+      var el = $('#messages');
+      if (el.scrollTop < 90) loadOlder();
+      state.atBottom = isNearBottom();
+      if (state.atBottom) hideJump();
     });
+
+    $('#jumpLatest').addEventListener('click', function () { scrollToBottom(); });
+
+    /* a background tab can miss the tail of a live update: refresh when it
+       comes back, and follow the newest message if the reader was at the end */
+    function refreshOnReturn() {
+      if (document.visibilityState === 'hidden') return;
+      clearTitle();
+      loadPinned();
+      onLiveUpdate();
+      if (state.atBottom) setTimeout(scrollToBottom, 400);
+    }
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    window.addEventListener('focus', refreshOnReturn);
     $('#loadOlderBtn').addEventListener('click', loadOlder);
 
     $('#replyCancel').addEventListener('click', clearReply);
@@ -1100,6 +1410,7 @@
       var file = ev.target.files && ev.target.files[0];
       if (!file) return;
       if (state.pickerMode === 'sticker') openStickerDialog(file);
+      else if (state.pickerMode === 'photo') uploadProfilePhoto(file);
       else handleFile(file);
     });
 
@@ -1149,6 +1460,22 @@
     });
   }
 
+  function uploadProfilePhoto(file) {
+    if (!file.type || file.type.indexOf('image/') !== 0) return toast('Pick an image.');
+    toast('Uploading your picture…');
+    state.backend.uploadMedia(file, null).then(function (media) {
+      return state.backend.updateProfile({ photoURL: media.url });
+    }).then(function () {
+      return refreshAccounts();
+    }).then(function () {
+      $('#modalRoot').innerHTML = '';
+      openProfile();
+      toast('Picture updated.');
+    }).catch(function (err) {
+      toast(esc(err.message || 'Could not upload that picture.'));
+    });
+  }
+
   function chooseStickerFile() {
     var picker = $('#filePicker');
     picker.value = '';
@@ -1171,8 +1498,7 @@
     var hits = names.filter(function (n) { return n.toLowerCase().indexOf(query) === 0; }).slice(0, 6);
     if (!hits.length) { menu.hidden = true; return; }
     menu.innerHTML = hits.map(function (n) {
-      return '<button type="button" data-name="' + esc(n) + '">' +
-        '<span class="avatar">' + esc(initials(n)) + '</span>' + esc(n) + '</button>';
+      return '<button type="button" data-name="' + esc(n) + '">' + avatarTag(n) + esc(n) + '</button>';
     }).join('');
     menu.hidden = false;
     $$('button', menu).forEach(function (btn) {
@@ -1186,6 +1512,12 @@
   }
 
   /* ---------------- go ---------------- */
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

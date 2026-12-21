@@ -7,6 +7,13 @@
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nokveth">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="assets/app.css">
 </head>
 <body>
@@ -15,7 +22,7 @@
 <div id="authScreen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="mark">N</span>
+      <span class="mark"><img src="assets/favicon.svg" alt="" width="34" height="34"></span>
       <div>
         <h1>Nokveth Chat</h1>
         <p>One public room. Name and password only.</p>
@@ -83,10 +90,10 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="brand">
-        <span class="mark">N</span>
+        <span class="mark"><img src="assets/favicon.svg" alt="" width="34" height="34"></span>
         <div class="brand-text">
           <strong>Nokveth Chat</strong>
-          <span class="room"># general</span>
+          <span class="room">Public room</span>
         </div>
       </div>
       <button class="icon-btn only-mobile" id="closeDrawer" aria-label="Close menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -104,6 +111,8 @@
 
     <div class="side-section side-actions">
       <button class="side-link" id="adminBtn" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> Admin panel</button>
+      <button class="side-link" id="profileBtn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg> My profile</button>
+      <button class="side-link" id="deleteAccountBtn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg> Delete my account</button>
       <button class="side-link" id="themeBtn2"><span class="ico" id="themeIco2"></span> <span id="themeLabel2">Dark theme</span></button>
     </div>
 
@@ -121,8 +130,8 @@
     <header class="chat-head">
       <button class="icon-btn only-mobile" id="menuBtn" aria-label="Menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <div class="head-info">
-        <h2># general</h2>
-        <span id="headSub">Public room · everyone sees everything</span>
+        <h2>Nokveth Chat</h2>
+        <span id="headSub">Everyone sees everything</span>
       </div>
       <div class="head-actions">
         <button class="icon-btn" id="searchBtn" title="Search messages" aria-label="Search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
@@ -139,19 +148,27 @@
       <div class="search-results" id="searchResults"></div>
     </div>
 
+    <div class="pinned-bar" id="pinnedBar" hidden>
+      <span class="pin-ico">📌</span>
+      <div class="pin-text"><strong>Pinned</strong><span id="pinText"></span></div>
+      <button type="button" class="pin-jump" id="pinJump">View</button>
+      <button type="button" class="icon-btn" id="pinUnpin" hidden aria-label="Unpin">✕</button>
+    </div>
+
     <div class="messages-wrap">
       <div class="chat-fade"></div>
       <div class="messages" id="messages">
       <div class="room-intro">
-        <span class="mark big">N</span>
-        <h3>Welcome to #general</h3>
-        <p>The only room on Nokveth Chat. Everyone who opens the site sees every message here.</p>
+        <span class="mark big"><img src="assets/favicon.svg" alt="" width="56" height="56"></span>
+        <h3>Welcome</h3>
+        <p>One room. Everyone who opens Nokveth Chat sees every message here.</p>
       </div>
       <div class="load-older" id="loadOlder" hidden>
         <button type="button" id="loadOlderBtn">Load earlier messages</button>
       </div>
         <div id="messageList"></div>
       </div>
+      <button type="button" class="jump-latest" id="jumpLatest" hidden>New messages ↓</button>
     </div>
 
     <div class="typing-row" id="typingRow" hidden></div>
@@ -176,7 +193,7 @@
       </div>
 
       <div class="input-wrap">
-        <textarea id="input" rows="1" maxlength="4000" placeholder="Message #general" autocomplete="off"></textarea>
+        <textarea id="input" rows="1" maxlength="4000" placeholder="Message" autocomplete="off"></textarea>
         <span class="char-count" id="charCount" hidden></span>
         <div class="mention-menu" id="mentionMenu" hidden></div>
       </div>

@@ -92,7 +92,7 @@
       .then(function (snap) {
         return snap.docs.map(function (d) {
           var v = d.data();
-          return { name: v.name || d.id, admin: !!v.admin };
+          return { name: v.name || d.id, admin: !!v.admin, uid: v.uid || d.id, photoURL: v.photoURL || '' };
         });
       });
   };
@@ -335,13 +335,18 @@
 
   /* ---------------- presence + typing ---------------- */
 
+  FirebaseBackend.prototype.isOwnerName = function (name) {
+    return nameKey(name) === nameKey(this.ownerName);
+  };
+
   FirebaseBackend.prototype.startPresence = function () {
     var self = this;
     var fs = this._fs;
     if (!this.session) return;
     var ref = fs.doc(this.db, 'presence', this.session.uid);
+    /* the owner never announces himself: no heartbeat, no online entry */
     var beat = function () {
-      if (!self.session) return;
+      if (!self.session || self.isOwnerName(self.session.name)) return;
       fs.setDoc(ref, { name: self.session.name, ts: Date.now() }).catch(function () {});
     };
     beat();
@@ -352,6 +357,7 @@
       var now = Date.now(), names = [];
       snap.docs.forEach(function (d) {
         var v = d.data();
+        if (!v.name || self.isOwnerName(v.name)) return;
         if (v.ts && now - v.ts < 70000) names.push(v.name);
       });
       var list = Array.from(new Set(names));
@@ -389,7 +395,7 @@
       });
       this._unsubs.push(this._typingUnsub);
     }
-    if (isTyping) write();
+    if (isTyping && !this.isOwnerName(this.session.name)) write();
   };
 
   FirebaseBackend.prototype.onTyping = function (cb) { this._typingListeners.push(cb); };
@@ -493,6 +499,125 @@
 
   FirebaseBackend.prototype.resolveMedia = function (media) {
     return Promise.resolve(media && media.url ? media.url : null);
+  };
+
+  /* ---------------- read receipts ---------------- */
+
+  FirebaseBackend.prototype.markSeen = function (id) {
+    var self = this;
+    var fs = this._fs;
+    if (!this.session || this.isOwnerName(this.session.name)) return Promise.resolve();
+    var ref = fs.doc(this.db, 'messages', id);
+    return fs.runTransaction(this.db, function (tx) {
+      return tx.get(ref).then(function (snap) {
+        if (!snap.exists()) return;
+        var seen = snap.data().seen || {};
+        if (seen[self.session.uid]) return;
+        seen[self.session.uid] = Date.now();
+        tx.update(ref, { seen: seen });
+      });
+    }).catch(function () {});
+  };
+
+  /* ---------------- account + room maintenance ---------------- */
+
+  FirebaseBackend.prototype.deleteMyMessages = function () {
+    var self = this;
+    var fs = this._fs;
+    if (!this.session) return Promise.resolve();
+    return fs.getDocs(fs.query(fs.collection(this.db, 'messages'), fs.where('uid', '==', this.session.uid)))
+      .then(function (snap) {
+        return Promise.all(snap.docs.map(function (d) {
+          return fs.deleteDoc(d.ref).catch(function () {});
+        }));
+      }).catch(function () {});
+  };
+
+  FirebaseBackend.prototype.deleteAccount = function (password) {
+    var self = this;
+    var fs = this._fs;
+    var au = this._authMod;
+    var user = this.auth.currentUser;
+    if (!user || !this.session) return Promise.reject(new Error('You are signed out.'));
+    var name = this.session.name;
+    var credential = au.EmailAuthProvider.credential(emailFor(name), password);
+    return au.reauthenticateWithCredential(user, credential).then(function () {
+      return self.deleteMyMessages();
+    }).then(function () {
+      return fs.deleteDoc(fs.doc(self.db, 'accounts', user.uid)).catch(function () {});
+    }).then(function () {
+      return fs.deleteDoc(fs.doc(self.db, 'nameClaims', nameKey(name))).catch(function () {});
+    }).then(function () {
+      return au.deleteUser(user);
+    }).then(function () {
+      self._stopRealtime();
+      self.session = null;
+    });
+  };
+
+  FirebaseBackend.prototype.updateProfile = function (patch) {
+    var fs = this._fs;
+    var user = this.auth.currentUser;
+    if (!user) return Promise.reject(new Error('You are signed out.'));
+    var data = {};
+    if (typeof patch.photoURL === 'string') data.photoURL = patch.photoURL;
+    if (!Object.keys(data).length) return Promise.resolve();
+    return fs.updateDoc(fs.doc(this.db, 'accounts', user.uid), data);
+  };
+
+  FirebaseBackend.prototype.changePassword = function (currentPassword, nextPassword) {
+    var au = this._authMod;
+    var user = this.auth.currentUser;
+    if (!user || !this.session) return Promise.reject(new Error('You are signed out.'));
+    var credential = au.EmailAuthProvider.credential(emailFor(this.session.name), currentPassword);
+    return au.reauthenticateWithCredential(user, credential).then(function () {
+      return au.updatePassword(user, nextPassword);
+    });
+  };
+
+  FirebaseBackend.prototype.getPinned = function () {
+    var fs = this._fs;
+    return fs.getDoc(fs.doc(this.db, 'settings', 'pinned')).then(function (snap) {
+      return snap.exists() ? snap.data() : null;
+    }).catch(function () { return null; });
+  };
+
+  FirebaseBackend.prototype.setPinned = function (message) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can pin a message.'));
+    }
+    if (!message) return fs.deleteDoc(fs.doc(this.db, 'settings', 'pinned')).catch(function () {});
+    return fs.setDoc(fs.doc(this.db, 'settings', 'pinned'), {
+      messageId: message.id,
+      author: message.author,
+      text: (message.text || '').slice(0, 240),
+      kind: message.media ? message.media.kind : 'text',
+      at: Date.now()
+    });
+  };
+
+  FirebaseBackend.prototype.clearRoom = function () {
+    var self = this;
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can clear the room.'));
+    }
+    function pass() {
+      return fs.getDocs(fs.query(fs.collection(self.db, 'messages'), fs.limit(400))).then(function (snap) {
+        if (!snap.size) return 0;
+        return Promise.all(snap.docs.map(function (d) {
+          return fs.deleteDoc(d.ref).catch(function () {});
+        })).then(function () { return snap.size; });
+      });
+    }
+    function loop(total) {
+      return pass().then(function (count) {
+        if (!count || total > 4000) return total;
+        return loop(total + count);
+      });
+    }
+    return loop(0);
   };
 
   /* ---------------- teardown ---------------- */

@@ -52,7 +52,8 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 24;
-      allow update, delete: if false;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
     }
 
     // ---- profiles ---------------------------------------------------------
@@ -65,7 +66,12 @@ service cloud.firestore {
         && request.resource.data.nameKey is string
         && request.resource.data.admin == (request.resource.data.name == 'Nokveth')
         && get(/databases/$(database)/documents/nameClaims/$(request.resource.data.nameKey)).data.uid == uid;
-      allow update, delete: if false;
+      // a profile picture can be changed; the name itself never can
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL'])
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.nameKey == resource.data.nameKey;
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     // ---- messages ---------------------------------------------------------
@@ -82,8 +88,11 @@ service cloud.firestore {
         || (resource.data.uid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'deleted', 'media', 'replyTo']))
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
+            && myName() != 'Nokveth')
       );
-      allow delete: if isOwner();
+      allow delete: if isOwner()
+        || (signedIn() && resource.data.uid == request.auth.uid);
     }
 
     // ---- stickers ---------------------------------------------------------
