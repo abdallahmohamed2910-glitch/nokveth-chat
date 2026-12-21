@@ -27,6 +27,20 @@ window.NOKVETH_CONFIG = {
     // -> the preset whose Signing mode is "Unsigned" -> its name
     uploadPreset: "nokveth"
   },
+  calls: {
+    // Voice and video travel directly between the two devices, so a call costs
+    // nothing. These two free STUN servers are enough on most home, mobile and
+    // cafe networks. A strict network (a locked-down office, a university)
+    // blocks the direct path; only then do you need a relay (TURN). Leave this
+    // list alone for the free setup, or add one line when you have a relay:
+    //
+    //   { urls: "turn:turn.example.com:3478", username: "user", credential: "pass" }
+    //
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" }
+    ]
+  },
   room: {
     name: "general",      // room name shown in the header
     ownerName: "Nokveth", // the account that owns the admin panel
