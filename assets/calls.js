@@ -15,6 +15,14 @@
  */
 (function (global) {
   'use strict';
+  /* names and device labels arrive from documents and from the operating
+     system; toast() paints HTML, so they are escaped here */
+  function escCall(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
 
   var cfg = window.NOKVETH_CONFIG || {};
   var callCfg = cfg.calls || {};
@@ -313,7 +321,7 @@
     invited[uid] = Date.now();
     var patch = { members: members, names: names, invited: invited, invitedBy: myUid() };
     backend().updateCall(S.callId, patch)
-      .then(function () { toast('Ringing ' + (name || 'them') + '…'); })
+      .then(function () { toast('Ringing ' + (escCall(name) || 'them') + '…'); })
       .catch(function () { toast('Could not add them to the call.'); });
   }
 
@@ -359,7 +367,9 @@
     if (name === 'NotReadableError') {
       return 'Another app is using the microphone or camera.';
     }
-    if (err && err.message) return err.message;
+    /* a device error we do not know by name still must not arrive as
+       Firebase's own English */
+    if (err && err.message) return window.friendlyError ? window.friendlyError(err) : err.message;
     return 'Could not open the microphone.';
   }
 
@@ -1125,7 +1135,7 @@
           tile.audio.setSinkId(pick.deviceId).catch(function () {});
         }
       });
-      toast('Sound: ' + (pick.label || 'default output'));
+      toast('Sound: ' + (escCall(pick.label) || 'default output'));
     }).catch(function () { toast('This browser will not switch the speaker.'); });
   }
 

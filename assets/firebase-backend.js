@@ -80,7 +80,8 @@
   }
 
   function nameKey(name) {
-    return String(name || '').trim().toLowerCase();
+    /* the rules lowercase ASCII only, so the key has to be built the same way */
+    return String(name || '').trim().replace(/[A-Z]/g, function (c) { return c.toLowerCase(); });
   }
 
   /* Username -> stable synthetic email. No email is ever sent or verified. */
@@ -375,8 +376,12 @@
   FirebaseBackend.prototype._register = function (name, password, isOwner) {
     var self = this;
     var clean = String(name || '').trim().replace(/\s+/g, ' ');
-    if (!/^[\p{L}\p{N} ._-]{2,24}$/u.test(clean)) {
-      return Promise.reject(new Error('Use 2–24 characters: letters, numbers, spaces, . _ -'));
+    /* One range, and it is the range the rules use: Latin (including the
+       accented letters: André is a name), Arabic, digits, space, and . _ -
+       Anything wider would pass here and be refused by the rules afterwards,
+       with a permission error instead of a sentence that says what to type. */
+    if (!/^[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF ._-]{2,24}$/.test(clean)) {
+      return Promise.reject(new Error('Use 2–24 characters: Arabic or English letters, numbers, spaces, and . _ -'));
     }
     if (String(password || '').length < 6) {
       return Promise.reject(new Error('Password must be at least 6 characters.'));
@@ -606,7 +611,8 @@
     var self = this;
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     var fs = this._fs;
-    return this.getAdmin().then(function (admin) {
+    /* the member-readable copy of the list, not the owner's document */
+    return this.getModeration().then(function (admin) {
       var text = String(payload.text || '').trim();
       if (!text && !payload.media) throw new Error('Nothing to send.');
       var words = (admin.blockedWords || []).filter(Boolean);
@@ -965,6 +971,26 @@
 
   /* blocked words and addresses change rarely: one read a minute is enough,
      and a message no longer pays for a round trip to check it */
+  /* The blocked-word list lives in its own document so that a member may read
+     it: settings/admin is the owner's alone, and reading it on every message
+     meant a refused read for everybody else and no filtering at all.
+     This is a filter, not a wall: it runs in the browser, and a member who
+     edits the page can send whatever they like. Only the rules can stop that,
+     so do not describe it anywhere as server-side moderation. */
+  FirebaseBackend.prototype.getModeration = function () {
+    var fs = this._fs;
+    var now = Date.now();
+    if (this._modCache && (now - this._modAt) < 60000) return Promise.resolve(this._modCache);
+    var self = this;
+    return fs.getDoc(fs.doc(this.db, 'settings', 'moderation')).then(function (snap) {
+      var v = snap.exists() ? snap.data() : {};
+      var out = { blockedWords: (v.blockedWords || []).filter(Boolean) };
+      self._modCache = out;
+      self._modAt = now;
+      return out;
+    }).catch(function () { return { blockedWords: [] }; });
+  };
+
   FirebaseBackend.prototype.getAdmin = function () {
     var fs = this._fs;
     var now = Date.now();
@@ -984,10 +1010,17 @@
     var self = this;
     var fs = this._fs;
     this._adminCache = null;
+    this._modCache = null;
+    var words = patch.blockedWords || [];
+    /* written twice on purpose: settings/admin is the owner's record, and
+       settings/moderation is the copy every member may read */
     return fs.setDoc(fs.doc(this.db, 'settings', 'admin'), {
-      blockedWords: patch.blockedWords || [],
+      blockedWords: words,
       blockedIps: patch.blockedIps || []
-    }, { merge: true }).then(function () { return self.getAdmin(); });
+    }, { merge: true }).then(function () {
+      return fs.setDoc(fs.doc(self.db, 'settings', 'moderation'), { blockedWords: words }, { merge: true })
+        .catch(function () {});
+    }).then(function () { return self.getAdmin(); });
   };
 
   /* ---------------- stickers ---------------- */
@@ -1055,8 +1088,15 @@
     var fs = this._fs;
     var id = this.convIdFor(this.session.uid, otherUid);
     var ref = fs.doc(this.db, 'conversations', id);
+    /* The read rule is "you are in members", so reading a conversation that
+       does not exist yet is refused: the check itself is the failure. Ask,
+       and treat a refusal as "not there yet" and go straight to creating. */
     return fs.getDoc(ref).then(function (snap) {
-      if (snap.exists()) return id;
+      return !!(snap && snap.exists());
+    }, function () {
+      return false;
+    }).then(function (exists) {
+      if (exists) return id;
       return fs.setDoc(ref, {
         members: [self.session.uid, otherUid],
         names: [self.session.name, otherName || ''],
@@ -1064,7 +1104,14 @@
         lastAt: Date.now(),
         lastText: '',
         lastAuthor: ''
-      }).then(function () { return id; });
+      }).then(function () { return id; }, function (err) {
+        /* two people can open the same thread at the same moment: if the
+           document landed in between, that is not an error, it is the thread */
+        return fs.getDoc(ref).then(function (snap) {
+          if (snap && snap.exists()) return id;
+          throw err;
+        }, function () { throw err; });
+      });
     });
   };
 
@@ -1201,6 +1248,44 @@
         tx.update(ref, { unread: unread, reads: reads });
       });
     }).catch(function () {});
+  };
+
+  /* Names reserved by a sign-up that stopped halfway: the claim exists, the
+     profile does not, so nobody can take that name. The owner sees them and
+     frees the ones that are really stuck. */
+  FirebaseBackend.prototype.listOrphanNames = function () {
+    var fs = this._fs, db = this.db;
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    if (!this.session.admin) return Promise.reject(new Error('Only the owner account can list names.'));
+    /* one list of the profiles, then one list of the claims: a claim whose
+       uid has no profile behind it is a sign-up that stopped halfway. Asking
+       about each uid one by one would turn a missing profile into the same
+       answer as a refused read, and the two must not be confused. */
+    return Promise.all([
+      fs.getDocs(fs.collection(db, 'accounts')),
+      fs.getDocs(fs.collection(db, 'nameClaims'))
+    ]).then(function (both) {
+      var live = {};
+      both[0].docs.forEach(function (d) { live[d.id] = true; });
+      return both[1].docs.map(function (d) {
+        var v = d.data() || {};
+        return { key: d.id, name: v.name || d.id, uid: v.uid || '', createdAt: v.createdAt || 0 };
+      }).filter(function (r) {
+        /* a tombstoned name is deliberate: that person deleted an account and
+           the name stays out of the pool on purpose */
+        return r.uid && r.uid !== 'removed' && !live[r.uid];
+      }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    });
+  };
+
+  FirebaseBackend.prototype.releaseName = function (key) {
+    var fs = this._fs;
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    if (!this.session.admin) return Promise.reject(new Error('Only the owner account can free a name.'));
+    /* the id of a claim is a nameKey, so it is built with the same function */
+    var id = nameKey(key);
+    if (!id) return Promise.reject(new Error('No name was given.'));
+    return fs.deleteDoc(fs.doc(this.db, 'nameClaims', id));
   };
 
   /* ---------------- blocking ---------------- */

@@ -276,6 +276,26 @@
     setTimeout(function () { el.remove(); }, 6500);
   }
 
+  /* Every error that reaches a person passes through here. Firebase's own
+     sentences ("Missing or insufficient permissions.", "Quota exceeded.") are
+     written for developers and mean nothing to a member; they are replaced
+     with something that says what to do next. Our own messages are already
+     sentences the dictionary translates, so they are returned unchanged. */
+  function friendlyError(err) {
+    var code = String((err && (err.code || err.name)) || '');
+    var msg = String((err && err.message) || '');
+    var both = code + ' ' + msg;
+    if (/permission-denied|insufficient permissions/i.test(both)) return 'You do not have permission to do that.';
+    if (/unauthenticated|user-not-found|requires-recent-login/i.test(both)) return 'Your session ended. Sign in again.';
+    if (/network-request-failed|unavailable|offline|network/i.test(both)) return 'The connection dropped. Try again.';
+    if (/resource-exhausted|too-many-requests|quota/i.test(both)) return 'Too many tries right now. Wait a moment.';
+    if (/wrong-password|invalid-credential|invalid-login/i.test(both)) return 'That password is not right.';
+    if (/email-already-in-use/i.test(both)) return 'That name is already taken.';
+    if (/weak-password/i.test(both)) return 'That password is too short.';
+    return msg;
+  }
+  window.friendlyError = friendlyError;
+
   /* ------------------------------------------------------------------ boot */
 
   function pickBackend() {
@@ -330,7 +350,7 @@
       heroSessionReady = true;
       return heroRoute();
     }).catch(function (err) {
-      showAuthError(err && err.message ? err.message : 'Could not start Nokveth Chat.');
+      showAuthError(err && friendlyError(err) ? friendlyError(err) : 'Could not start Nokveth Chat.');
       showAuth();
     });
 
@@ -417,7 +437,7 @@
     $('#ownerCreate').disabled = true;
     state.backend.createOwner(OWNER, pass)
       .then(enterApp)
-      .catch(function (err) { showAuthError(err.message); })
+      .catch(function (err) { showAuthError(friendlyError(err)); })
       .then(function () { $('#ownerCreate').disabled = false; });
   }
 
@@ -428,7 +448,7 @@
     showAuthError('');
     state.backend.signIn(name, pass)
       .then(enterApp)
-      .catch(function (err) { showAuthError(err.message); });
+      .catch(function (err) { showAuthError(friendlyError(err)); });
   }
 
   function signUp() {
@@ -440,7 +460,7 @@
     showAuthError('');
     state.backend.signUp(name, pass)
       .then(enterApp)
-      .catch(function (err) { showAuthError(err.message); });
+      .catch(function (err) { showAuthError(friendlyError(err)); });
   }
 
   /* ------------------------------------------------------------------ app */
@@ -1659,7 +1679,7 @@
       if (!row) return;
       closeReactionInfo();
       state.backend.setReaction(row.getAttribute('data-id'), row.getAttribute('data-emoji'))
-        .catch(function (err) { toast(esc(err.message)); });
+        .catch(function (err) { toast(esc(friendlyError(err))); });
     });
     setTimeout(function () {
       document.addEventListener('click', closeReactionInfo, { once: true });
@@ -1704,7 +1724,7 @@
           btn.disabled = false;
           var m = err && err.code === 'permission-denied'
             ? 'You cannot forward into that conversation.'
-            : (err.message || 'Could not forward that message.');
+            : (friendlyError(err) || 'Could not forward that message.');
           toast(esc(m));
         });
       });
@@ -1743,7 +1763,7 @@
       if (!btn) return;
       var emoji = btn.getAttribute('data-emoji');
       closeReactionPicker();
-      state.backend.setReaction(msgId, emoji).catch(function (err) { toast(esc(err.message)); });
+      state.backend.setReaction(msgId, emoji).catch(function (err) { toast(esc(friendlyError(err))); });
     });
     setTimeout(function () {
       document.addEventListener('click', closeReactionPicker, { once: true });
@@ -1819,7 +1839,7 @@
     }).then(function () {
       clearReply();
     }).catch(function (err) {
-      toast(esc(err.message || 'Could not send the sticker.'));
+      toast(esc(friendlyError(err) || 'Could not send the sticker.'));
     });
   }
 
@@ -1893,11 +1913,11 @@
           toast('Sticker saved.');
         }).catch(function (err) {
           $('#stickerSave').disabled = false;
-          toast(esc(err.message || 'Could not save the sticker.'));
+          toast(esc(friendlyError(err) || 'Could not save the sticker.'));
         });
       });
     }).catch(function (err) {
-      toast(esc(err.message || 'Could not use that image.'));
+      toast(esc(friendlyError(err) || 'Could not use that image.'));
     });
   }
 
@@ -1963,7 +1983,7 @@
       scrollToBottom();
       input.focus();
     }).catch(function (err) {
-      toast(esc(err.message || 'Could not send.'));
+      toast(esc(friendlyError(err) || 'Could not send.'));
     }).then(function () {
       $('#sendBtn').disabled = false;
     });
@@ -2013,7 +2033,7 @@
         })
         .catch(function (err) {
           clearPendingMedia();
-          toast(esc(err.message || 'Upload failed.'));
+          toast(esc(friendlyError(err) || 'Upload failed.'));
         });
     }
 
@@ -2158,7 +2178,7 @@
         return state.backend.sendMessage({ text: '', media: media, replyTo: null });
       }).catch(function (err) {
         clearPendingMedia();
-        toast(esc(err.message || 'Could not send the voice note.'));
+        toast(esc(friendlyError(err) || 'Could not send the voice note.'));
       });
     }, 250);
   }
@@ -2328,15 +2348,28 @@
     }
     if (opts.convId) {
       state.dm.convId = opts.convId;
+      /* Reading and replying are two different permissions. A closed account
+         may open a thread and read it, and the other side has to see that it
+         was read: the mark is written on open here as well. Only the owner's
+         view writes nothing, because he must leave no trace. */
+      if (!state.dm.readOnly && state.backend.markConversationRead) {
+        var seedThread = (state.threads || []).filter(function (x) { return x.id === opts.convId; })[0];
+        state.backend.markConversationRead(opts.convId, seedThread ? (seedThread.lastAt || 0) : 0);
+      }
       state.dm.unsub = state.backend.onDirectMessages(opts.convId, function (list) {
         state.dm.messages = list || [];
         renderDM();
         noteDmArrivals(list, { convId: opts.convId, uid: state.dm.uid, name: state.dm.name });
+        if (!state.dm.readOnly && state.dm.open && state.dm.convId === opts.convId
+            && state.backend.markConversationRead) {
+          var newest2 = (list || []).reduce(function (a, m) { return Math.max(a, m.createdAt || 0); }, 0);
+          state.backend.markConversationRead(opts.convId, newest2);
+        }
       });
       return;
     }
     state.backend.ensureConversation(uid, name).catch(function (err) {
-      toast(esc(err && err.message ? err.message : 'Could not open that conversation.'));
+      toast(esc(err && friendlyError(err) ? friendlyError(err) : 'Could not open that conversation.'));
       throw err;
     }).then(function (convId) {
       state.dm.convId = convId;
@@ -2357,7 +2390,7 @@
         }
       });
     }).catch(function (err) {
-      toast(esc(err.message || 'Could not open that conversation.'));
+      toast(esc(friendlyError(err) || 'Could not open that conversation.'));
     });
     setTimeout(function () { var i = $('#dmInput'); if (i) i.focus(); }, 120);
   }
@@ -2380,7 +2413,7 @@
           clearPendingMedia();
           var msg = err && err.code === 'permission-denied'
             ? 'This person has blocked you, so the message was not delivered.'
-            : (err.message || 'Could not send that file.');
+            : (friendlyError(err) || 'Could not send that file.');
           toast(esc(msg));
         });
     }
@@ -2460,7 +2493,7 @@
       var call = place === 'dm'
         ? state.backend.editDirect(state.dm.convId, msg.id, text)
         : state.backend.editMessage(msg.id, text);
-      call.then(close).catch(function (err) { root.querySelector('#editErr').textContent = err.message || 'Could not save.'; });
+      call.then(close).catch(function (err) { root.querySelector('#editErr').textContent = friendlyError(err) || 'Could not save.'; });
     });
   }
 
@@ -2681,7 +2714,7 @@
           paintLockLabel();
           toast('App lock is on.');
           openLockModal('manage');
-        }).catch(function (e) { err.textContent = e.message || 'Could not save the PIN.'; });
+        }).catch(function (e) { err.textContent = friendlyError(e) || 'Could not save the PIN.'; });
       });
       root.querySelector('#lkPin1').focus();
       return;
@@ -2726,7 +2759,7 @@
       Lock.enableBiometric().then(function () {
         toast('Fingerprint unlock is on.');
         openLockModal('manage');
-      }).catch(function (e) { err2.textContent = e.message || 'Could not set up fingerprint unlock.'; });
+      }).catch(function (e) { err2.textContent = friendlyError(e) || 'Could not set up fingerprint unlock.'; });
     });
     root.querySelector('#lkDisable').addEventListener('click', function () {
       Lock.unlockWithPin(root.querySelector('#lkOff').value).then(function () {
@@ -2734,7 +2767,7 @@
         closeModal();
         paintLockLabel();
         toast('App lock is off.');
-      }).catch(function (e) { err2.textContent = e.message || 'Wrong PIN.'; });
+      }).catch(function (e) { err2.textContent = friendlyError(e) || 'Wrong PIN.'; });
     });
   }
 
@@ -2932,7 +2965,7 @@
       }).catch(function (err) {
         btn.disabled = false;
         btn.textContent = 'Delete every message';
-        toast(esc(err.message || 'Could not clear the room.'));
+        toast(esc(friendlyError(err) || 'Could not clear the room.'));
       });
     });
     $('#adminClose').addEventListener('click', closeModal);
@@ -2960,7 +2993,7 @@
       }).catch(function (err) {
         box.checked = !on;
         box.disabled = false;
-        toast(esc(err.message || 'Could not change that.'));
+        toast(esc(friendlyError(err) || 'Could not change that.'));
       });
     });
     $('#adminAccounts').addEventListener('click', function (ev) {
@@ -2977,7 +3010,7 @@
         closeModal();
       }).catch(function (err) {
         btn.disabled = false;
-        toast(esc(err.message || 'Could not remove that account.'));
+        toast(esc(friendlyError(err) || 'Could not remove that account.'));
       });
     });
     $('#adminConvs').addEventListener('click', function (ev) {
@@ -3090,7 +3123,7 @@
       }).catch(function (err) {
         var msg = err && err.code === 'permission-denied'
           ? 'Colour changes are not switched on for this site yet.'
-          : (err.message || 'Could not change the colour.');
+          : (friendlyError(err) || 'Could not change the colour.');
         toast(esc(msg));
         renderSwatches();
       });
@@ -3101,7 +3134,7 @@
         state.backend.updateProfile({ photoURL: '' }).then(function () {
           return refreshAccounts();
         }).then(function () { close(); toast('Picture removed.'); })
-          .catch(function (err) { toast(esc(err.message || 'Could not update the profile.')); });
+          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not update the profile.')); });
       });
     }
     $('#changePass').addEventListener('click', function () {
@@ -3114,7 +3147,7 @@
         toast('Password updated.');
       }).catch(function (err) {
         $('#changePass').disabled = false;
-        toast(esc(err && err.code === 'auth/wrong-password' ? 'The current password is not right.' : (err.message || 'Could not change the password.')));
+        toast(esc(err && err.code === 'auth/wrong-password' ? 'The current password is not right.' : (friendlyError(err) || 'Could not change the password.')));
       });
     });
   }
@@ -3149,7 +3182,7 @@
       }).catch(function (err) {
         $('#delConfirm').disabled = false;
         $('#delConfirm').textContent = 'Delete forever';
-        toast(esc(err && err.code === 'auth/wrong-password' ? 'That password is not right.' : (err.message || 'Could not delete the account.')));
+        toast(esc(err && err.code === 'auth/wrong-password' ? 'That password is not right.' : (friendlyError(err) || 'Could not delete the account.')));
       });
     });
   }
@@ -3204,7 +3237,7 @@
       $('#announceBar').hidden = true;
     });
     $('#pinUnpin').addEventListener('click', function () {
-      state.backend.setPinned(null).then(loadPinned).catch(function (err) { toast(esc(err.message)); });
+      state.backend.setPinned(null).then(loadPinned).catch(function (err) { toast(esc(friendlyError(err))); });
     });
 
     $('#ownerContactBtn').addEventListener('click', openOwnerContact);
@@ -3216,7 +3249,7 @@
       if (!text) return;
       box.value = '';
       state.backend.sendRequestMessage(text).catch(function (err) {
-        toast(esc(err.message || 'Could not send that.'));
+        toast(esc(friendlyError(err) || 'Could not send that.'));
       });
     });
     $('#ownerInput').addEventListener('keydown', function (ev) {
@@ -3294,12 +3327,12 @@
             return loadPinned();
           }).then(function () {
             toast(already ? 'Unpinned.' : 'Pinned to the top.');
-          }).catch(function (err) { toast(esc(err.message)); });
+          }).catch(function (err) { toast(esc(friendlyError(err))); });
         }
         if (act === 'edit' && msg) openEditModal(msg, 'room');
         if (act === 'delete') {
           if (confirm('Delete this message for everyone?')) {
-            state.backend.deleteMessage(id).catch(function (err) { toast(esc(err.message)); });
+            state.backend.deleteMessage(id).catch(function (err) { toast(esc(friendlyError(err))); });
           }
         }
         return;
@@ -3431,7 +3464,7 @@
       if (del) {
         state.backend.deleteSticker(del.getAttribute('data-del'))
           .then(loadStickers)
-          .catch(function (err) { toast(esc(err.message)); });
+          .catch(function (err) { toast(esc(friendlyError(err))); });
         return;
       }
       if (ev.target.closest('#stickerAdd') || ev.target.closest('#stickerUpload')) return chooseStickerFile();
@@ -3563,7 +3596,7 @@
         if (act === 'edit' && msg) openEditModal(msg, 'dm');
         if (act === 'delete' && msg && state.dm.convId) {
           if (confirm('Delete this message for everyone?')) {
-            state.backend.deleteDirect(state.dm.convId, msg.id).catch(function (err) { toast(esc(err.message)); });
+            state.backend.deleteDirect(state.dm.convId, msg.id).catch(function (err) { toast(esc(friendlyError(err))); });
           }
         }
         return;
@@ -3616,7 +3649,7 @@
         renderDM();
         renderMessages({ keepScroll: true });
         toast(on ? 'Unblocked.' : 'Blocked.');
-      }).catch(function (err) { toast(esc(err.message || 'Could not update the block.')); });
+      }).catch(function (err) { toast(esc(friendlyError(err) || 'Could not update the block.')); });
     });
     $('#dmComposer').addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -3630,7 +3663,7 @@
       state.backend.sendDirect(state.dm.convId, state.dm.uid, { text: text, burn: burnDm }).catch(function (err) {
         var msg = err && err.code === 'permission-denied'
           ? 'This person has blocked you, so the message was not delivered.'
-          : (err.message || 'Could not send that message.');
+          : (friendlyError(err) || 'Could not send that message.');
         toast(esc(msg));
         input.value = text;
       });
@@ -3685,7 +3718,7 @@
       openProfile();
       toast('Picture updated.');
     }).catch(function (err) {
-      toast(esc(err.message || 'Could not upload that picture.'));
+      toast(esc(friendlyError(err) || 'Could not upload that picture.'));
     });
   }
 
@@ -3920,7 +3953,7 @@
       var scroller = $('#roomMsgs');
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
     }).catch(function (err) {
-      toast(esc(err.message || 'Could not send.'));
+      toast(esc(friendlyError(err) || 'Could not send.'));
     }).then(function () { $('#roomSend').disabled = false; });
   }
 
@@ -3979,7 +4012,7 @@
     root.querySelectorAll('[data-member][data-kind]').forEach(function (box) {
       box.addEventListener('change', function () {
         state.backend.setRoomMemberPerm(state.room.id, box.getAttribute('data-member'), box.getAttribute('data-kind'), box.checked)
-          .catch(function (err) { box.checked = !box.checked; toast(esc(err.message || 'Could not change that.')); });
+          .catch(function (err) { box.checked = !box.checked; toast(esc(friendlyError(err) || 'Could not change that.')); });
       });
     });
     root.querySelectorAll('[data-kick]').forEach(function (btn) {
@@ -3989,7 +4022,7 @@
         state.backend.removeRoomMember(state.room.id, uid).then(function () {
           close();
           toast('Removed.');
-        }).catch(function (err) { btn.disabled = false; toast(esc(err.message || 'Could not remove them.')); });
+        }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not remove them.')); });
       });
     });
     var add = $('#rmAdd');
@@ -3999,7 +4032,7 @@
         if (!uid) return;
         add.disabled = true;
         state.backend.addRoomMember(state.room.id, uid).then(function () { close(); toast('Added.'); })
-          .catch(function (err) { add.disabled = false; toast(esc(err.message || 'Could not add them.')); });
+          .catch(function (err) { add.disabled = false; toast(esc(friendlyError(err) || 'Could not add them.')); });
       });
     }
   }
@@ -4027,7 +4060,7 @@
     $('#rsSave').addEventListener('click', function () {
       var patch = { name: $('#rsName').value, closed: $('#rsClosed').checked };
       state.backend.updateRoom(state.room.id, patch).then(function () { close(); toast('Saved.'); })
-        .catch(function (err) { toast(esc(err.message || 'Could not save.')); });
+        .catch(function (err) { toast(esc(friendlyError(err) || 'Could not save.')); });
     });
     $('#rsDelete').addEventListener('click', function () {
       var btn = $('#rsDelete');
@@ -4041,7 +4074,7 @@
         close();
         closeRoomView();
         toast('Room deleted.');
-      }).catch(function (err) { btn.disabled = false; toast(esc(err.message || 'Could not delete it.')); });
+      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not delete it.')); });
     });
   }
 
@@ -4068,7 +4101,7 @@
         close();
         toast('Room created. Add your people from Members.');
         setTimeout(function () { if (roomById(id)) openRoom(id); }, 900);
-      }).catch(function (err) { btn.disabled = false; toast(esc(err.message || 'Could not create the room.')); });
+      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not create the room.')); });
     });
   }
 
@@ -4129,7 +4162,7 @@
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-cancel-sched');
         state.backend.cancelScheduled(activeTarget(), id).then(function () { toast('Cancelled.'); })
-          .catch(function (err) { toast(esc(err.message || 'Could not cancel.')); });
+          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not cancel.')); });
       });
     });
   }
@@ -4188,7 +4221,7 @@
         if (opts.clearMedia) opts.clearMedia();
         toast('Scheduled for ' + whenLabel(at) + '.');
         paintSchedChips();
-      }).catch(function (err) { btn.disabled = false; toast(esc(err.message || 'Could not schedule it.')); });
+      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not schedule it.')); });
     });
   }
 
@@ -4226,7 +4259,7 @@
       if (!btn) return;
       closeReactionPicker();
       state.backend.setRoomReaction(state.room.id, id, btn.getAttribute('data-emoji'))
-        .catch(function (err) { toast(esc(err.message || 'Could not react.')); });
+        .catch(function (err) { toast(esc(friendlyError(err) || 'Could not react.')); });
     });
     setTimeout(function () { document.addEventListener('click', closeReactionPicker, { once: true }); }, 0);
   }
@@ -4254,7 +4287,7 @@
           text: '',
           media: { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' },
           replyTo: null
-        }).catch(function (err) { toast(esc(err.message || 'Could not send the sticker.')); });
+        }).catch(function (err) { toast(esc(friendlyError(err) || 'Could not send the sticker.')); });
       });
     });
   }
@@ -4275,7 +4308,7 @@
       var text = $('#reText').value.trim();
       if (!text) return toast('Write something first.');
       state.backend.editRoomMessage(state.room.id, msg.id, text).then(close)
-        .catch(function (err) { toast(esc(err.message || 'Could not edit.')); });
+        .catch(function (err) { toast(esc(friendlyError(err) || 'Could not edit.')); });
     });
   }
 
@@ -4344,7 +4377,7 @@
       var reactBtn = ev.target.closest('[data-room-react]');
       if (reactBtn) {
         state.backend.setRoomReaction(state.room.id, reactBtn.getAttribute('data-id'), reactBtn.getAttribute('data-room-react'))
-          .catch(function (err) { toast(esc(err.message || 'Could not react.')); });
+          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not react.')); });
         return;
       }
       var act = ev.target.closest('[data-room-act]');
@@ -4359,7 +4392,7 @@
       if (kind === 'edit') return roomEditDialog(msg);
       if (kind === 'delete') {
         state.backend.deleteRoomMessage(state.room.id, id)
-          .catch(function (err) { toast(esc(err.message || 'Could not delete.')); });
+          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not delete.')); });
       }
     });
 
@@ -4379,7 +4412,7 @@
   window.NokvethOpenRoom = function (id) {
     if (!state.backend || !state.backend.getRoom) return;
     state.backend.getRoom(id).catch(function (err) {
-      toast(esc(err && err.message ? err.message : 'Could not open the room.'));
+      toast(esc(err && friendlyError(err) ? friendlyError(err) : 'Could not open the room.'));
       return null;
     }).then(function (room) {
       if (!room) return;

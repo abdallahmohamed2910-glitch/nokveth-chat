@@ -10,6 +10,12 @@
  */
 (function (global) {
   'use strict';
+  /* app.js owns the mapping; dash.js only borrows it */
+  function friendly(err) {
+    if (global.friendlyError) return global.friendlyError(err) || '';
+    return (err && err.message) || '';
+  }
+
 
   var D = {
     api: null,
@@ -133,7 +139,10 @@
     var on = PERM_LABELS.filter(function (pair) {
       return typeof p[pair[0]] === 'boolean' ? p[pair[0]] : !!PERM_DEFAULTS[pair[0]];
     }).length;
-    return on + ' of ' + PERM_LABELS.length;
+    /* "7 of 13": the counter itself is a word, so it is translated here
+       rather than through the sentence dictionary */
+    var ofWord = (window.NokvethI18n && window.NokvethI18n.lang() === 'ar') ? 'من' : 'of';
+    return on + ' ' + ofWord + ' ' + PERM_LABELS.length;
   }
 
   /* one labelled switch, so the three permissions never look the same */
@@ -265,7 +274,7 @@
         }).catch(function (e) {
           box.checked = !box.checked;
           box.disabled = false;
-          toast(e.message || 'Could not change that.');
+          toast(friendly(e) || 'Could not change that.');
         });
       });
     });
@@ -320,9 +329,9 @@
         var field = box.getAttribute('data-perm');
         var label = box.getAttribute('data-label');
         backend().setPermission(uid, field, box.checked).then(function () {
-          toast(label + (box.checked ? ' allowed.' : ' turned off.'));
+          toast(esc(label) + (box.checked ? ' allowed.' : ' turned off.'));
           if (D.api.refreshAccounts) D.api.refreshAccounts();
-        }).catch(function (e) { box.checked = !box.checked; toast(e.message || 'Could not change that.'); });
+        }).catch(function (e) { box.checked = !box.checked; toast(friendly(e) || 'Could not change that.'); });
       });
     });
     body.querySelectorAll('[data-del]').forEach(function (btn) {
@@ -333,7 +342,7 @@
           'Their private chats go, their room messages stay as “Deleted account”, and both the name and the colour go back into the pool — somebody new could take that name.',
           'Remove account', function () {
             return backend().ownerRemoveAccount(uid, name).then(function () {
-              toast(name + ' is gone.');
+              toast(esc(name) + ' is gone.');
               if (D.api.refreshAccounts) D.api.refreshAccounts();
               paintAccounts();
             });
@@ -367,11 +376,11 @@
             var name = btn.getAttribute('data-name');
             btn.disabled = true;
             backend().releaseName(key).then(function () {
-              toast(name + ' is free again.');
+              toast(esc(name) + ' is free again.');
               paintAccounts();
             }).catch(function (err) {
               btn.disabled = false;
-              toast(err.message || 'Could not free that name.');
+              toast(friendly(err) || 'Could not free that name.');
             });
           });
         });
@@ -418,7 +427,7 @@
           });
       });
     }).catch(function (e) {
-      body.innerHTML = empty('Could not load the threads.', e.message || '');
+      body.innerHTML = empty('Could not load the threads.', friendly(e) || '');
     });
   }
 
@@ -469,7 +478,7 @@
       backend().getAdmin().then(function (admin) {
         return backend().saveAdmin({ blockedWords: words, blockedIps: admin.blockedIps || [] });
       }).then(function () { toast('Blocked words saved.'); })
-        .catch(function (e) { toast(e.message || 'Could not save.'); });
+        .catch(function (e) { toast(friendly(e) || 'Could not save.'); });
     });
 
     var pinGo = $('#pinGo');
@@ -489,12 +498,12 @@
     var wSave = $('#dashWelcomeSave');
     if (wSave) wSave.addEventListener('click', function () {
       backend().setWelcome($('#dashWelcome').value).then(function () { toast('Welcome saved.'); })
-        .catch(function (e) { toast(e.message || 'Could not save it.'); });
+        .catch(function (e) { toast(friendly(e) || 'Could not save it.'); });
     });
     var wOff = $('#dashWelcomeOff');
     if (wOff) wOff.addEventListener('click', function () {
       backend().clearWelcome().then(function () { $('#dashWelcome').value = ''; toast('Welcome removed.'); })
-        .catch(function (e) { toast(e.message || 'Could not remove it.'); });
+        .catch(function (e) { toast(friendly(e) || 'Could not remove it.'); });
     });
 
     var annSend = $('#dashAnnSend');
@@ -504,7 +513,7 @@
       backend().sendAnnouncement(text).then(function () {
         $('#dashAnn').value = '';
         toast('Sent to everybody.');
-      }).catch(function (e) { toast(e.message || 'Could not send it.'); });
+      }).catch(function (e) { toast(friendly(e) || 'Could not send it.'); });
     });
   }
 
@@ -603,7 +612,7 @@
             if (note) note.textContent = 'اتحفظت.';
           }).catch(function (err) {
             saveIntro.disabled = false;
-            if (note) note.textContent = err.message || 'مش قادر أحفظ.';
+            if (note) note.textContent = friendly(err) || 'مش قادر أحفظ.';
           });
         });
       }
@@ -639,12 +648,12 @@
     panel.querySelector('#reqOwnerClose').addEventListener('click', shut);
     panel.querySelector('#reqOwnerShut').addEventListener('click', function () {
       backend().closeRequest(uid).then(function () { toast('Request closed.'); shut(); })
-        .catch(function (e) { toast(e.message || 'Could not close it.'); });
+        .catch(function (e) { toast(friendly(e) || 'Could not close it.'); });
     });
     var reopenBtn = panel.querySelector('#reqOwnerReopen');
     if (reopenBtn) reopenBtn.addEventListener('click', function () {
       backend().reopenRequest(uid, true).then(function () { toast('They can write one more message.'); })
-        .catch(function (e) { toast(e.message || 'Could not open it.'); });
+        .catch(function (e) { toast(friendly(e) || 'Could not open it.'); });
     });
     unsub = backend().onRequestThread(uid, function (list) {
       var box = panel.querySelector('#reqOwnerThread');
@@ -663,7 +672,7 @@
       var text = box.value.trim();
       if (!text) return;
       backend().replyToRequest(uid, text).then(function () { box.value = ''; })
-        .catch(function (e) { toast(e.message || 'Could not answer.'); });
+        .catch(function (e) { toast(friendly(e) || 'Could not answer.'); });
     });
   }
 
@@ -779,7 +788,7 @@
           (data.conversations || []).length + ' private threads.';
         btn.disabled = false;
       }).catch(function (e) {
-        note.textContent = e.message || 'Could not build the file.';
+        note.textContent = friendly(e) || 'Could not build the file.';
         btn.disabled = false;
       });
     });
@@ -810,7 +819,7 @@
       yes.disabled = true;
       yes.textContent = 'Working…';
       run().then(function () { box.remove(); }).catch(function (e) {
-        toast(e.message || 'That did not work.');
+        toast(friendly(e) || 'That did not work.');
         box.remove();
       });
     });

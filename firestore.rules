@@ -161,8 +161,11 @@ service cloud.firestore {
     match /nameClaims/{nameKey} {
       /* Signed-in only: this document carries the uid behind a name, and it
          used to be readable by anyone on the internet. The pre-login check
-         "is the site set up yet" now asks settings/setup instead. */
-      allow get: if member();
+         "is the site set up yet" now asks settings/setup instead.
+         V6 — and the owner's own name is not a lookup at all: whoever reads
+         nameClaims/nokveth learns the owner's uid. Only the owner may read
+         that one; every other name still resolves for a member. */
+      allow get: if member() && (nameKey != 'nokveth' || isOwner());
       /* the owner lists names to find the ones left behind by a sign-up that
          never finished; nobody else may list them */
       allow list: if isOwner();
@@ -177,7 +180,9 @@ service cloud.firestore {
         && request.resource.data.nameKey == request.resource.data.name.trim().lower()
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
-        && request.resource.data.name.size() <= 24;
+        && request.resource.data.name.size() <= 24
+        /* V8 — a name claim cannot hold a name a profile could not hold */
+        && request.resource.data.name.matches('^[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF ._-]{2,24}$');
       /* A name is freed by tombstoning it, never by deleting it: the account
          sets uid = 'removed', and the document can then never be created again
          and can never be freed by a stranger. Deleting the document is the
@@ -266,12 +271,27 @@ service cloud.firestore {
                 && colourAllowed(request.resource.data.colour, request.resource.data.name)
                 && get(/databases/$(database)/documents/colourClaims/$(request.resource.data.colourKey)).data.uid == uid))
         && request.resource.data.nameKey == request.resource.data.name.trim().lower()
+        /* V8 — a name is a name, never markup: Latin letters, Arabic letters,
+           digits, space, dot, underscore, hyphen. This is the server's own
+           copy of the check the client makes, so a name cannot be written
+           straight to the API with a tag in it. */
+        && request.resource.data.name.matches('^[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF ._-]{2,24}$')
+        /* V8 — a picture is only ever one of ours, so a profile cannot be used
+           to load anything from a third-party server. */
+        && (!('photoURL' in request.resource.data)
+            || request.resource.data.photoURL == ''
+            || (request.resource.data.photoURL is string
+                && request.resource.data.photoURL.matches('^https://res\\.cloudinary\\.com/.*')))
         && get(/databases/$(database)/documents/nameClaims/$(request.resource.data.nameKey)).data.uid == uid;
       // a profile picture and a message colour can change; the name never can
       allow update: if signedIn() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'colour', 'colourKey', 'lang'])
         && (!('lang' in request.resource.data) || request.resource.data.lang in ['ar', 'en'])
-        && (!('photoURL' in request.resource.data) || request.resource.data.photoURL is string)
+        /* V8 — the same rule for the picture on the way in as on the way out */
+        && (!('photoURL' in request.resource.data)
+            || request.resource.data.photoURL == ''
+            || (request.resource.data.photoURL is string
+                && request.resource.data.photoURL.matches('^https://res\\.cloudinary\\.com/.*')))
         && request.resource.data.name == resource.data.name
         && request.resource.data.nameKey == resource.data.nameKey
         && (
@@ -839,7 +859,11 @@ service cloud.firestore {
     // ---- personal blocks ---------------------------------------------------
     // each account keeps its own list; only that account can read or change it
     match /blocks/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
+      /* V7 — the owner's dashboard reads every block list in one query, and a
+         list cannot be proved from "this document is mine", so the dashboard
+         always came back empty. The owner reads all of them; everybody else
+         still reads only his own. */
+      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
       allow write: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['uid', 'blocked', 'names', 'updatedAt'])
