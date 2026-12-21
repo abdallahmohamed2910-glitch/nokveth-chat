@@ -39,7 +39,8 @@
   var PERM_DEFAULTS = {
     chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
     reply: true, reactions: true, calls: false, private: false, whisper: false,
-    burn: false, contactOwner: false, pro: false
+    /* every account can write to the owner from the first minute */
+    burn: false, contactOwner: true, pro: false
   };
   var PERM_NAMES = Object.keys(PERM_DEFAULTS);
   function permsOf(raw, isOwner) {
@@ -262,6 +263,20 @@
       .catch(function () { return !!self.ownerUid; });
   };
 
+  /* The site counts as set up when settings/setup exists. The owner's sign-up
+     can have run while the rules still refused that write, which left the
+     marker missing and the front door showing "create the owner account" to
+     every visitor. So the owner writes it on the way in: once, silently, and
+     only when it is not there. A refusal is not worth an error message. */
+  FirebaseBackend.prototype.markSetup = function () {
+    var fs = this._fs, db = this.db;
+    if (!this.session || !this.session.admin) return Promise.resolve();
+    return fs.getDoc(fs.doc(db, 'settings', 'setup')).then(function (snap) {
+      if (snap && snap.exists()) return null;
+      return fs.setDoc(fs.doc(db, 'settings', 'setup'), { ownerExists: true, at: Date.now() });
+    }).catch(function () { return null; });
+  };
+
   /* members/<uid> is the public face of an account: name, colour, picture and
      nothing else. It is what everybody reads to draw a list, so the profile
      document (which says what each person may do) never leaves the owner. */
@@ -349,6 +364,8 @@
       deviceId: user.uid,
       photoURL: (arguments.length > 5 && arguments[5]) || ''
     };
+    /* the owner's own sign-in repairs the "is this site set up" marker */
+    if (this.session.admin) this.markSetup();
     this._syncDirectory();
     return this.session;
   };
@@ -1629,6 +1646,15 @@
     var au = this._authMod;
     var user = this.auth.currentUser;
     if (!user || !this.session) return Promise.reject(new Error('You are signed out.'));
+    /* The owner account is the site: it holds the dashboard, and the rules
+       find the owner by its uid. Deleting it leaves a room nobody can run,
+       and there is no way back in through the app. Two ways of recognising
+       it, because the flag and the configured uid can disagree: either one
+       is enough to refuse, and the refusal happens before anything is
+       written, including the Auth user itself, which no rule covers. */
+    if (this.session.admin || (this.ownerUid && this.session.uid === this.ownerUid)) {
+      return Promise.reject(new Error('The owner account cannot be deleted from the app.'));
+    }
     var name = this.session.name;
     var credential = au.EmailAuthProvider.credential(emailFor(name), password);
     return au.reauthenticateWithCredential(user, credential).then(function () {
@@ -1638,14 +1664,13 @@
          asking: the colour and the name both go back into the pool */
       return self.releaseColour(self.session.colour);
     }).then(function () {
-      return fs.deleteDoc(fs.doc(self.db, 'nameClaims', nameKey(name))).catch(function () {});
-    }).then(function () {
+      /* The profile goes first and the name second, in that order: the rules
+         let a person delete their own claim only once no profile exists, and
+         freeing the name is the point. A name left behind would stay reserved
+         for an account that is not there any more. */
       return fs.deleteDoc(fs.doc(self.db, 'accounts', user.uid)).catch(function () {});
     }).then(function () {
-      /* the name is tombstoned, never freed: the document stays with
-         uid = 'removed' so nobody can ever claim that name again */
-      return fs.updateDoc(fs.doc(self.db, 'nameClaims', nameKey(name)),
-        { uid: 'removed', removedAt: Date.now() }).catch(function () {});
+      return fs.deleteDoc(fs.doc(self.db, 'nameClaims', nameKey(name))).catch(function () {});
     }).then(function () {
       /* nothing of this account may linger in the live lists */
       return fs.deleteDoc(fs.doc(self.db, 'members', user.uid)).catch(function () {});
@@ -1724,11 +1749,6 @@
            next person who signs up */
         return self.releaseColour(colour);
       }).then(function () {
-        /* the name stays reserved, marked removed: it is never handed to
-           somebody else just because the account went away */
-        return fs.updateDoc(fs.doc(self.db, 'nameClaims', key),
-          { uid: 'removed', removedAt: Date.now() }).catch(function () {});
-      }).then(function () {
         return fs.deleteDoc(fs.doc(self.db, 'members', uid)).catch(function () {});
       }).then(function () {
         return fs.deleteDoc(fs.doc(self.db, 'presence', uid)).catch(function () {});
@@ -1736,6 +1756,11 @@
         return fs.deleteDoc(fs.doc(self.db, 'typing', uid)).catch(function () {});
       }).then(function () {
         return fs.deleteDoc(fs.doc(self.db, 'accounts', uid));
+      }).then(function () {
+        /* the name goes with the account, so somebody else can take it: a
+           name held for an account that no longer exists is a name nobody
+           can ever use */
+        return fs.deleteDoc(fs.doc(self.db, 'nameClaims', key)).catch(function () {});
       });
     });
   };

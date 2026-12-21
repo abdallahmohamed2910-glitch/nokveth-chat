@@ -496,6 +496,8 @@
     try { state.welcomed = localStorage.getItem('nokveth.welcomed.' + state.me.uid) === '1'; } catch (e) { state.welcomed = false; }
     paintPerms();
     $('#adminBtn').hidden = !state.me.admin;
+    /* the owner never sees the delete button at all */
+    $('#deleteAccountBtn').hidden = !!state.me.admin;
 
     refreshAccounts().then(function () { return state.backend.ensureColour(); }).then(refreshAccounts);
     loadBlocks();
@@ -530,7 +532,8 @@
   var PERM_DEFAULTS = {
     chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
     reply: true, reactions: true, calls: false, 'private': false, whisper: false,
-    burn: false, contactOwner: false, pro: false
+    /* every account can write to the owner from the first minute */
+    burn: false, contactOwner: true, pro: false
   };
 
   function can(name) {
@@ -3154,13 +3157,14 @@
 
   function openDeleteAccount() {
     if (!state.me) return;
+    /* the owner account is the site: no modal, no password prompt, nothing */
+    if (state.me.admin) { toast('The owner account cannot be deleted from the app.'); return; }
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="delScrim"><div class="modal">' +
       '<div class="modal-head"><h3>Delete my account</h3><button class="icon-btn" id="delClose" aria-label="Close">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">This removes <strong>' + esc(state.me.name) + '</strong> for good: your messages in the room, your stickers, and the name itself, which becomes free for someone else to take. It cannot be undone.</p>' +
-      (state.me.admin ? '<div class="danger-note">You are the owner. Deleting this account leaves the room without an owner, and nobody will be able to open the admin panel again.</div>' : '') +
       '<div class="field"><label for="delPass">Type your password to confirm</label>' +
       '<input id="delPass" type="password" autocomplete="current-password" placeholder="Password"></div>' +
       '</div>' +

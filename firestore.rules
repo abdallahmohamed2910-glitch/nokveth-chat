@@ -54,7 +54,7 @@ service cloud.firestore {
     // A constant, not a name in a document. Nobody can write their way into
     // this. If the owner account is ever rebuilt, paste the new uid here.
     function ownerUid() {
-      return 'c05ViW902TO6fS2DjCWcbebBHWc2';
+      return 'PFs2SwBkwGOUlOq1bmOnMzRZH8G2';
     }
 
     function signedIn() {
@@ -77,16 +77,16 @@ service cloud.firestore {
     }
 
     /* Per-account permissions live in accounts/<uid>.perms. Chat, voice notes,
-       stickers, pictures, video, reply and reactions are on unless the owner
-       turned them off; calls, private chats, whispers, burning messages,
-       contact-owner and Pro rooms are off unless the owner turned them on.
+       stickers, pictures, video, reply, reactions and writing to the owner are
+       on unless the owner turned them off; calls, private chats, whispers,
+       burning messages and Pro rooms are off unless the owner turned them on.
        A missing map means the defaults. The owner account is never limited. */
     function permOf(uid, name) {
       return isOwner()
         ? true
         : acct(uid).get('perms', {}).get(name,
             !(name == 'calls' || name == 'private' || name == 'whisper'
-              || name == 'burn' || name == 'contactOwner' || name == 'pro')) == true;
+              || name == 'burn' || name == 'pro')) == true;
     }
     function permOn(name) {
       return signedIn() && permOf(request.auth.uid, name);
@@ -260,7 +260,6 @@ service cloud.firestore {
                 && request.resource.data.get('perms', {}).get('private', false) == false
                 && request.resource.data.get('perms', {}).get('whisper', false) == false
                 && request.resource.data.get('perms', {}).get('burn', false) == false
-                && request.resource.data.get('perms', {}).get('contactOwner', false) == false
                 && request.resource.data.get('perms', {}).get('pro', false) == false))
         /* a colour is optional here: when every colour is taken, the account
            is still created and picks one up on the next sign-in */
@@ -306,7 +305,11 @@ service cloud.firestore {
         && request.resource.data.name == resource.data.name
         && request.resource.data.nameKey == resource.data.nameKey
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms']);
-      allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
+      /* V10 — the owner's own profile document can never be deleted, by him
+         or by anybody else: without it the site has no owner at all. The
+         account itself is removed from the Firebase console, never here. */
+      allow delete: if signedIn() && uid != ownerUid()
+        && (request.auth.uid == uid || isOwner());
     }
 
     /* ---- the public member directory -------------------------------------

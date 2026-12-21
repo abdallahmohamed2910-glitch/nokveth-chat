@@ -485,6 +485,7 @@
     'The connection dropped. Try again.': 'النت قطع. جرّب تاني.',
     'Too many tries right now. Wait a moment.': 'محاولات كتير دلوقتي. استنى شوية.',
     'That password is too short.': 'الباسورد قصير أوي.',
+    'The owner account cannot be deleted from the app.': 'حساب المالك مش بيتحذف من هنا.',
     'Use 2–24 characters: Arabic or English letters, numbers, spaces, and . _ -': 'من ٢ لـ٢٤ حرف: حروف عربي أو إنجليزي، أرقام، مسافة، ونقطة أو شرطة أو شرطة سفلية.',
     'A Pro account can create one from its sidebar.': 'حساب برو هو اللي يعمل روم من القايمة الجانبية.',
     'A burning message lands here before it is opened.': 'الرسالة المحروقة بتوصل هنا قبل ما تتفتح.',

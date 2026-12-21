@@ -27,7 +27,7 @@ window.NOKVETH_CONFIG = {
        The rules decide who the owner is by this id alone, so nothing else can
        ever be the owner. Leave it empty only on a brand-new project: the site
        then offers to create the owner account itself. */
-    ownerUid: "c05ViW902TO6fS2DjCWcbebBHWc2",
+    ownerUid: "PFs2SwBkwGOUlOq1bmOnMzRZH8G2",
     pageSize: 30          // messages loaded per page
   },
   cloudinary: {

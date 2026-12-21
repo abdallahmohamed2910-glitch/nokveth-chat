@@ -236,7 +236,7 @@
   var PERM_DEFAULTS = {
     chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
     reply: true, reactions: true, calls: false, 'private': false, whisper: false,
-    burn: false, contactOwner: false, pro: false
+    burn: false, contactOwner: true, pro: false
   };
 
   /* one account, every permission, on its own page */
