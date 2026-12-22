@@ -70,8 +70,19 @@ window.NOKVETH_CONFIG = {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
-      { urls: "stun:stun.cloudflare.com:3478" }
-      /* your TURN line goes here, with a comma after the line above */
+      { urls: "stun:stun.cloudflare.com:3478" },
+      /* TURN: the relay for the calls STUN cannot make — two people behind
+         different carrier NATs, or an office that blocks everything else.
+         STUN only tells each side its public address; when neither address can
+         be reached directly, the media has to go through a relay or the call
+         sits on "Connecting" for ever.
+         Fill this in from your own TURN provider. Keep it out of a public
+         repository: anything under assets/ is readable by everyone, so if the
+         site is public, serve the credentials from your own endpoint and build
+         this array at runtime instead.
+      { urls: "turn:turn.example.com:3478", username: "USER", credential: "SECRET" },
+      { urls: "turns:turn.example.com:5349", username: "USER", credential: "SECRET" },
+      */
     ]
   },
 };

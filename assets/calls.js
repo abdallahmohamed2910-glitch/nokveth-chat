@@ -49,6 +49,11 @@
       ? ' (الموقع مفيهوش سيرفر TURN، فالمكالمة على الشبكة دي مش هتعدي. ضيف TURN في assets/config.js.)'
       : ' (This site has no TURN relay, so a call on this network cannot get through. Add one in assets/config.js.)';
   }
+  /* trickle ICE: a candidate goes to the other side the moment the browser
+     finds one, so the offer leaves with the first candidate instead of waiting
+     for gathering to finish. GATHER_MS is only the fallback for a browser that
+     reports no candidate at all. */
+  var FIRST_CANDIDATE_MS = 1500;
   var GATHER_MS = 4000;
   var RING_MS = 45000;
   /* A room call takes as many people as the room has. What is rationed is the
@@ -748,9 +753,23 @@ var MAX_VIDEO = 4;
       watch: !!meta.watch,
       remoteSet: false,
       applied: {},
-      connected: false
+      connected: false,
+      /* candidates that arrive before the other side's description: held here
+         and added the moment there is something to add them to */
+      pending: [],
+      firstCandidate: null
     };
+    rec.firstCandidate = new Promise(function (resolve) { rec.resolveFirst = resolve; });
     S.pcs[leg] = rec;
+
+    pc.onicecandidate = function (ev) {
+      if (!ev || !ev.candidate || !ev.candidate.candidate) {
+        if (rec.resolveFirst) { rec.resolveFirst(); rec.resolveFirst = null; }
+        return;
+      }
+      sendCandidate(rec, ev.candidate);
+      if (rec.resolveFirst) { rec.resolveFirst(); rec.resolveFirst = null; }
+    };
 
     pc.onconnectionstatechange = function () {
       var st = pc.connectionState;
@@ -868,6 +887,78 @@ var MAX_VIDEO = 4;
     }
   }
 
+  /* one signal document per candidate, on the same leg as the offer it belongs
+     to. firestore.rules allows the kinds offer/answer/bye only, so this needs
+     the word 'candidate' added there — see the report. */
+  function sendCandidate(rec, cand) {
+    if (!S.callId || !rec || !rec.pc || rec.watch) return;
+    if (S.role === 'observer') return;
+    var be = backend();
+    if (!be || !be.addSignal) return;
+    var uids = (rec.uids || []).slice();
+    if (uids.length !== 2 || uids[0] === uids[1]) return;
+    try {
+      S.sent = (S.sent || 0) + 1;
+      var job = be.addSignal(S.callId, {
+        leg: legKey(uids[0], uids[1]),
+        kind: 'candidate',
+        uids: uids,
+        names: (rec.names || []).slice(),
+        candidate: String(cand.candidate),
+        sdpMid: cand.sdpMid === undefined ? null : cand.sdpMid,
+        sdpMLineIndex: cand.sdpMLineIndex === undefined ? null : cand.sdpMLineIndex
+      });
+      if (job && job.catch) job.catch(function () {});
+    } catch (e) {}
+  }
+
+  function takeCandidate(rec, sig) {
+    if (!rec || !rec.pc || !sig.candidate) return;
+    var cand = {
+      candidate: String(sig.candidate),
+      sdpMid: sig.sdpMid === undefined ? null : sig.sdpMid,
+      sdpMLineIndex: sig.sdpMLineIndex === undefined ? null : sig.sdpMLineIndex
+    };
+    S.got = (S.got || 0) + 1;
+    if (rec.pc.remoteDescription && rec.pc.remoteDescription.type) {
+      rec.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(function () {});
+      return;
+    }
+    /* the other side's description has not arrived yet: hold it, newest last */
+    if (rec.pending.length > 60) rec.pending.shift();
+    rec.pending.push(cand);
+  }
+
+  function flushCandidates(rec) {
+    if (!rec || !rec.pc) return;
+    var list = rec.pending || [];
+    rec.pending = [];
+    list.forEach(function (cand) {
+      rec.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(function () {});
+    });
+  }
+
+  /* the offer goes out as soon as one candidate exists, or after a short wait
+     when the browser has none yet: the rest trickle in behind it */
+  function localReady(pc, rec) {
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(pc.localDescription);
+      }
+      var timer = setTimeout(finish, GATHER_MS);
+      if (rec && rec.firstCandidate) {
+        rec.firstCandidate.then(finish);
+        setTimeout(finish, FIRST_CANDIDATE_MS);
+      } else {
+        finish();
+      }
+    });
+  }
+
   function waitGather(pc) {
     return new Promise(function (resolve) {
       if (pc.iceGatheringState === 'complete') { resolve(pc.localDescription); return; }
@@ -908,7 +999,7 @@ var MAX_VIDEO = 4;
     return pc.createOffer().then(function (offer) {
       return pc.setLocalDescription(offer);
     }).then(function () {
-      return waitGather(pc);
+      return localReady(pc, rec);
     }).then(function () {
       var sdp = pc.localDescription;
       if (!sdp) throw new Error('Could not start the call.');
@@ -936,9 +1027,9 @@ var MAX_VIDEO = 4;
       rec.remoteSet = true;
       var pcLive = rec.pc;
       return pcLive.setRemoteDescription(new RTCSessionDescription({ type: sig.type, sdp: sig.sdp }))
-        .then(function () { addLocalTracks(pcLive, !!sig.watch); return pcLive.createAnswer(); })
+        .then(function () { flushCandidates(rec); addLocalTracks(pcLive, !!sig.watch); return pcLive.createAnswer(); })
         .then(function (answer) { return pcLive.setLocalDescription(answer); })
-        .then(function () { return waitGather(pcLive); })
+        .then(function () { return localReady(pcLive, rec); })
         .then(function () {
           var sdp = pcLive.localDescription;
           if (!sdp) return;
@@ -954,11 +1045,12 @@ var MAX_VIDEO = 4;
     var pc = rec.pc;
     return pc.setRemoteDescription(new RTCSessionDescription({ type: sig.type, sdp: sig.sdp }))
       .then(function () {
+        flushCandidates(rec);
         addLocalTracks(pc, !!sig.watch);
         return pc.createAnswer();
       })
       .then(function (answer) { return pc.setLocalDescription(answer); })
-      .then(function () { return waitGather(pc); })
+      .then(function () { return localReady(pc, rec); })
       .then(function () {
         var sdp = pc.localDescription;
         if (!sdp) return;
@@ -1002,7 +1094,14 @@ var MAX_VIDEO = 4;
         if (rec.remoteSet) return;
         rec.remoteSet = true;
         rec.pc.setRemoteDescription(new RTCSessionDescription({ type: sig.type, sdp: sig.sdp }))
+          .then(function () { flushCandidates(rec); })
           .catch(function (err) { console.warn('[nokveth] answer', err); });
+        return;
+      }
+
+      if (sig.kind === 'candidate') {
+        if (sig.from === myUid()) return;
+        takeCandidate(S.pcs[leg], sig);
         return;
       }
 
@@ -1688,23 +1787,12 @@ var MAX_VIDEO = 4;
       toast('This browser cannot share the screen.');
       return Promise.resolve(false);
     }
-    var videoSlot = false;
-    try {
-      Object.keys(S.pcs).forEach(function (leg) {
-        (S.pcs[leg].pc.getSenders() || []).forEach(function (sender) {
-          if (sender.track && sender.track.kind === 'video') videoSlot = true;
-        });
-      });
-    } catch (e) {}
-    if (!videoSlot && !(S.stream && S.stream.getVideoTracks().length)) {
-      toast('Turn the camera on first, then share the screen.');
-      return Promise.resolve(false);
-    }
     return md.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 20 } }, audio: false })
       .then(function (stream) {
         var track = stream.getVideoTracks()[0];
         if (!track) return false;
         S.share = stream;
+        S.wasVoice = !(S.stream && S.stream.getVideoTracks().length);
         if (S.stream) {
           S.stream.getVideoTracks().forEach(function (t) {
             try { t.stop(); } catch (e) {}
@@ -1712,7 +1800,27 @@ var MAX_VIDEO = 4;
           });
           S.stream.addTrack(track);
         }
-        swapVideoTrack(track);
+        /* a call already sending a picture just swaps the track; a voice call
+           has no picture slot at all, so the screen is added as one and the leg
+           is rebuilt — the same path turning the camera on uses */
+        var swapped = swapVideoTrack(track);
+        if (!swapped) {
+          var peers = Object.keys(S.pcs).map(function (leg) { return S.pcs[leg]; })
+            .filter(function (rec) { return rec && rec.pc && !rec.watch; });
+          peers.forEach(function (rec) {
+            try { rec.pc.addTrack(track, S.stream); } catch (e) {}
+          });
+          if (peers.length) {
+            S.mode = 'video';
+            setStatus('Adding the picture…');
+            peers.forEach(function (rec) {
+              var other = otherUid(rec);
+              if (other) renegotiate(rec, other);
+            });
+          }
+        }
+        localPreview(S.stream);
+        paintBar();
         track.addEventListener('ended', function () { if (S.share) stopShare(); });
         paintShareLabel();
         toast('Your screen is on the call now.');
@@ -1730,6 +1838,28 @@ var MAX_VIDEO = 4;
     if (!S.share) return Promise.resolve(false);
     S.share.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
     S.share = null;
+    /* the call was sound only before the share: it goes back to being sound
+       only, instead of asking for a camera nobody turned on */
+    if (S.wasVoice) {
+      S.wasVoice = false;
+      S.mode = 'audio';
+      if (S.stream) {
+        S.stream.getVideoTracks().forEach(function (t) {
+          try { t.stop(); } catch (e) {}
+          try { S.stream.removeTrack(t); } catch (e) {}
+        });
+      }
+      Object.keys(S.pcs).forEach(function (leg) {
+        try {
+          S.pcs[leg].pc.getSenders().forEach(function (sender) {
+            if (sender.track && sender.track.kind === 'video') sender.replaceTrack(null);
+          });
+        } catch (e) {}
+      });
+      paintShareLabel();
+      paintBar();
+      return Promise.resolve(true);
+    }
     var md = navigator.mediaDevices;
     if (!md || !md.getUserMedia) { paintShareLabel(); return Promise.resolve(false); }
     return md.getUserMedia({
@@ -1750,12 +1880,24 @@ var MAX_VIDEO = 4;
       return true;
     }).catch(function (err) {
       paintShareLabel();
+      /* a call that had no picture before the share keeps none after it: the
+         senders get null so nobody is left looking at a frozen last frame */
+      if (S.wasVoice) {
+        Object.keys(S.pcs).forEach(function (leg) {
+          try {
+            S.pcs[leg].pc.getSenders().forEach(function (sender) {
+              if (sender.track && sender.track.kind === 'video') sender.replaceTrack(null);
+            });
+          } catch (e) {}
+        });
+      }
       toast(mediaError(err));
       return false;
     });
   }
 
   function swapVideoTrack(track) {
+    var swapped = false;
     Object.keys(S.pcs).forEach(function (leg) {
       var rec = S.pcs[leg];
       try {
@@ -1763,12 +1905,14 @@ var MAX_VIDEO = 4;
           if (sender.track && sender.track.kind === 'video') {
             sender.replaceTrack(track);
             tuneSender(sender);
+            swapped = true;
           }
         });
       } catch (e) {}
     });
     var self = $('callSelfVideo');
     if (self && S.stream) { self.srcObject = S.stream; if (self.play) self.play().catch(function () {}); }
+    return swapped;
   }
 
   function paintShareLabel() {
@@ -1897,6 +2041,8 @@ var MAX_VIDEO = 4;
         seen: Object.keys(S.answered).length, stream: !!S.stream,
         muted: S.muted, camOff: S.camOff, status: S.status,
         facing: S.facing, net: S.net, wake: !!S.wake, share: !!S.share,
+        sent: S.sent || 0, got: S.got || 0,
+        pending: Object.keys(S.pcs).reduce(function (n, k) { return n + ((S.pcs[k].pending || []).length); }, 0),
         video: (function () {
           try { var t = S.stream && S.stream.getVideoTracks()[0]; return t ? t.getSettings() : null; }
           catch (e) { return null; }

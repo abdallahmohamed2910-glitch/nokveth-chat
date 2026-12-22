@@ -2589,10 +2589,12 @@ html[dir="rtl"] .dash-nav button { text-align: right; }
 /* ---- usability pass: things that were too small to tap, or too wide to fit */
 .reaction { min-height: 30px; padding: 5px 11px; }
 .modal-head .icon-btn { width: 34px; height: 34px; min-width: 34px; }
-.sticker-panel { max-width: 100%; box-sizing: border-box; }
+/* the panel hangs off a 38px button, so "100%" measured that button and the
+   panel came out a 40px strip: it needs the width of the window, not the wrap */
+.sticker-panel { max-width: min(324px, calc(100vw - 24px)); box-sizing: border-box; }
 .sticker-grid { max-width: 100%; overflow-x: hidden; }
 @media (max-width: 420px) {
-  .sticker-panel { left: 8px; right: 8px; width: auto; }
+  .sticker-panel { left: auto; right: 0; width: min(324px, calc(100vw - 24px)); }
   .sticker-grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
   .reaction { min-height: 32px; }
 }
@@ -4092,6 +4094,117 @@ html[data-theme="white"] .seen-pop {
 .g-wcell.hit { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
 .g-wcell.near { background: rgba(234,179,8,.35); border-color: rgba(234,179,8,.5); }
 .g-wcell.miss { opacity: .45; }
+
+/* the quick games: a clock, a question, a row of answers */
+.g-bar { height: 7px; border-radius: 99px; background: var(--hover); overflow: hidden; margin: 0 0 12px; }
+.g-bar > i { display: block; height: 100%; width: 100%; background: var(--accent-fill); border-radius: 99px; }
+.g-q { text-align: center; font-size: 27px; font-weight: 800; letter-spacing: .01em; padding: 14px 0 18px; }
+.g-opts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.g-opt { padding: 15px 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+.g-opt:hover { background: var(--hover); }
+.g-opt.right { background: #16a34a; border-color: transparent; color: #fff; }
+.g-opt.wrong { background: #b91c1c; border-color: transparent; color: #fff; }
+.g-ngrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; max-width: 330px; margin: 0 auto; }
+.g-ntile { aspect-ratio: 1; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; font-size: 19px; font-weight: 750; cursor: pointer; }
+.g-ntile.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.g-target { text-align: center; font-size: 13px; color: var(--text-2); margin-bottom: 10px; }
+.g-target b { font-size: 26px; color: var(--text); margin-inline-start: 6px; }
+.g-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0; }
+.g-chip { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.g-chip.placed { border-color: var(--accent-line); background: var(--accent-soft); }
+.g-chip.done { opacity: .3; }
+.g-line { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-height: 46px; padding: 8px; border-radius: 12px; border: 1px dashed var(--line); margin-bottom: 10px; }
+.g-line.ok { border-color: #16a34a; border-style: solid; }
+.g-line.bad { border-color: #b91c1c; border-style: solid; }
+
+/* the picture quiz and the lyric quiz */
+.g-pic { text-align: center; font-size: 68px; line-height: 1.15; padding: 12px 0 20px; }
+.g-pic b { font-size: 20px; font-weight: 750; }
+.g-lyric { text-align: center; font-size: 17px; font-weight: 650; line-height: 1.8; padding: 14px 8px 20px; }
+.g-lyric b { font-size: 20px; }
+
+/* mini sudoku */
+.g-sud { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; max-width: 330px; margin: 0 auto; background: rgba(127,127,127,.22); padding: 2px; border-radius: 10px; }
+.g-scell { aspect-ratio: 1; border: 0; border-radius: 3px; background: var(--panel-2); color: var(--accent); font: inherit; font-size: 18px; font-weight: 750; cursor: pointer; display: grid; place-items: center; }
+.g-scell[data-box="1"] { background: rgba(127,127,127,.18); }
+.g-scell.given { color: var(--text); background: rgba(127,127,127,.30); cursor: default; }
+.g-scell.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.g-scell.bad { color: #ef4444; }
+.g-numpad { display: flex; gap: 6px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+.g-numbtn { width: 44px; height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
+.g-numbtn:hover { background: var(--hover); }
+.g-numbtn.erase { font-size: 15px; color: var(--text-2); }
+
+/* jigsaw */
+.g-jref { width: 62px; height: 62px; border-radius: 9px; margin: 0 auto 10px; background-size: cover; border: 1px solid var(--line); }
+.g-jig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; max-width: 330px; margin: 0 auto; background: var(--bg-2); padding: 3px; border-radius: 12px; }
+.g-jtile { aspect-ratio: 1; border: 0; border-radius: 6px; padding: 0; cursor: pointer; background-color: var(--hover); background-repeat: no-repeat; }
+.g-jtile.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* crossword: the grid is right to left even in an English page, because the
+   words in it are Arabic and a row has to read the way Arabic reads */
+.g-cw { display: grid; direction: rtl; gap: 2px; max-width: 330px; margin: 0 auto 4px; }
+.g-cwcell { position: relative; aspect-ratio: 1; border: 1px solid rgba(127,127,127,.38); border-radius: 3px; background: rgba(127,127,127,.08); color: var(--accent); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.g-cwcell i { position: absolute; top: 1px; inset-inline-start: 2px; font-style: normal; font-size: 8px; color: var(--text-3); line-height: 1; }
+.g-cwcell.on { background: var(--accent-soft); }
+.g-cwcell.cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+.g-cwcell.bad { color: #ef4444; }
+.g-cwblock { background: transparent; }
+.g-cwkeys { margin-top: 10px; }
+.g-clues { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.g-cluecol h4 { margin: 0 0 5px; font-size: 11.5px; color: var(--text-2); text-transform: uppercase; letter-spacing: .05em; }
+.g-clue { display: block; width: 100%; text-align: start; background: transparent; border: 0; color: var(--text); font: inherit; font-size: 12px; line-height: 1.5; padding: 3px 0; cursor: pointer; }
+.g-clue.on { color: var(--accent); }
+.g-clue b { color: var(--text-2); margin-inline-end: 4px; }
+.g-clue em { color: var(--text-3); font-style: normal; }
+
+/* dominoes: the chain runs left to right whatever the page direction, so the
+   two open ends stay where the buttons call them */
+.g-chain { direction: ltr; display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 8px; min-height: 72px; border-radius: 12px; background: var(--bg-2); margin-bottom: 10px; }
+.g-hand { direction: ltr; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.g-dom { display: flex; gap: 3px; padding: 4px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; flex: 0 0 auto; }
+.g-dom.playable { border-color: var(--accent-line); }
+.g-dom.chain { cursor: default; }
+.g-dom-half { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: 20px; height: 30px; padding: 2px; border-radius: 3px; background: var(--bg); }
+.g-dom-half i { border-radius: 50%; background: transparent; display: block; }
+.g-dom-half i.on { background: var(--text); }
+
+/* klondike: a card table reads left to right, so the two piles stay on the
+   left where a player looks for them */
+.g-sol { direction: ltr; }
+.g-soltop { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 12px; }
+.g-solgap { flex: 1 1 auto; }
+.g-soltop .g-cd { width: 42px; }
+.g-cd { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 100%; aspect-ratio: 11 / 15; border-radius: 6px; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-weight: 700; line-height: 1.05; cursor: pointer; user-select: none; }
+.g-cd b { font-size: 12px; }
+.g-cd i { font-style: normal; font-size: 13px; }
+.g-cd.red { color: #dc2626; }
+.g-cd.back { background: repeating-linear-gradient(45deg, #1e293b, #1e293b 4px, #334155 4px, #334155 8px); border-color: #0f172a; }
+.g-cd.empty { background: rgba(127,127,127,.10); border: 1px dashed var(--line); color: var(--text-3); cursor: default; }
+.g-cd.empty.reload { font-size: 17px; }
+.g-cd.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+.g-soltab { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; align-items: start; }
+.g-col { display: flex; flex-direction: column; min-height: 60px; }
+.g-col .g-cd { flex: 0 0 auto; }
+.g-col > .g-cd + .g-cd { margin-top: -46px; }
+.g-col > .g-cd + .g-cd.up { margin-top: -42px; }
+
+/* chess */
+.g-chess { display: grid; grid-template-columns: repeat(8, 1fr); direction: ltr; max-width: 340px; margin: 0 auto; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.g-chsq { position: relative; aspect-ratio: 1; border: 0; padding: 0; cursor: pointer; background: #e8e2d6; display: grid; place-items: center; }
+.g-chsq.dark { background: #a3856b; }
+.g-chsq.sel { box-shadow: inset 0 0 0 3px var(--accent); }
+.g-chsq.last { box-shadow: inset 0 0 0 3px rgba(234,179,8,.75); }
+.g-chsq.to::after { content: ""; position: absolute; width: 26%; height: 26%; border-radius: 50%; background: rgba(220,38,38,.55); }
+.g-chp { font-size: 26px; line-height: 1; }
+.g-chp.w { color: #ffffff; -webkit-text-stroke: 1.1px #0b0b0f; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.g-chp.b { color: #16181d; text-shadow: 0 0 1px #fff; }
+
+/* the live game's clock and the round it just closed */
+.g-livebar { height: 6px; border-radius: 99px; background: var(--hover); overflow: hidden; margin: 4px 0 6px; }
+.g-livebar > i { display: block; height: 100%; width: 100%; background: var(--accent-fill); transition: width .2s linear; }
+.g-liveleft { text-align: center; font-size: 12px; color: var(--text-2); margin: 0 0 10px; min-height: 16px; }
+.g-last { text-align: center; font-size: 12px; color: var(--text-3); margin: 8px 0 0; }
 
 /* online games */
 .g-lobby { display: flex; flex-direction: column; gap: 8px; }

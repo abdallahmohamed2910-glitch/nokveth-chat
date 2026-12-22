@@ -991,7 +991,12 @@ service cloud.firestore {
           && request.resource.data.leg == (request.resource.data.uids[0] < request.resource.data.uids[1]
                ? request.resource.data.uids[0] + '__' + request.resource.data.uids[1]
                : request.resource.data.uids[1] + '__' + request.resource.data.uids[0])
-          && request.resource.data.kind in ['offer', 'answer', 'bye']
+          && request.resource.data.kind in ['offer', 'answer', 'bye', 'candidate']
+          /* trickle ICE — one small document per candidate, on the same leg
+             as the offer it belongs to. Only a short string can ride here. */
+          && (request.resource.data.kind != 'candidate'
+              || (request.resource.data.candidate is string
+                  && request.resource.data.candidate.size() < 500))
           && request.resource.data.at is int
           && (
             /* a member speaks only on a leg between two people who are in the

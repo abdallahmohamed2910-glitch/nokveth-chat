@@ -19,7 +19,19 @@
     { id: 'wordle',    name: 'Five-letter word', icon: '🅰️', mode: 'solo',   tier: 'free' },
     { id: 'reaction',  name: 'Reaction speed',   icon: '⚡', mode: 'solo',   tier: 'free' },
     { id: 'order',     name: 'Number order',     icon: '🔀', mode: 'solo',   tier: 'free' },
-    { id: 'slide',     name: 'Sliding puzzle',   icon: '🧩', mode: 'solo',   tier: 'free' }
+    { id: 'slide',     name: 'Sliding puzzle',   icon: '🧩', mode: 'solo',   tier: 'free' },
+    { id: 'math',       name: 'Quick maths',     icon: '➗', mode: 'solo',   tier: 'free' },
+    { id: 'numrace',    name: 'Number race',     icon: '🏁', mode: 'solo',   tier: 'free' },
+    { id: 'sentence',   name: 'Order the sentence', icon: '📝', mode: 'solo', tier: 'free' },
+    { id: 'picword',    name: 'Guess the picture', icon: '🖼️', mode: 'solo',  tier: 'free' },
+    { id: 'song',       name: 'Guess the song',  icon: '🎵', mode: 'solo',   tier: 'free' },
+    { id: 'sudoku',     name: 'Mini sudoku',     icon: '🔢', mode: 'solo',   tier: 'free' },
+    { id: 'jigsaw',     name: 'Jigsaw',          icon: '🧩', mode: 'solo',   tier: 'free' },
+    { id: 'domino',     name: 'Dominoes',        icon: '🁣', mode: 'solo',   tier: 'free' },
+    { id: 'crossword',  name: 'Crossword',       icon: '📋', mode: 'solo',   tier: 'pro' },
+    { id: 'cards',      name: 'Cards',           icon: '🃏', mode: 'solo',   tier: 'pro' },
+    { id: 'chess',      name: 'Small chess',     icon: '♟️', mode: 'solo',   tier: 'pro' },
+    { id: 'rpslive',    name: 'Live rock paper scissors', icon: '⚔️', mode: 'online', tier: 'pro' }
   ];
 
 
@@ -37,7 +49,19 @@
     wordle: '<rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/><rect x="14" y="14" width="6" height="6" rx="1.2"/>',
     reaction: '<path d="M13 3 6 13h5l-1 8 8-11h-5z"/>',
     order: '<path d="M4 7h7M4 12h5M4 17h7"/><path d="M17 6v12M14 15l3 3 3-3"/>',
-    slide: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/>'
+    slide: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/>',
+    math: '<path d="M6 8h6M9 5v6"/><path d="M15 16h6M15 5l6 6M21 5l-6 6"/>',
+    numrace: '<path d="M5 20V5l9 3-9 3"/><path d="M14 13l4 4-4 4"/>',
+    sentence: '<path d="M4 7h10M4 12h16M4 17h7"/><path d="M17 15l3 3-3 3"/>',
+    picword: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-6 6"/>',
+    song: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+    sudoku: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
+    jigsaw: '<path d="M9 4a2 2 0 1 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 1 1 0 4h-1v3a1 1 0 0 1-1 1h-3v-1a2 2 0 1 0-4 0v1H6a1 1 0 0 1-1-1v-3H4a2 2 0 1 1 0-4h1V6a1 1 0 0 1 1-1h3z"/>',
+    domino: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M12 7v10"/><circle cx="7.5" cy="10.5" r=".9"/><circle cx="7.5" cy="13.5" r=".9"/><circle cx="16.5" cy="12" r=".9"/>',
+    crossword: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><path d="M13 17h8M17 13v8"/>',
+    cards: '<rect x="4" y="6" width="10" height="14" rx="1.5"/><rect x="10" y="4" width="10" height="14" rx="1.5"/>',
+    chess: '<circle cx="12" cy="7" r="3"/><path d="M9 20h6M10 20l1-7h2l1 7"/>',
+    rpslive: '<path d="M8 13V6a1.6 1.6 0 0 1 3.2 0v5"/><path d="M11.2 11V5a1.6 1.6 0 0 1 3.2 0v6"/><path d="M14.4 11V7a1.6 1.6 0 0 1 3.2 0v7a5 5 0 0 1-5 5h-1.2a5 5 0 0 1-4-2l-2.3-3.2a1.6 1.6 0 0 1 2.4-2.1L9 14"/><circle cx="19" cy="5" r="2"/>'
   };
   function icon(name) {
     var d = SVG[name] || '';
@@ -60,18 +84,18 @@
     { id: 'reaction', name: 'Reaction speed', mode: 'solo', tier: 'free', ready: true },
     { id: 'order', name: 'Number order', mode: 'solo', tier: 'free', ready: true },
     { id: 'slide', name: 'Sliding puzzle', mode: 'solo', tier: 'free', ready: true },
-    { id: 'domino', name: 'Dominoes', mode: 'solo', tier: 'free', ready: false },
-    { id: 'chess', name: 'Small chess', mode: 'solo', tier: 'pro', ready: false },
-    { id: 'sudoku', name: 'Mini sudoku', mode: 'solo', tier: 'free', ready: false },
-    { id: 'crossword', name: 'Crossword', mode: 'solo', tier: 'pro', ready: false },
-    { id: 'picword', name: 'Guess the picture', mode: 'solo', tier: 'free', ready: false },
-    { id: 'jigsaw', name: 'Jigsaw', mode: 'solo', tier: 'free', ready: false },
-    { id: 'cards', name: 'Cards', mode: 'solo', tier: 'pro', ready: false },
-    { id: 'rpslive', name: 'Live rock paper scissors', mode: 'online', tier: 'pro', ready: false },
-    { id: 'numrace', name: 'Number race', mode: 'solo', tier: 'free', ready: false },
-    { id: 'song', name: 'Guess the song', mode: 'solo', tier: 'free', ready: false },
-    { id: 'sentence', name: 'Order the sentence', mode: 'solo', tier: 'free', ready: false },
-    { id: 'math', name: 'Quick maths', mode: 'solo', tier: 'free', ready: false }
+    { id: 'domino', name: 'Dominoes', mode: 'solo', tier: 'free', ready: true },
+    { id: 'chess', name: 'Small chess', mode: 'solo', tier: 'pro', ready: true },
+    { id: 'sudoku', name: 'Mini sudoku', mode: 'solo', tier: 'free', ready: true },
+    { id: 'crossword', name: 'Crossword', mode: 'solo', tier: 'pro', ready: true },
+    { id: 'picword', name: 'Guess the picture', mode: 'solo', tier: 'free', ready: true },
+    { id: 'jigsaw', name: 'Jigsaw', mode: 'solo', tier: 'free', ready: true },
+    { id: 'cards', name: 'Cards', mode: 'solo', tier: 'pro', ready: true },
+    { id: 'rpslive', name: 'Live rock paper scissors', mode: 'online', tier: 'pro', ready: true },
+    { id: 'numrace', name: 'Number race', mode: 'solo', tier: 'free', ready: true },
+    { id: 'song', name: 'Guess the song', mode: 'solo', tier: 'free', ready: true },
+    { id: 'sentence', name: 'Order the sentence', mode: 'solo', tier: 'free', ready: true },
+    { id: 'math', name: 'Quick maths', mode: 'solo', tier: 'free', ready: true }
   ];
 
   function bridge() { return window.NokvethGamesBridge || {}; }
@@ -155,9 +179,16 @@
     var h = host();
     h.innerHTML = '';
     h.classList.remove('on');
+    /* every game that holds a timer or a key listener registers the way to
+       stop it here: closing the dialog by the X, by the backdrop or by Escape
+       must leave nothing running behind it */
+    var jobs = state.cleanups;
+    state.cleanups = [];
+    for (var i = 0; i < jobs.length; i++) { try { jobs[i](); } catch (e) {} }
     if (state.onClose) { try { state.onClose(); } catch (e) {} state.onClose = null; }
   }
-  var state = { onClose: null };
+  var state = { onClose: null, cleanups: [] };
+  function onClose(fn) { if (typeof fn === 'function') state.cleanups.push(fn); }
 
   function shell(title, bodyHtml, footHtml) {
     var h = host();
@@ -175,6 +206,7 @@
     var scrim = h.querySelector('#gScrim');
     if (scrim) scrim.addEventListener('click', close);
     document.addEventListener('keydown', escClose, true);
+    state.cleanups = [];
     state.onClose = function () { document.removeEventListener('keydown', escClose, true); };
     return h;
   }
@@ -269,7 +301,7 @@
   /* filled in by the parts below */
   window.NokvethGames._internal = {
     shell: shell, close: close, esc: esc, t: t, save: save, watch: watch, me: me,
-    isOwner: isOwner, toast: toast, SOLO: SOLO,
+    isOwner: isOwner, toast: toast, SOLO: SOLO, onClose: onClose,
     openOnline: function () { return null; }
   };
 
