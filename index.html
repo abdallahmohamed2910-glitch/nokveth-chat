@@ -394,6 +394,11 @@
     <p class="call-status" id="callStatus"></p>
   </header>
 
+  <!-- Recording is never hidden: this chip is on both screens for as long as
+       either side records. It is drawn from the call document, not from this
+       device, so the other person's recording shows up here too. -->
+  <span class="call-rec" id="callRec" hidden title="Recording" aria-label="Recording"><i class="call-rec-dot" aria-hidden="true"></i><span class="call-rec-t">REC</span></span>
+
   <div class="call-stage" id="callStage" data-count="0"></div>
 
   <div class="call-self" id="callSelf" hidden>
@@ -478,6 +483,7 @@
 <script src="assets/lock.js"></script>
   <script src="assets/dash.js"></script>
   <script src="assets/plans-owner.js"></script>
+<script src="assets/recorder.js"></script>
 <script src="assets/calls.js"></script>
 <script src="assets/app.js"></script>
 <script src="assets/player.js"></script>

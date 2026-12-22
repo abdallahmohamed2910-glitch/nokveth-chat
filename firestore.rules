@@ -1131,6 +1131,60 @@ service cloud.firestore {
       }
     }
 
+    // ---- call recordings ---------------------------------------------------
+    // One file per person per call: that person's own microphone mixed with
+    // everybody else's voice. Cloudinary holds the file; this row is what the
+    // owner's dashboard reads.
+    //
+    // Read and delete are the owner's alone: a recording is not something the
+    // people in the call can browse, and no other account can list the
+    // collection. Write is the person who made it and nobody else, and the row
+    // is pinned to our own Cloudinary cloud so it cannot point anywhere else.
+    match /callRecordings/{recId} {
+      allow read: if isOwner();
+      allow delete: if isOwner();
+      allow update: if false;
+      allow create: if signedIn()
+        && !isGuest()
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.byName == myName()
+        && request.resource.data.keys().hasOnly([
+             'callId', 'kind', 'mode', 'members', 'names', 'by', 'byName',
+             'startedAt', 'endedAt', 'duration', 'bytes', 'mime', 'url',
+             'publicId', 'capped', 'createdAt'
+           ])
+        && request.resource.data.callId is string
+        && request.resource.data.callId.size() <= 64
+        && request.resource.data.kind in ['direct', 'room']
+        && request.resource.data.mode in ['audio', 'video']
+        && request.resource.data.members is list
+        && request.resource.data.members.size() <= 12
+        /* the row says the writer was in that call: a row about other people,
+           written from outside it, is refused */
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.names is list
+        && request.resource.data.names.size() <= 12
+        && request.resource.data.url is string
+        && request.resource.data.url.size() <= 2000
+        /* the same rule the messages use: an attachment may only point at our
+           own storage. A row with any other URL is refused outright. */
+        && request.resource.data.url.matches('^https://res\\.cloudinary\\.com/.*')
+        && request.resource.data.publicId is string
+        && request.resource.data.publicId.size() <= 200
+        && request.resource.data.mime is string
+        && request.resource.data.mime.size() <= 60
+        && request.resource.data.duration is int
+        && request.resource.data.duration >= 0
+        && request.resource.data.duration <= 14400000
+        && request.resource.data.bytes is int
+        && request.resource.data.bytes >= 0
+        && request.resource.data.bytes <= 62914560
+        && request.resource.data.startedAt is int
+        && request.resource.data.endedAt is int
+        && request.resource.data.createdAt is int
+        && request.resource.data.capped is bool;
+    }
+
     // ---- requests to the owner ---------------------------------------------
     // One request per account, at requests/<uid>. What the person writes lives
     // in msgs/, the owner's answers in replies/, so each side can only write
