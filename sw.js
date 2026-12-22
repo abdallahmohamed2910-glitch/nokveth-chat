@@ -24,6 +24,8 @@ var SHELL = [
   './assets/dash.js',
   './assets/plans-owner.js',
   './assets/guard.js',
+  './assets/emoji.js',
+  './assets/emoji.css',
   './assets/config.js',
   './assets/firebase-backend.js',
   './assets/media.js',
