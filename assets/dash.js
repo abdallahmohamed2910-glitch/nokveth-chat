@@ -625,16 +625,20 @@
 
   /* every recording in the room, newest first. The file is on Cloudinary and
      the row is in callRecordings; both are the owner's alone to read. */
+  function recordingsHead() {
+    return '<h2 class="dash-sub-h">Recordings</h2>' +
+      '<p class="dash-note">Both people see REC while a call records. A recording is kept here for the owner alone.</p>';
+  }
+
   function paintRecordings() {
     var box = $('#callsRecs');
     if (!box) return;
     if (!backend().watchCallRecordings) return;
-    box.innerHTML = '<h2 class="dash-sub-h">Recordings</h2><p class="dash-note">Loading…</p>';
+    box.innerHTML = recordingsHead() + '<p class="dash-note">Loading…</p>';
     D.recsUnsub = backend().watchCallRecordings(function (list) {
       var box = $('#callsRecs');
       if (!box || D.section !== 'calls') return;
-      var head = '<h2 class="dash-sub-h">Recordings</h2>' +
-        '<p class="dash-note">Both people see REC while a call records. A recording is kept here for the owner alone.</p>';
+      var head = recordingsHead();
       if (!list.length) {
         box.innerHTML = head + empty('No recordings yet.', 'A call records itself while it is answered, and lands here when it ends.');
         return;
@@ -671,6 +675,16 @@
             });
         });
       });
+    }, function (err) {
+      var box = $('#callsRecs');
+      if (!box || D.section !== 'calls') return;
+      var text = String((err && err.code) || '') + ' ' + String((err && err.message) || '');
+      if (!/permission|insufficient/i.test(text)) return;
+      /* the rows are there to read but the rules refuse the list: an empty
+         table would look like nothing was ever recorded */
+      box.innerHTML = recordingsHead() +
+        empty('Recordings cannot be read yet.',
+          'The Firestore rules that allow this list have not been published. Calls still record and upload, and the rows appear here as soon as those rules are live.');
     });
   }
 

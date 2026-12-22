@@ -1844,7 +1844,7 @@
 
   /* the owner's list, newest first. Needs the owner clause in firestore.rules:
      nobody else can read a recording. */
-  FirebaseBackend.prototype.watchCallRecordings = function (cb) {
+  FirebaseBackend.prototype.watchCallRecordings = function (cb, onError) {
     var fs = this._fs;
     var q = fs.query(fs.collection(this.db, 'callRecordings'),
       fs.orderBy('createdAt', 'desc'), fs.limit(60));
@@ -1855,7 +1855,13 @@
         return v;
       });
       try { cb(list); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] recordings', err); });
+    }, function (err) {
+      /* until the rules that allow this list are published the query is
+         refused. The dashboard says so instead of showing an empty list that
+         looks like nothing was ever recorded. */
+      console.warn('[nokveth] recordings', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+    });
     return this._track(unsub);
   };
 

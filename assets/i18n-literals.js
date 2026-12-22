@@ -556,6 +556,8 @@
     'This call is being recorded. You both see REC while it records.': 'المكالمة دي بتتسجل. الاتنين بيشوفوا REC طول ما التسجيل شغال.',
     'Both people see REC while a call records. A recording is kept here for the owner alone.': 'الاتنين بيشوفوا REC طول ما المكالمة بتتسجل. التسجيل بيتحفظ هنا للمالك بس.',
     'No recordings yet.': 'مفيش تسجيلات لسه.',
+    'Recordings cannot be read yet.': 'التسجيلات مش مقروءة لسه.',
+    'The Firestore rules that allow this list have not been published. Calls still record and upload, and the rows appear here as soon as those rules are live.': 'قواعد Firestore اللي بتسمح بالقايمة دي لسه مش منشورة. المكالمات بتتسجل وبتترفع عادي، والصفوف هتظهر هنا أول ما القواعد دي تتنشر.',
     'A call records itself while it is answered, and lands here when it ends.': 'المكالمة بتتسجل وهي مفتوحة، وبتوصل هنا أول ما تخلص.',
     'cut at the limit': 'اتقطع عند الحد',
     '· cut at the limit': '· اتقطع عند الحد',
