@@ -5101,3 +5101,7 @@ body.gal-open { overflow: hidden; }
   .pcard-price strong { font-size: 34px; }
   .pcard-tag { min-height: 0; }
 }
+
+/* V50 — the row of faces above the composer is gone: who is online lives
+   in the member list, and only there. */
+.presence-bar { display: none !important; }
