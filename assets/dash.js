@@ -116,6 +116,7 @@
           navBtn('calls', 'Calls', '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/>') +
           navBtn('rooms', 'Rooms', '<path d="M4 6h16v10H9l-5 4V6z"/><circle cx="12" cy="11" r="2.2"/>') +
           navBtn('hidden', 'Hidden', '<path d="M12 4c-4.4 0-8 3.6-8 8s3.6 8 8 8 8-3.6 8-8"/><path d="M12 9v4M12 16h.01"/>') +
+          navBtn('plans', 'Plans', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7.5 9.5l1.6 1.6L12 8.2"/><path d="M7.5 15.5l1.6 1.6L12 14.2"/><path d="M15 10h3M15 16h3"/>') +
           navBtn('backup', 'Backup', '<path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M4 19h16"/>') +
         '</nav>' +
         '<div class="dash-foot"><button type="button" class="dash-back" id="dashClose">Back to the room</button></div>' +
@@ -163,6 +164,7 @@
     messages: ['Messages', 'Private threads, read-only'],
     room: ['Room', 'Pinned message, blocked words, one announcement'],
     calls: ['Calls', 'What is running right now'],
+    plans: ['Plans', 'What each plan says, and a picture of it'],
     backup: ['Backup', 'Everything, as one file']
   };
 
@@ -184,6 +186,7 @@
     if (section === 'calls') paintCalls();
     if (section === 'rooms') paintRooms();
     if (section === 'hidden') paintHidden();
+    if (section === 'plans') paintPlans();
     if (section === 'backup') paintBackup();
     paint();
   }
@@ -704,6 +707,18 @@
         btn.disabled = false;
       });
     });
+  }
+
+  /* ------------------------------------------------------------------ plans
+     The table is long and it draws a picture, so it lives in its own file and
+     this only hands it the page it should fill. */
+  function paintPlans() {
+    var body = $('#dashBody');
+    if (window.NokvethPlans) {
+      window.NokvethPlans.render({ body: body, backend: backend(), toast: toast, esc: esc });
+      return;
+    }
+    body.innerHTML = empty('The plans panel did not load.', 'Reload the page and open it again.');
   }
 
   /* ------------------------------------------------------------------ parts */

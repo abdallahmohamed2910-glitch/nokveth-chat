@@ -4780,3 +4780,180 @@ body.gal-open { overflow: hidden; }
 .push-dot.warn { background: #f0b429; }
 .push-dot.bad { background: #f05252; }
 #pushTestBtn:disabled { opacity: .5; cursor: default; }
+
+/* ==========================================================================
+   The plans table — the owner's page of ticks, and the picture of it
+   ========================================================================== */
+.pf-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.pf-say { max-width: 620px; }
+.pf-say strong { display: block; font-size: 13.5px; margin-bottom: 4px; }
+.pf-say p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-3); }
+.pf-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pf-primary { border-color: var(--accent-line) !important; color: var(--accent) !important; background: var(--accent-soft) !important; font-weight: 600; }
+.pf-status { font-size: 11.5px; color: var(--text-3); min-width: 60px; }
+
+.pf-prices {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.pf-price { display: flex; flex-direction: column; gap: 6px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
+.pf-price-box { display: inline-flex; align-items: center; gap: 6px; }
+.pf-price-box input {
+  width: 82px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.pf-price-box em { font-style: normal; font-size: 11.5px; color: var(--text-3); }
+.pf-per { display: flex; flex-direction: column; gap: 6px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
+.pf-per input {
+  width: 150px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+.pf-toggle { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--text-2); max-width: 380px; text-transform: none; letter-spacing: 0; }
+
+.pf-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--panel);
+  margin-bottom: 12px;
+}
+.pf-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.pf-table th {
+  font-size: 10.5px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 600;
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  text-align: center;
+  white-space: nowrap;
+}
+.pf-table th.pf-f { text-align: start; }
+.pf-table td { border-bottom: 1px solid var(--line-soft); padding: 6px 10px; }
+.pf-table tr.pf-group td {
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 7px 10px;
+}
+.pf-gcell { display: flex; align-items: center; gap: 10px; }
+.pf-table tr.pf-group .pf-gname {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  padding: 3px 4px;
+  border-radius: 6px;
+  min-width: 120px;
+  flex: 1 1 auto;
+}
+.pf-table tr.pf-group .pf-gname:focus { outline: 1px solid var(--accent-line); background: var(--bg); color: var(--text); }
+.pf-count { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.pf-add {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.pf-add:hover { color: var(--text); border-color: var(--accent-line); background: var(--accent-soft); }
+
+.pf-table .pf-name {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  padding: 7px 4px;
+  border-radius: 7px;
+}
+.pf-table .pf-name:focus { outline: 1px solid var(--accent-line); background: var(--bg); }
+.pf-cell-td { text-align: center; width: 92px; }
+.pf-cell {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: transparent;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.pf-cell:hover { border-color: var(--accent-line); }
+.pf-cell.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); font-weight: 700; }
+.pf-tools { width: 108px; white-space: nowrap; text-align: center; }
+.pf-mini {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pf-mini:hover { background: var(--hover); color: var(--text); }
+.pf-mini.pf-del:hover { color: var(--accent); background: var(--accent-soft); }
+
+.pf-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.pf-hint { font-size: 12px; color: var(--text-3); }
+
+.pf-preview-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  padding: 14px;
+}
+.pf-preview-card h3 { margin: 0 0 10px; font-size: 13px; color: var(--text-2); }
+.pf-preview-card img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+
+@media (max-width: 640px) {
+  .pf-cell-td { width: 56px; }
+  .pf-tools { width: 74px; }
+  .pf-cell { width: 26px; height: 26px; }
+  .pf-prices { gap: 12px; }
+}

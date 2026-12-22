@@ -829,6 +829,19 @@
         });
       }
     }
+    /* the owner's plans table, when he has turned it on, is what this screen
+       shows: the words and the prices come from settings/plans, and the list
+       stays the one below when he has not. It is still only what the plans
+       say: the locks are in the code of each feature. */
+    if (window.NokvethPlans) {
+      window.NokvethPlans.init({ backend: state.backend });
+      if (!state.ownerPlansHook) {
+        state.ownerPlansHook = true;
+        window.NokvethPlans.onCfg(function () {
+          if ($('#upScrim')) openUpgrade(focusTier);
+        });
+      }
+    }
     var root = $('#modalRoot');
     var mine = myTier();
     root.innerHTML =
@@ -839,6 +852,12 @@
       '<div class="plans">' +
       PLANS.map(function (p) {
         var current = p.id === mine;
+        var own = (window.NokvethPlans && window.NokvethPlans.planFor) ? window.NokvethPlans.planFor(p.id) : null;
+        var feats = (own && own.features && own.features.length)
+          ? own.features
+          : p.features.concat(p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []);
+        var price = (own && own.price != null && own.price !== '') ? own.price : p.price;
+        var per = (own && own.per) ? own.per : p.per;
         return '<div class="plan' + (p.best ? ' best' : '') + (current ? ' current' : '') + '">' +
           (p.best ? '<span class="plan-badge">Best</span>' : '') +
           /* Pro and Pro Max are brand names and stay as they are; Free is a
@@ -847,11 +866,9 @@
           '<p class="plan-tag">' + esc(p.tagline) + '</p>' +
           /* each word in its own element, so the dictionary can translate
              "EGP" and "a year" without swallowing the whole line */
-          '<div class="plan-price"><strong>' + esc(p.price) + '</strong> <span>EGP</span>' +
-          '<span class="per"> <span>/</span> ' + esc(p.per) + '</span></div>' +
-          '<ul class="plan-feats">' + p.features.concat(
-            p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []
-          ).map(function (f) {
+          '<div class="plan-price"><strong>' + esc(price) + '</strong> <span>EGP</span>' +
+          '<span class="per"> <span>/</span> ' + esc(per) + '</span></div>' +
+          '<ul class="plan-feats">' + feats.map(function (f) {
             var label = typeof f === 'string' ? f : f[0];
             var on = typeof f === 'string' ? true : !!f[1];
             /* the mark sits in its own element, so the words next to it are

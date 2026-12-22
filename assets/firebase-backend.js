@@ -1188,6 +1188,56 @@
     }).then(function () { return self.getAdmin(); });
   };
 
+  /* ---------------- the plans table ----------------
+   * One document, settings/plans: what each plan says it includes, the price
+   * on its card, and whether the members' plans screen shows this table.
+   * Written by the owner alone, read by everybody, and it never opens or
+   * closes a feature: the locks live in the code of each feature and in the
+   * per-account switches. */
+  FirebaseBackend.prototype.getPlans = function () {
+    var fs = this._fs;
+    return fs.getDoc(fs.doc(this.db, 'settings', 'plans')).then(function (snap) {
+      return snap.exists() ? snap.data() : null;
+    }).catch(function () { return null; });
+  };
+
+  FirebaseBackend.prototype.savePlans = function (data) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can change the plans.'));
+    }
+    var rows = Array.isArray(data && data.rows) ? data.rows.slice(0, 400) : [];
+    function cut(v, n) { return String(v == null ? '' : v).slice(0, n); }
+    return fs.setDoc(fs.doc(this.db, 'settings', 'plans'), {
+      rows: rows.map(function (r) {
+        return {
+          id: cut(r.id, 40), g: cut(r.g, 80), gAr: cut(r.gAr, 80),
+          en: cut(r.en, 160), ar: cut(r.ar, 160),
+          free: !!r.free, pro: !!r.pro, max: !!r.max
+        };
+      }),
+      prices: {
+        free: cut(data.prices && data.prices.free, 9),
+        pro: cut(data.prices && data.prices.pro, 9),
+        max: cut(data.prices && data.prices.max, 9),
+        perEn: cut(data.prices && data.prices.perEn, 40),
+        perAr: cut(data.prices && data.prices.perAr, 40)
+      },
+      showOnUpgrade: !!(data && data.showOnUpgrade),
+      updatedAt: Date.now(),
+      by: this.session.name
+    });
+  };
+
+  FirebaseBackend.prototype.onPlans = function (cb) {
+    var fs = this._fs;
+    var unsub = fs.onSnapshot(fs.doc(this.db, 'settings', 'plans'), function (snap) {
+      try { cb(snap.exists() ? snap.data() : null); } catch (e) { console.error(e); }
+    }, function () {});
+    this._unsubs.push(unsub);
+    return unsub;
+  };
+
   /* ---------------- stickers ---------------- */
 
   FirebaseBackend.prototype.listStickers = function () {
