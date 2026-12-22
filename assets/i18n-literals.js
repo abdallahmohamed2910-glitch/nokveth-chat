@@ -15,6 +15,7 @@
     'Dark theme': 'الثيم الغامق',
     'Light theme': 'الثيم الفاتح',
     'Admin panel': 'لوحة التحكم',
+    'Plans': 'الخطط',
     'New room': 'روم جديد',
     'No rooms yet': 'مفيش رومات لسه',
     'The basics you need to talk.': 'الأساسيات اللي محتاجها للتواصل.',
