@@ -98,6 +98,10 @@
     document.body.classList.remove('dash-open');
     D.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
     D.unsubs = [];
+    /* the two watchers of the Calls section are not in D.unsubs: they are
+       replaced every time the section is painted, so they are closed here */
+    if (D.callsUnsub) { try { D.callsUnsub(); } catch (e) {} D.callsUnsub = null; }
+    if (D.recsUnsub) { try { D.recsUnsub(); } catch (e) {} D.recsUnsub = null; }
     if (D.api.onClose) D.api.onClose();
   }
 
@@ -163,7 +167,7 @@
     accounts: ['Accounts', 'Everybody with an account'],
     messages: ['Messages', 'Private threads, read-only'],
     room: ['Room', 'Pinned message, blocked words, one announcement'],
-    calls: ['Calls', 'What is running right now'],
+    calls: ['Calls', 'What is running right now, and every recording'],
     plans: ['Plans', 'What each plan says, and a picture of it'],
     backup: ['Backup', 'Everything, as one file']
   };
@@ -554,21 +558,31 @@
 
   function paintCalls() {
     var body = $('#dashBody');
-    body.innerHTML = '<p class="dash-note">Watching the calls…</p>';
-    if (D.callsUnsub) { try { D.callsUnsub(); } catch (e) {} }
+    body.innerHTML = '<div id="callsLive"></div><div id="callsRecs"></div>';
+    if (D.callsUnsub) { try { D.callsUnsub(); } catch (e) {} D.callsUnsub = null; }
+    if (D.recsUnsub) { try { D.recsUnsub(); } catch (e) {} D.recsUnsub = null; }
+    paintLiveCalls();
+    paintRecordings();
+  }
+
+  /* what is running right now, and the door into it */
+  function paintLiveCalls() {
+    var box = $('#callsLive');
+    if (!box) return;
     if (!backend().watchActiveCalls) {
-      body.innerHTML = empty('No call list available.', '');
+      box.innerHTML = empty('No call list available.', '');
       return;
     }
+    box.innerHTML = '<p class="dash-note">Watching the calls…</p>';
     D.callsUnsub = backend().watchActiveCalls(function (list) {
-      var body = $('#dashBody');
-      if (!body || D.section !== 'calls') return;
+      var box = $('#callsLive');
+      if (!box || D.section !== 'calls') return;
       if (!list.length) {
-        body.innerHTML = empty('No calls right now.', 'A call appears here the moment somebody starts one.');
+        box.innerHTML = empty('No calls right now.', 'A call appears here the moment somebody starts one.');
         return;
       }
-      body.innerHTML =
-        '<p class="dash-note">Listen or watch without appearing: no microphone, no camera, no name, nothing written into the call.</p>' +
+      box.innerHTML =
+        '<p class="dash-note">Listen or watch without appearing: no microphone, no camera, no name, nothing written into the call. Listening in records nothing.</p>' +
         '<div class="dash-table-wrap"><table class="dash-table"><thead><tr>' +
         '<th>People</th><th>Kind</th><th>Started</th><th></th></tr></thead><tbody>' +
         list.map(function (c) {
@@ -580,13 +594,81 @@
             '<button type="button" class="dash-open" data-listen="' + esc(c.id) + '" data-video="0">Listen</button> ' +
             '<button type="button" class="dash-open" data-listen="' + esc(c.id) + '" data-video="1">Watch</button></td></tr>';
         }).join('') + '</tbody></table></div>';
-      body.querySelectorAll('[data-listen]').forEach(function (btn) {
+      box.querySelectorAll('[data-listen]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var call = list.filter(function (c) { return c.id === btn.getAttribute('data-listen'); })[0];
           if (!call || !global.NokvethCalls) return;
           close();
           global.NokvethCalls.observe(call.id, call.members || [], call.names || [],
             btn.getAttribute('data-video') === '1', call.kind);
+        });
+      });
+    });
+  }
+
+  /* mm:ss, or h:mm:ss on the long ones: the length of a call read at a glance */
+  function length(ms) {
+    var total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    var h = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var sec = total % 60;
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return h ? h + ':' + two(m) + ':' + two(sec) : m + ':' + two(sec);
+  }
+
+  /* a Cloudinary URL that downloads instead of playing in the tab */
+  function downloadUrl(url) {
+    var u = String(url || '');
+    if (u.indexOf('/upload/') === -1) return u;
+    return u.replace('/upload/', '/upload/fl_attachment/');
+  }
+
+  /* every recording in the room, newest first. The file is on Cloudinary and
+     the row is in callRecordings; both are the owner's alone to read. */
+  function paintRecordings() {
+    var box = $('#callsRecs');
+    if (!box) return;
+    if (!backend().watchCallRecordings) return;
+    box.innerHTML = '<h2 class="dash-sub-h">Recordings</h2><p class="dash-note">Loading…</p>';
+    D.recsUnsub = backend().watchCallRecordings(function (list) {
+      var box = $('#callsRecs');
+      if (!box || D.section !== 'calls') return;
+      var head = '<h2 class="dash-sub-h">Recordings</h2>' +
+        '<p class="dash-note">Both people see REC while a call records. A recording is kept here for the owner alone.</p>';
+      if (!list.length) {
+        box.innerHTML = head + empty('No recordings yet.', 'A call records itself while it is answered, and lands here when it ends.');
+        return;
+      }
+      box.innerHTML = head +
+        '<div class="dash-table-wrap"><table class="dash-table"><thead><tr>' +
+        '<th>People</th><th>Recorded by</th><th>When</th><th>Length</th><th>Listen</th><th></th></tr></thead><tbody>' +
+        list.map(function (r) {
+          var names = (r.names || []).filter(Boolean).join('  ·  ') || 'Two people';
+          var url = String(r.url || '');
+          var safe = url.indexOf('https://res.cloudinary.com/') === 0 ? url : '';
+          return '<tr class="dash-rec-row"><td>' + esc(names) +
+            (r.kind === 'room' ? ' <span class="muted">(room)</span>' : '') + '</td>' +
+            '<td class="muted">' + esc(r.byName || '—') + '</td>' +
+            '<td class="muted">' + esc(when(r.createdAt)) + '</td>' +
+            '<td class="muted">' + esc(length(r.duration)) +
+            (r.capped ? ' <span class="muted">' + esc('· cut at the limit') + '</span>' : '') + '</td>' +
+            '<td>' + (safe
+              ? '<audio class="dash-rec" controls preload="none" src="' + esc(safe) + '"></audio>'
+              : '<span class="muted">—</span>') + '</td>' +
+            '<td class="right">' + (safe
+              ? '<a class="dash-open" href="' + esc(downloadUrl(safe)) + '" target="_blank" rel="noopener">Download</a> '
+              : '') +
+            '<button type="button" class="dash-open" data-del-rec="' + esc(r.id) + '">Delete</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+      box.querySelectorAll('[data-del-rec]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var row = list.filter(function (r) { return r.id === btn.getAttribute('data-del-rec'); })[0];
+          if (!row) return;
+          askTwice('Delete this recording?',
+            'The row goes from this list. The file itself stays in the Cloudinary media library until it is deleted there.',
+            'Delete the recording', function () {
+              return backend().deleteCallRecording(row.id).then(function () { toast('Deleted.'); });
+            });
         });
       });
     });

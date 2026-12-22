@@ -547,6 +547,25 @@
     'This browser picks the speaker itself.': 'المتصفح بيختار السماعة لوحده.',
     'This browser will not switch the speaker.': 'المتصفح مش بيغيّر السماعة.',
 
+    // ---- recordings
+    'Recording': 'تسجيل',
+    'Recordings': 'التسجيلات',
+    'Recorded by': 'سجّلها',
+    'People': 'الناس',
+    'Length': 'المدة',
+    'This call is being recorded. You both see REC while it records.': 'المكالمة دي بتتسجل. الاتنين بيشوفوا REC طول ما التسجيل شغال.',
+    'Both people see REC while a call records. A recording is kept here for the owner alone.': 'الاتنين بيشوفوا REC طول ما المكالمة بتتسجل. التسجيل بيتحفظ هنا للمالك بس.',
+    'No recordings yet.': 'مفيش تسجيلات لسه.',
+    'A call records itself while it is answered, and lands here when it ends.': 'المكالمة بتتسجل وهي مفتوحة، وبتوصل هنا أول ما تخلص.',
+    'cut at the limit': 'اتقطع عند الحد',
+    '· cut at the limit': '· اتقطع عند الحد',
+    'Delete this recording?': 'تحذف التسجيل ده؟',
+    'The row goes from this list. The file itself stays in the Cloudinary media library until it is deleted there.': 'الصف بيتشال من القايمة. الملف نفسه بيفضل في مكتبة Cloudinary لحد ما يتمسح من هناك.',
+    'Delete the recording': 'احذف التسجيل',
+    'Deleted.': 'اتحذف.',
+    'What is running right now, and every recording': 'اللي شغال دلوقتي، وكل التسجيلات',
+    'Listen or watch without appearing: no microphone, no camera, no name, nothing written into the call. Listening in records nothing.': 'استمع أو شاهد من غير ما تبان: مفيش مايك، مفيش كاميرا، مفيش اسم، ومفيش حاجة بتتكتب في المكالمة. والاستماع مش بيسجّل حاجة.',
+
     // ---- profile, lock, search
     'My profile': 'ملفي',
     'Names cannot be changed.': 'الأسماء مابتتغيرش.',

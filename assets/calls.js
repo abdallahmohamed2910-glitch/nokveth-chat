@@ -120,7 +120,12 @@ var MAX_VIDEO = 4;
     isAnswered: false,
     observeMembers: null,
     observeNames: null,
-    speaker: ''
+    speaker: '',
+    rec: null,            /* the recorder of my own side of this call */
+    recMeta: null,        /* who, when, which call: kept while it records */
+    remote: {},           /* uid -> the other person's stream, for the mix */
+    recSaid: false,       /* the "being recorded" line is said once a call */
+    recDone: false        /* this call has had its recording: never a second one */
   };
 
   /* ------------------------------------------------------------------ utils */
@@ -445,6 +450,7 @@ var MAX_VIDEO = 4;
     S.mode = mode === 'video' ? 'video' : 'audio';
     S.isAnswered = false;
     S.pcs = {}; S.tiles = {}; S.media = {}; S.answered = {};
+    S.remote = {}; S.rec = null; S.recMeta = null; S.recSaid = false; S.recDone = false;
     S.connected = false; S.startedAt = 0;
     S.muted = false; S.camOff = false; S.soundBlocked = false;
     openScreen({ kind: S.mode === 'video' ? 'Video call' : 'Voice call' });
@@ -493,6 +499,7 @@ var MAX_VIDEO = 4;
     S.mode = mode === 'video' ? 'video' : 'audio';
     S.isAnswered = true;
     S.pcs = {}; S.tiles = {}; S.media = {}; S.answered = {};
+    S.remote = {}; S.rec = null; S.recMeta = null; S.recSaid = false; S.recDone = false;
     S.connected = false; S.startedAt = 0;
     S.muted = false; S.camOff = false; S.soundBlocked = false;
     openScreen({ kind: 'Room call', title: 'The room' });
@@ -538,6 +545,7 @@ var MAX_VIDEO = 4;
       S.mode = call.mode === 'video' ? 'video' : 'audio';
       S.isAnswered = true;
       S.pcs = {}; S.tiles = {}; S.media = call.media || {}; S.answered = {};
+      S.remote = {}; S.rec = null; S.recMeta = null; S.recSaid = false; S.recDone = false;
       S.connected = false; S.startedAt = 0;
       S.muted = false; S.camOff = false; S.soundBlocked = false;
       openScreen({ kind: 'Room call', title: 'The room' });
@@ -655,6 +663,7 @@ var MAX_VIDEO = 4;
     S.stream = null;
     S.isAnswered = true;
     S.pcs = {}; S.tiles = {}; S.media = {}; S.answered = {};
+    S.remote = {}; S.rec = null; S.recMeta = null; S.recSaid = false; S.recDone = false;
     S.connected = false; S.startedAt = 0;
     S.observeMembers = members.slice(0, 2);
     S.observeNames = (names || []).slice(0, 2);
@@ -871,6 +880,12 @@ var MAX_VIDEO = 4;
     }
     if (rec.watch) return;            /* the owner's quiet leg: no trace in the UI */
     S.connected = true;
+    /* the connection is up, so the other side's voice is really flowing: the
+       mix is rebuilt once here, which is the moment a source made too early
+       starts carrying sound */
+    if (S.rec) {
+      Object.keys(S.remote).forEach(function (uid) { S.rec.attach(uid, S.remote[uid]); });
+    }
     if (!S.startedAt) S.startedAt = Date.now();
     startClock();
     paintStatus();
@@ -1168,11 +1183,21 @@ var MAX_VIDEO = 4;
         if (p && p.catch) p.catch(function () {});
       } catch (e) {}
     } else {
+      var voice = new MediaStream([ev.track]);
+      S.remote[uid] = voice;
       try {
-        tile.audio.srcObject = new MediaStream([ev.track]);
+        tile.audio.srcObject = voice;
         tryPlay(tile.audio);
       } catch (e) {}
       tile.hasAudio = true;
+      /* the same stream that is played to me is mixed into the recording. A
+         remote track can still be muted at this moment, and a source node made
+         from a muted track stays silent afterwards in some browsers, so the
+         mix is attached again the moment the track really starts. */
+      if (S.rec) S.rec.attach(uid, voice);
+      ev.track.onunmute = function () {
+        if (S.rec) S.rec.attach(uid, S.remote[uid] || voice);
+      };
     }
     renderTile(tile);
   }
@@ -1197,6 +1222,16 @@ var MAX_VIDEO = 4;
         S.isAnswered = true;
         if (!S.connected) setStatus('Connecting…');
       }
+
+      /* the chip follows the call document, so it goes up or down on both
+         screens the moment either side starts or stops */
+      paintRecChip();
+      if (anyRecording()) sayRecordingOnce();
+      /* recording begins when there is a call to record: a room call is live
+         from the first write, a direct one the moment it is answered. This
+         sits after the answer is marked, so the first snapshot of an answered
+         call is enough to start it. */
+      if (call.state === 'active' && S.isAnswered) startRecording();
     });
     S.unsubs.push(unsub);
   }
@@ -1209,7 +1244,9 @@ var MAX_VIDEO = 4;
   function publishState() {
     if (!S.callId || S.role === 'observer' || !backend().setMyMedia) return;
     var hasCam = !!(S.stream && S.stream.getVideoTracks().length);
-    backend().setMyMedia(S.callId, { muted: S.muted, camOff: S.camOff, hasCam: hasCam });
+    backend().setMyMedia(S.callId, {
+      muted: S.muted, camOff: S.camOff, hasCam: hasCam, rec: !!S.rec
+    });
   }
 
   /* ------------------------------------------------------------- the screen */
@@ -1236,6 +1273,7 @@ var MAX_VIDEO = 4;
     S.clock = null;
 
     if (!opts.observer) tileFor(S.peerUid, S.peerName);
+    paintRecChip();
     paintBar();
     paintStatus();
     holdWake();
@@ -2064,9 +2102,152 @@ var MAX_VIDEO = 4;
     });
   }
 
+  /* ------------------------------------------------------------ recording
+   * Every person in a call records their own side of it: the microphone in
+   * front of them and every other voice they hear, mixed by the browser into
+   * one file. There is no server in the middle of a call, so this is the only
+   * place both sides exist together.
+   *
+   * It is never silent. The moment a recording starts, this side writes a
+   * `rec` mark into its own media row on the call document, and every screen
+   * draws the REC chip from those marks: both people see it for as long as
+   * either of them is recording, including when the other person is the one
+   * recording. The owner listening in (role 'observer') records nothing at
+   * all: his legs are invisible to the people in the call, so a recording
+   * there could not be shown to them.
+   */
+  function recorderLib() { return global.NokvethRecorder || null; }
+
+  function canRecord() {
+    var lib = recorderLib();
+    return !!(lib && lib.supported && lib.supported());
+  }
+
+  function startRecording() {
+    if (S.rec || S.recDone || S.role === 'observer' || !S.open) return;
+    if (!S.callId || !canRecord()) return;
+    var session = null;
+    try {
+      session = recorderLib().begin({ callId: S.callId });
+    } catch (e) {
+      session = null;
+    }
+    if (!session) return;
+    S.rec = session;
+    S.recMeta = {
+      callId: S.callId,
+      kind: S.kind,
+      mode: S.mode,
+      startedAt: Date.now(),
+      members: ((S.call && S.call.members) || []).slice(),
+      names: ((S.call && S.call.names) || []).slice()
+    };
+    if (S.stream) session.attach('me', S.stream);
+    Object.keys(S.remote).forEach(function (uid) { session.attach(uid, S.remote[uid]); });
+    publishState();
+    paintRecChip();
+    sayRecordingOnce();
+  }
+
+  /* said out loud, once per call, so nobody has to notice a small chip */
+  function sayRecordingOnce() {
+    if (S.recSaid) return;
+    S.recSaid = true;
+    toast('This call is being recorded. You both see REC while it records.');
+  }
+
+  function stopRecording() {
+    var session = S.rec;
+    if (!session) return;
+    S.rec = null;
+    /* one recording per call: when the hour is up, or the file got too big,
+       it stops and is kept. The call carrying on does not start a second one. */
+    S.recDone = true;
+    var meta = S.recMeta || {};
+    S.recMeta = null;
+    var call = S.call;
+    if (call) {
+      if (call.members && call.members.length) meta.members = call.members.slice();
+      if (call.names && call.names.length) meta.names = call.names.slice();
+      meta.mode = call.mode || meta.mode;
+      meta.kind = call.kind === 'room' ? 'room' : 'direct';
+    }
+    /* the mark comes off before the file is built: the chip goes away on both
+       screens the moment recording stops, not when the upload finishes */
+    publishState();
+    paintRecChip();
+    var job = null;
+    try {
+      job = session.stop('ended');
+    } catch (e) {
+      job = null;
+    }
+    if (!job || !job.then) return;
+    job.then(function (out) {
+      var lib = recorderLib();
+      if (!out || !out.blob || !out.bytes) return;
+      if (lib && out.bytes < lib.silence) return;
+      saveRecording(meta, out);
+    }).catch(function () {});
+  }
+
+  /* the file goes to Cloudinary, the row the owner reads goes to Firestore.
+     A call that never reached either is only a lost recording, never a broken
+     screen: every failure here is swallowed. */
+  function saveRecording(meta, out) {
+    var be = backend();
+    if (!be || !be.uploadCallRecording || !be.saveCallRecording) return;
+    var name = 'call-' + String(meta.callId || 'call').slice(0, 24) + '-' + Date.now() +
+      (out.ext || '.webm');
+    var file = out.blob;
+    try {
+      file = new File([out.blob], name, { type: out.mime || 'audio/webm' });
+    } catch (e) {
+      /* an older browser without the File constructor: the Blob still carries
+         the type, and Cloudinary reads the bytes */
+      file = out.blob;
+    }
+    be.uploadCallRecording(file).then(function (up) {
+      return be.saveCallRecording({
+        callId: meta.callId || '',
+        kind: meta.kind === 'room' ? 'room' : 'direct',
+        mode: meta.mode === 'video' ? 'video' : 'audio',
+        members: meta.members || [],
+        names: meta.names || [],
+        startedAt: meta.startedAt || 0,
+        endedAt: Date.now(),
+        duration: Math.round(out.ms || 0),
+        bytes: out.bytes || 0,
+        mime: out.mime || '',
+        url: (up && up.url) || '',
+        publicId: (up && up.publicId) || '',
+        capped: !!out.capped
+      });
+    }).catch(function () {});
+  }
+
+  /* the chip is drawn from the call document, so it says the truth on both
+     screens: mine while I record, and the other side's while they do */
+  function anyRecording() {
+    if (S.rec) return true;
+    var media = S.media || {};
+    return Object.keys(media).some(function (uid) {
+      return !!(media[uid] && media[uid].rec === true);
+    });
+  }
+
+  function paintRecChip() {
+    var chip = $('callRec');
+    if (!chip) return;
+    var on = !!(S.open && anyRecording());
+    chip.hidden = !on;
+    chip.classList.toggle('on', on);
+  }
+
   function teardown(message) {
     if (S.ended) return;
     S.ended = true;
+    stopRecording();
     stopRing();
     stopStallWatch();
     stopStats();
@@ -2107,6 +2288,13 @@ var MAX_VIDEO = 4;
     S.observeMembers = null;
     S.observeNames = null;
     S.speaker = '';
+    S.remote = {};
+    S.rec = null;
+    S.recMeta = null;
+    S.recSaid = false;
+    S.recDone = false;
+    var chip = $('callRec');
+    if (chip) { chip.hidden = true; chip.classList.remove('on'); }
 
     Object.keys(S.tiles).forEach(function (uid) {
       var tile = S.tiles[uid];

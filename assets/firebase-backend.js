@@ -1753,6 +1753,118 @@
     });
   };
 
+  /* ---------------- call recordings ----------------
+   * One file per person per call: that person's own microphone mixed with
+   * every other voice in the call, encoded to opus by the browser.
+   *
+   *   Cloudinary           the file itself, through the same unsigned preset
+   *                        the media uses. Nothing new to configure.
+   *   callRecordings/<id>  the row the owner reads: who, with whom, when, how
+   *                        long, and the URL. Read and delete are the owner's
+   *                        alone (firestore.rules), write is the person who
+   *                        made the recording and nobody else.
+   *
+   * The upload is deliberately not uploadMedia(): that one caps audio at the
+   * 10 MB a voice note is allowed, and an hour of a call is larger than that.
+   */
+  var REC_MAX_BYTES = 60 * 1024 * 1024;
+
+  FirebaseBackend.prototype.uploadCallRecording = function (file) {
+    var cfg = this.config.cloudinary || {};
+    if (!cfg.cloudName || !cfg.uploadPreset) {
+      return Promise.reject(new Error('Cloudinary is not configured yet.'));
+    }
+    if (!file || !file.size) return Promise.reject(new Error('There is nothing to save.'));
+    if (file.size > REC_MAX_BYTES) return Promise.reject(new Error('That recording is too large to keep.'));
+
+    function post(path) {
+      return new Promise(function (resolve, reject) {
+        var form = new FormData();
+        form.append('file', file);
+        form.append('upload_preset', cfg.uploadPreset);
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', 'https://api.cloudinary.com/v1_1/' + cfg.cloudName + path);
+        xhr.onload = function () {
+          var data = null;
+          try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
+          if (!data) return reject(new Error('Upload failed.'));
+          if (data.error) {
+            var err = new Error(data.error.message || 'Upload failed.');
+            err.cloudinary = true;
+            return reject(err);
+          }
+          resolve({
+            url: data.secure_url || '',
+            publicId: data.public_id || '',
+            bytes: data.bytes || file.size || 0
+          });
+        };
+        xhr.onerror = function () { reject(new Error('Upload failed. Check your connection.')); };
+        xhr.send(form);
+      });
+    }
+
+    /* Cloudinary treats audio as video. /auto guesses from the bytes; when the
+       guess is wrong the /video endpoint is the one that knows. */
+    return post('/auto/upload').catch(function (err) {
+      if (!err || !err.cloudinary) throw err;
+      return post('/video/upload');
+    });
+  };
+
+  /* the row itself. `by` and `byName` are written from the session, never from
+     the caller's arguments: the rules check them against the signed-in
+     account, and a name cannot be borrowed. */
+  FirebaseBackend.prototype.saveCallRecording = function (row) {
+    var fs = this._fs;
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    var r = row || {};
+    var data = {
+      callId: String(r.callId || '').slice(0, 64),
+      kind: r.kind === 'room' ? 'room' : 'direct',
+      mode: r.mode === 'video' ? 'video' : 'audio',
+      members: (r.members || []).slice(0, 12).map(function (u) { return String(u || '').slice(0, 128); }),
+      names: (r.names || []).slice(0, 12).map(function (n) { return String(n || '').slice(0, 64); }),
+      by: this.session.uid,
+      byName: this.session.name,
+      startedAt: Number(r.startedAt) || Date.now(),
+      endedAt: Number(r.endedAt) || Date.now(),
+      duration: Math.max(0, Math.min(Number(r.duration) || 0, 4 * 60 * 60 * 1000)),
+      bytes: Math.max(0, Math.min(Number(r.bytes) || 0, REC_MAX_BYTES)),
+      mime: String(r.mime || 'audio/webm').slice(0, 60),
+      url: String(r.url || ''),
+      publicId: String(r.publicId || '').slice(0, 200),
+      capped: !!r.capped,
+      createdAt: Date.now()
+    };
+    return fs.addDoc(fs.collection(this.db, 'callRecordings'), data).then(function (ref) {
+      return ref.id;
+    });
+  };
+
+  /* the owner's list, newest first. Needs the owner clause in firestore.rules:
+     nobody else can read a recording. */
+  FirebaseBackend.prototype.watchCallRecordings = function (cb) {
+    var fs = this._fs;
+    var q = fs.query(fs.collection(this.db, 'callRecordings'),
+      fs.orderBy('createdAt', 'desc'), fs.limit(60));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      var list = snap.docs.map(function (d) {
+        var v = d.data();
+        v.id = d.id;
+        return v;
+      });
+      try { cb(list); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] recordings', err); });
+    return this._track(unsub);
+  };
+
+  FirebaseBackend.prototype.deleteCallRecording = function (id) {
+    var fs = this._fs;
+    if (!id) return Promise.reject(new Error('There is nothing to delete.'));
+    return fs.deleteDoc(fs.doc(this.db, 'callRecordings', id));
+  };
+
   FirebaseBackend.prototype.resolveMedia = function (media) {
     return Promise.resolve(media && media.url ? media.url : null);
   };
