@@ -589,6 +589,12 @@ service cloud.firestore {
         && (!('seen' in request.resource.data) || request.resource.data.get('seen', {}) == {})
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 4000
+        /* V49 — a message carries something: words, or an attachment. An
+           empty document is only ever a way to fill the room with rows
+           nobody can read, one write at a time. */
+        && (request.resource.data.text.size() > 0
+            || request.resource.data.get('media', null) != null
+            || request.resource.data.get('whisper', false) == true)
         && request.resource.data.get('deleted', false) == false
         /* A whisper is a flag and nothing else: the message itself never says
            who it was for. The recipient is the name of the secret document
@@ -886,6 +892,9 @@ service cloud.firestore {
           && request.resource.data.get('seen', {}) == {}
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
+          /* V49 — words or an attachment, never an empty row */
+          && (request.resource.data.text.size() > 0
+              || request.resource.data.get('media', null) != null)
           /* I12 — a private attachment is held to the same rule as the room:
              our own storage, nothing else, and only the kinds allowed */
           && mediaOk(request.resource.data.get('media', null))
@@ -1567,6 +1576,9 @@ service cloud.firestore {
           && request.resource.data.get('reactions', {}) == {}
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
+          /* V49 — words or an attachment, never an empty row */
+          && (request.resource.data.text.size() > 0
+              || request.resource.data.get('media', null) != null)
           && request.resource.data.get('deleted', false) == false
           && mediaOk(request.resource.data.get('media', null))
           && (request.resource.data.get('media', null) == null
