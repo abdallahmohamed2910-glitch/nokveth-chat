@@ -2610,8 +2610,6 @@ html[dir="rtl"] .dash-nav button { text-align: right; }
 body.is-guest .side-section,
 body.is-guest #menuBtn,
 body.is-guest .brand .room,
-body.is-guest #dmCall,
-body.is-guest #dmVideo,
 body.is-guest #dmBlock,
 body.is-guest .chat-head .room-switch {
   display: none !important;
@@ -4599,13 +4597,32 @@ body.gal-open { overflow: hidden; }
   .msg.msg-in { animation: none; }
   .msg.msg-out { transition: none; }
 }
-/* the green dot that replaced the separate online list */
+/* the green dot that replaced the separate online list: a lit circle, and it
+   is lit only while the person is actually inside the app */
 .people .dot.here {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: var(--ok, #3ecf8e);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok, #3ecf8e) 22%, transparent);
-  margin-inline-start: 4px;
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--ok, #22c55e);
+  border: 1px solid color-mix(in srgb, var(--ok, #22c55e) 65%, #ffffff);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--ok, #22c55e) 18%, transparent),
+    0 0 9px 1px color-mix(in srgb, var(--ok, #22c55e) 70%, transparent);
+  margin-inline-start: 5px;
   flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .people .dot.here { animation: hereGlow 2.4s ease-in-out infinite; }
+}
+@keyframes hereGlow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--ok, #22c55e) 16%, transparent),
+      0 0 7px 1px color-mix(in srgb, var(--ok, #22c55e) 55%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--ok, #22c55e) 8%, transparent),
+      0 0 14px 3px color-mix(in srgb, var(--ok, #22c55e) 88%, transparent);
+  }
 }
 
 /* ---------- the recording bar ------------------------------------------- */

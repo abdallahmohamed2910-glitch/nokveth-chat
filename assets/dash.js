@@ -204,7 +204,7 @@
     }
     strip.innerHTML =
       card('Accounts', accounts, 'in the room') +
-      card('Online now', online, 'heartbeat in the last minute') +
+      card('Online now', online, 'app open right now') +
       card('Room messages', D.numbers ? D.numbers.total : '—', 'all time') +
       card('Today', D.numbers ? D.numbers.today : '—', 'since midnight');
     /* counted fresh every time the dashboard opens, and again whenever the

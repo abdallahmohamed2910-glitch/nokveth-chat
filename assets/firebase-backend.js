@@ -387,9 +387,15 @@
   FirebaseBackend.prototype._syncDirectory = function () {
     var s = this.session;
     if (!s || !s.uid || this.isOwnerName(s.name)) return Promise.resolve();
-    /* a guest is not in the directory: no member row, no name in any list */
+    /* a guest is not in the directory: no member row, no name in any list,
+       and no live state either */
     if (s.guest) {
-      return this._fs.deleteDoc(this._fs.doc(this.db, 'members', s.uid)).catch(function () {});
+      var fs0 = this._fs, db0 = this.db;
+      return Promise.all([
+        fs0.deleteDoc(fs0.doc(db0, 'members', s.uid)).catch(function () {}),
+        fs0.deleteDoc(fs0.doc(db0, 'presence', s.uid)).catch(function () {}),
+        fs0.deleteDoc(fs0.doc(db0, 'typing', s.uid)).catch(function () {})
+      ]);
     }
     var body = { name: s.name, colour: s.colour || '' };
     if (s.photoURL) body.photoURL = s.photoURL;
@@ -408,8 +414,9 @@
       name: name,
       admin: !!admin,
       guest: isGuest,
-      /* the owner account is above the plans: everything is open for it */
-      tier: admin ? 'max' : tierOf(tier),
+      /* the owner account is above the plans, and so is a guest: his door is
+         the guest flag, not a price. Everything is open for both. */
+      tier: (admin || isGuest) ? 'max' : tierOf(tier),
       /* the owner and a guest always may do everything; everybody else by
          permission */
       perms: permsOf(perms, !!admin, isGuest),
@@ -1047,27 +1054,70 @@
     return nameKey(name) === nameKey(this.ownerName);
   };
 
+  /* "online" means the app is open in front of the person, and nothing else.
+   * Three things keep it honest:
+   *   1. a beat every PRESENCE_BEAT ms, only while the page is visible;
+   *   2. the document is deleted the moment the page is hidden, the tab is
+   *      closed or the app goes to the background — so the dot goes out at
+   *      once, on the other side, without a reload;
+   *   3. anything older than PRESENCE_TTL is ignored even if a delete never
+   *      arrived (a killed app cannot send one). */
+  FirebaseBackend.PRESENCE_BEAT = 12000;
+  FirebaseBackend.PRESENCE_TTL = 20000;
+
+  /* the document this device keeps alive, or null when this account must not
+     appear at all (the owner, and a guest) */
+  FirebaseBackend.prototype._presenceTarget = function () {
+    var s = this.session;
+    if (!s || !s.uid) return null;
+    if (this.isOwnerName(s.name) || s.guest) return null;
+    return this._fs.doc(this.db, 'presence', s.uid);
+  };
+
+  FirebaseBackend.prototype._presenceBeat = function () {
+    var ref = this._presenceTarget();
+    if (!ref) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    this._fs.setDoc(ref, { name: this.session.name, ts: Date.now() }).catch(function () {});
+  };
+
+  FirebaseBackend.prototype._presenceClear = function () {
+    var ref = this._presenceTarget();
+    if (!ref) return;
+    this._fs.deleteDoc(ref).catch(function () {});
+  };
+
   FirebaseBackend.prototype.startPresence = function () {
     var self = this;
     var fs = this._fs;
     if (!this.session) return;
-    var ref = fs.doc(this.db, 'presence', this.session.uid);
-    /* the owner never announces himself: no heartbeat, no online entry */
-    var beat = function () {
-      if (!self.session || self.isOwnerName(self.session.name) || self.session.guest) return;
-      fs.setDoc(ref, { name: self.session.name, ts: Date.now() }).catch(function () {});
-    };
-    beat();
+    this._presenceBeat();
     clearInterval(this._heartbeat);
-    this._heartbeat = setInterval(beat, 20000);
+    this._heartbeat = setInterval(function () { self._presenceBeat(); }, FirebaseBackend.PRESENCE_BEAT);
+
+    /* one set of listeners for the life of the page: they read the session at
+       the moment they fire, so signing in as somebody else keeps them right */
+    if (!this._presenceWired && typeof window !== 'undefined') {
+      this._presenceWired = true;
+      var away = function () { self._presenceClear(); };
+      var here = function () { self._presenceBeat(); };
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') away(); else here();
+      });
+      window.addEventListener('pagehide', away);
+      window.addEventListener('beforeunload', away);
+      window.addEventListener('pageshow', here);
+      window.addEventListener('focus', here);
+    }
 
     this._live = true;
+    var ttl = FirebaseBackend.PRESENCE_TTL;
     var unsub = fs.onSnapshot(fs.collection(this.db, 'presence'), function (snap) {
       var now = Date.now(), names = [];
       snap.docs.forEach(function (d) {
         var v = d.data();
         if (!v.name || self.isOwnerName(v.name)) return;
-        if (v.ts && now - v.ts < 70000) names.push(v.name);
+        if (v.ts && now - v.ts < ttl) names.push(v.name);
       });
       var list = Array.from(new Set(names));
       self._presenceListeners.forEach(function (fn) { try { fn(list); } catch (e) {} });
@@ -1079,9 +1129,7 @@
     clearInterval(this._heartbeat);
     clearInterval(this._typingTimer);
     this._typingRaw = [];
-    if (this.session) {
-      this._fs.deleteDoc(this._fs.doc(this.db, 'presence', this.session.uid)).catch(function () {});
-    }
+    this._presenceClear();
   };
 
   FirebaseBackend.prototype.onPresence = function (cb) { this._presenceListeners.push(cb); };

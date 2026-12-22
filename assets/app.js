@@ -658,6 +658,12 @@
          leave empty boxes on the screen. One thread, and the way out. */
       var ownerUid = state.backend.ownerUid || '';
       var ownerName = state.backend.ownerName || 'Nokveth';
+      /* V45 — the door is a normal chat: voice and video calls, stickers,
+         pictures, video, files and voice notes all work inside it, exactly as
+         they do for a member in the room. What stays shut is the public site
+         itself: no directory, no presence, no room, no other thread. */
+      initCalls();
+      wireLive();
       setTimeout(function () { openDM(ownerUid, ownerName); }, 60);
       return Promise.resolve();
     }
@@ -952,7 +958,9 @@
       stickerBtn: can('stickers'),
       whisperBtn: can('whisper'),
       burnBtn: can('burn'),
-      dmBurnBtn: can('burn')
+      dmBurnBtn: can('burn'),
+      dmStickerBtn: can('stickers'),
+      dmVoiceBtn: can('voiceNotes')
     };
     Object.keys(map).forEach(function (id) {
       var el = document.getElementById(id);
@@ -1100,10 +1108,11 @@
      from the background if the streams were dropped. */
   function wireLive() {
     if (state.live) return;
-    /* a guest has nothing of the public site to listen to */
-    if (state.me && state.me.guest) return;
     state.live = true;
 
+    /* V45 — a guest is not wired to the public site (the rules refuse those
+       reads), but the thread with the owner is a full chat: the stickers and
+       the conversation itself are live for him exactly as for anybody else. */
     var guest = !!(state.me && state.me.guest);
     if (!guest && state.backend.onAccounts) {
       state.backend.onAccounts(function (list) {
@@ -1128,6 +1137,9 @@
         renderStickerPanel();
       });
     }
+    /* everything below reads a member-only document: a guest is not asked
+       for it, because the rules would refuse and leave empty boxes */
+    if (guest) return;
     if (state.backend.onWelcome) {
       state.backend.onWelcome(function (text) {
         state.welcome = text || '';
@@ -2955,6 +2967,11 @@
     var finished = recorder;
     var shouldSend = !!(finished && finished._send);
     var seconds = (Date.now() - recStart) / 1000;
+    /* where it was recorded, read now: the field is reset below, and the send
+       itself happens a moment later */
+    var target = recTarget;
+    var targetRoom = state.room.id;
+    var targetDm = { convId: state.dm.convId, uid: state.dm.uid };
     if (recStream) recStream.getTracks().forEach(function (t) { t.stop(); });
     recStream = null;
     clearInterval(recTimer);
@@ -2964,6 +2981,8 @@
     $('#recording').hidden = true;
     var roomBar = $('#roomRecBar');
     if (roomBar) roomBar.hidden = true;
+    var dmBar = $('#dmRecBar');
+    if (dmBar) dmBar.hidden = true;
     recTarget = 'main';
     $('#voiceBtn').classList.remove('live');
     $('#recTime').textContent = '0:00';
@@ -2986,13 +3005,17 @@
         media.duration = Math.round(seconds);
         if (recTranscript) media.transcript = recTranscript;
         recTranscript = '';
-        if (recTarget === 'room' && state.room.open) {
+        if (target === 'room' && state.room.open) {
           clearPendingMedia();
           if (!roomPerm(state.room.data, 'voiceNotes')) {
             toast('Voice notes are not allowed for you in this room.');
             return;
           }
-          return state.backend.sendRoomMessage(state.room.id, { text: '', media: media, replyTo: null });
+          return state.backend.sendRoomMessage(targetRoom, { text: '', media: media, replyTo: null });
+        }
+        if (target === 'dm' && targetDm.convId) {
+          clearPendingMedia();
+          return state.backend.sendDirect(targetDm.convId, targetDm.uid, { text: '', media: media, replyTo: null });
         }
         clearPendingMedia();
         return state.backend.sendMessage({ text: '', media: media, replyTo: null });
@@ -3381,10 +3404,11 @@
   }
 
   /* ---------------- the alerts row ----------------
-     "The notifications do not work" has four possible reasons on a phone: the
-     browser refuses them, the device never subscribed, the relay never stored
-     the device, or the push service drops the message. The row says which one
-     is true, and the button beside it runs the whole path once. */
+     The status row and its test button were a diagnostic, and the owner took
+     them off the screen: one "Turn on alerts" button is all the sidebar shows.
+     The elements are gone from index.html, so every call below is a quiet
+     no-op; the relay is still asked, so a device that stopped being registered
+     is fixed the next time the app opens. */
   function paintPushRow() {
     var row = $('#pushRow');
     var Push = window.NokvethPush;
@@ -4937,8 +4961,38 @@
       var picker = $('#filePicker');
       picker.value = '';
       state.pickerMode = 'dm';
-      picker.accept = 'image/*,video/*';
+      /* a picture, a video or a file: the same three the room offers, and the
+         same limits — sendDmFile decides which one it is */
+      picker.accept = '*/*';
       picker.click();
+    });
+    $('#dmStickerBtn').addEventListener('click', function () {
+      if (!can('stickers')) return permRefused('Stickers');
+      openDmStickers();
+    });
+    $('#dmVoiceBtn').addEventListener('click', function () {
+      if (!can('voiceNotes')) return permRefused('Voice notes');
+      if (!state.dm.convId) return toast('Open the conversation first.');
+      recTarget = 'dm';
+      startRecording();
+      var bar = $('#dmRecBar');
+      if (bar) {
+        bar.hidden = false;
+        $('#dmRecTime').textContent = '0:00';
+        var tick = setInterval(function () {
+          var el = $('#dmRecTime');
+          if (!el || bar.hidden) { clearInterval(tick); return; }
+          el.textContent = formatDur((Date.now() - recStart) / 1000);
+        }, 250);
+      }
+    });
+    $('#dmRecSend').addEventListener('click', function () {
+      stopRecording(true);
+      $('#dmRecBar').hidden = true;
+    });
+    $('#dmRecCancel').addEventListener('click', function () {
+      stopRecording(false);
+      $('#dmRecBar').hidden = true;
     });
     $('#dmInput').addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' && !ev.shiftKey) {
@@ -5575,6 +5629,34 @@
           text: '',
           media: { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' },
           replyTo: null
+        }).catch(function (err) { toast(esc(friendlyError(err) || 'Could not send the sticker.')); });
+      });
+    });
+  }
+
+  /* the same grid as the room, sent into the private thread instead */
+  function openDmStickers() {
+    if (!state.dm.open || !state.dm.convId) return toast('Open the conversation first.');
+    var root = $('#modalRoot');
+    var list = state.stickers || builtinStickers();
+    root.innerHTML = '<div class="modal-scrim" id="dsScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>Stickers</h3><button class="icon-btn" id="dsClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body"><div class="sticker-grid">' +
+      list.map(function (s, i) {
+        return '<button type="button" class="sticker-tile" data-i="' + i + '"><img src="' + esc(s.url) + '" alt="' + esc(s.name || 'sticker') + '"></button>';
+      }).join('') +
+      '</div></div></div></div>';
+    function close() { root.innerHTML = ''; }
+    $('#dsClose').addEventListener('click', close);
+    $('#dsScrim').addEventListener('click', function (ev) { if (ev.target.id === 'dsScrim') close(); });
+    root.querySelectorAll('[data-i]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var sticker = list[Number(btn.getAttribute('data-i'))];
+        close();
+        if (!sticker || !state.dm.convId) return;
+        state.backend.sendDirect(state.dm.convId, state.dm.uid, {
+          text: '',
+          media: { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' }
         }).catch(function (err) { toast(esc(friendlyError(err) || 'Could not send the sticker.')); });
       });
     });
