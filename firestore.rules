@@ -1,6 +1,13 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules (v17)
+// Nokveth Chat — Firestore security rules (v18)
+//   v45  a guest account is a full chat with the owner and nothing else: he
+//        calls (voice and video), and sends stickers, pictures, video, files
+//        and voice notes inside that door, on the same rules as a member in
+//        the room. The public site — directory, presence, room, other threads
+//        — stays shut to him exactly as before, and he is still invisible in
+//        the member list. See myTier(), mediaPerm(), members delete,
+//        stickers read and the whole calls block below.
 //   v17  adds one statement to conversations/: clearing your own unread
 //        counter, touching nothing else. The v16 update rule tied every
 //        write to the preview's author, so a read mark was refused
@@ -152,7 +159,10 @@ service cloud.firestore {
     /* V14 — a level on the account: free, pro, max. A missing field is free,
        and the owner is always max. */
     function myTier() {
-      return isOwner() ? 'max' : acct(request.auth.uid).get('tier', 'free');
+      /* V45 — a guest sits above the plans like the owner: his door is the
+         guest flag, not a price, so a call and a Pro feature inside that door
+         are not refused for a level he was never asked to buy. */
+      return (isOwner() || isGuest()) ? 'max' : acct(request.auth.uid).get('tier', 'free');
     }
     function tierAtLeast(level) {
       return myTier() == 'max'
@@ -235,11 +245,14 @@ service cloud.firestore {
 
     // ... and the account must be allowed to send that kind
     function mediaPerm(kind) {
-      return (kind == 'image' && (permOn('images') || isOwner()))
-        || (kind == 'video' && (permOn('videos') || isOwner()))
-        || (kind == 'audio' && (permOn('voiceNotes') || isOwner()))
-        || (kind == 'sticker' && (permOn('stickers') || isOwner()))
-        || (kind == 'file' && (permOn('images') || isOwner()));
+      /* V45 — a guest may send every kind of attachment inside his own door
+         (the thread with the owner). The room stays closed to him through
+         permOn('chat') on the message itself, so this line cannot open it. */
+      return (kind == 'image' && (permOn('images') || isOwner() || isGuest()))
+        || (kind == 'video' && (permOn('videos') || isOwner() || isGuest()))
+        || (kind == 'audio' && (permOn('voiceNotes') || isOwner() || isGuest()))
+        || (kind == 'sticker' && (permOn('stickers') || isOwner() || isGuest()))
+        || (kind == 'file' && (permOn('images') || isOwner() || isGuest()));
     }
 
     /* A reaction map may only ever change by the caller's own id: adding
@@ -490,7 +503,10 @@ service cloud.firestore {
             || request.resource.data.colour == acct(uid).get('colour', ''))
         && (!('photoURL' in request.resource.data)
             || request.resource.data.photoURL == acct(uid).get('photoURL', ''));
-      allow delete: if signedIn() && !isGuest() && (request.auth.uid == uid || isOwner());
+      /* V45 — a guest deletes its own row here. Before this the flag refused
+         the delete, so the row an account had before it became a guest stayed
+         in the directory and the guest kept showing up in the member list. */
+      allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
     }
 
     // ---- messages ---------------------------------------------------------
@@ -678,7 +694,9 @@ service cloud.firestore {
 
     // ---- stickers ---------------------------------------------------------
     match /stickers/{stickerId} {
-      allow read: if member();
+      /* V45 — the library is shared art: a guest reads it too, so his own
+         thread has the same stickers as the room */
+      allow read: if signedIn() && (member() || isGuest());
       allow create: if signedIn()
         && !isGuest()
         && request.resource.data.uid == request.auth.uid
@@ -887,8 +905,11 @@ service cloud.firestore {
 
     // ---- calls ------------------------------------------------------------
     match /calls/{callId} {
-      function isMember() {
-        return signedIn() && !isGuest() && request.auth.uid in resource.data.members;
+      /* V45 — a guest makes calls like anybody else, on his own door: the
+         members of his call are the owner and him, and every clause below
+         asks only for "you are in this call". */
+      function inCall() {
+        return signedIn() && request.auth.uid in resource.data.members;
       }
       function isRoom() {
         return resource.data.room == 'general';
@@ -897,8 +918,8 @@ service cloud.firestore {
         return request.resource.data.members.removeAll(resource.data.members)[0];
       }
 
-      allow get: if signedIn() && (isMember() || (isRoom() && !isGuest()) || isOwner());
-      allow list: if signedIn() && !isGuest() && request.auth.uid in resource.data.members;
+      allow get: if signedIn() && (inCall() || (isRoom() && !isGuest()) || isOwner());
+      allow list: if signedIn() && inCall();
       allow list: if signedIn() && !isGuest() && resource.data.room == 'general';
       allow list: if isOwner();
 
@@ -906,15 +927,16 @@ service cloud.firestore {
          labelled "Nokveth". The callee must be a real account with the calls
          switch on. V13 — the owner is called like anybody else. */
       allow create: if signedIn()
-        && !isGuest()
-        && tierAtLeast('max')
-        && (permOn('calls') || isOwner())
+        && (tierAtLeast('max') || isGuest())
+        && (permOn('calls') || isOwner() || isGuest())
         && request.resource.data.members is list
         && request.auth.uid in request.resource.data.members
         && request.resource.data.names is list
         && (
           (request.resource.data.members.size() == 2
               && !('room' in request.resource.data)
+              /* a guest rings one person only: the owner */
+              && (!isGuest() || request.resource.data.members[1] == ownerUid())
               && request.resource.data.members[0] == request.auth.uid
               && request.resource.data.names.size() == 2
               && request.resource.data.names[0] == myName()
@@ -926,7 +948,8 @@ service cloud.firestore {
                  switches never limit him, so the check is skipped for him. */
               && (request.resource.data.members[1] == ownerUid()
                   || acct(request.resource.data.members[1]).get('perms', {}).get('calls', false) == true))
-          || (request.resource.data.room == 'general'
+          || (!isGuest()
+              && request.resource.data.room == 'general'
               && request.resource.data.members.size() == 1
               && request.resource.data.hostUid == request.auth.uid
               && request.resource.data.names.size() == 1
@@ -936,7 +959,7 @@ service cloud.firestore {
            would leave a call nobody can see and nobody can prune */
         && request.resource.data.get('state', 'ringing') in ['ringing', 'active'];
 
-      allow update: if signedIn() && !isGuest() && (
+      allow update: if signedIn() && (
         (request.auth.uid in resource.data.members
           && request.resource.data.members == resource.data.members
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -949,6 +972,7 @@ service cloud.firestore {
               || request.resource.data.get('endedBy', '') == myName()))
         // adding somebody to a call already running: exactly one new member
         || (request.auth.uid in resource.data.members
+          && !isGuest()
           && request.resource.data.members is list
           && request.resource.data.members.size() == resource.data.members.size() + 1
           && request.resource.data.members.removeAll(resource.data.members).size() == 1
@@ -973,16 +997,18 @@ service cloud.firestore {
         || (request.auth.uid in resource.data.members
           && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']))
-        || (resource.data.room == 'general'
+        || (!isGuest()
+          && resource.data.room == 'general'
           && request.resource.data.members == resource.data.members.concat([request.auth.uid])
           && tierAtLeast('max')
           && (permOn('calls') || isOwner()))
-        || (resource.data.room == 'general'
+        || (!isGuest()
+          && resource.data.room == 'general'
           && request.resource.data.members == resource.data.members.removeAll([request.auth.uid]))
         || isOwner()
       );
 
-      allow delete: if signedIn() && !isGuest() && tierAtLeast('max')
+      allow delete: if signedIn() && (tierAtLeast('max') || isGuest())
         && (request.auth.uid in resource.data.members || isOwner());
 
       /* I5 — a signal belongs to one leg, between two people, and only one of
@@ -998,14 +1024,13 @@ service cloud.firestore {
            owner's own offer with it (an SDP carries the address it came from).
            The client now asks only for the legs its own uid is in, so this
            stays provable and nothing else changes. */
-        allow read: if signedIn() && (!isGuest() || isOwner())
+        allow read: if signedIn()
           && (isOwner()
               || (request.auth.uid in call().members
                   && request.auth.uid in resource.data.uids));
         allow create: if signedIn()
-          && !isGuest()
-          && tierAtLeast('max')
-          && (permOn('calls') || isOwner())
+          && (tierAtLeast('max') || isGuest())
+          && (permOn('calls') || isOwner() || isGuest())
           && request.resource.data.from == request.auth.uid
           && request.resource.data.uids is list
           && request.resource.data.uids.size() == 2
@@ -1044,12 +1069,12 @@ service cloud.firestore {
               && (request.resource.data.uids[0] in call().members
                   || request.resource.data.uids[1] in call().members))
           );
-        allow delete: if signedIn() && !isGuest()
+        allow delete: if signedIn()
           && (request.auth.uid in call().members || isOwner())
           /* a person takes back only what he wrote: otherwise a member could
              wipe the other side's candidates and break their connection */
           && (resource.data.from == request.auth.uid || isOwner())
-          && (permOn('calls') || isOwner());
+          && (permOn('calls') || isOwner() || isGuest());
         allow update: if false;
       }
     }
