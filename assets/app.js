@@ -1168,7 +1168,11 @@
   function resetToAuth(message) {
     try { if (window.NokvethCalls) window.NokvethCalls.shutdown(); } catch (e) {}
     try { state.backend._stopRealtime(); } catch (e) {}
+    if (window.NokvethPush) { try { window.NokvethPush.stop(); } catch (e) {} }
     try { state.backend.signOut(); } catch (e) {}
+    /* the next person to sign in on this device registers their own push */
+    state.pushReady = false;
+    state.notifyReady = false;
     state.live = false;
     state.messagesLive = false;
     state.me = null;
@@ -2995,8 +2999,47 @@
         avatarTag(t.otherName) +
         '<span><strong>' + esc(t.otherName || 'Unknown') + '</strong>' +
         '<span class="dm-last">' + esc(t.lastText || 'No messages yet') + '</span></span>' +
-        (t.unread ? '<span class="unread-badge">' + (t.unread > 99 ? '99+' : t.unread) + '</span>' : '') + '</li>';
+        (t.unread ? '<span class="unread-badge">' + (t.unread > 99 ? '99+' : t.unread) + '</span>' : '') +
+        (canDeleteThread(t)
+          ? '<button type="button" class="dm-del" data-dm-del="' + esc(t.id) + '" title="Delete the conversation" aria-label="Delete the conversation">' +
+            '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M6.5 7l.8 12a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.8-12"/><path d="M10 11v6M14 11v6"/></svg>' +
+            '</button>'
+          : '') + '</li>';
     }).join('') || '<li class="empty-row">No private chats yet</li>';
+  }
+
+  /* the rules let the owner take any thread away, and a member only when
+     nobody else is left in it */
+  function canDeleteThread(t) {
+    if (!state.me || !t) return false;
+    if (state.me.admin || isOwnerIdentity()) return true;
+    var members = t.members || (t.otherUid ? [state.me.uid, t.otherUid] : [state.me.uid]);
+    return members.length <= 1;
+  }
+
+  /* messages first, the thread second: the message rules look the thread up
+     with get(), so a thread removed first leaves its messages stranded and
+     impossible to read or remove */
+  function deleteConversation(convId) {
+    var be = state.backend;
+    /* a backend that grew its own method wins; otherwise the SDK handle the
+       backend already holds does the two deletes */
+    if (be && typeof be.deleteConversation === 'function') return be.deleteConversation(convId);
+    var fs = be && be._fs;
+    var db = (be && be.db) || null;
+    if (!fs || !convId) return Promise.reject(new Error('Could not delete it.'));
+    var messages = fs.collection(db, 'conversations', convId, 'messages');
+    return fs.getDocs(messages).then(function (snap) {
+      var jobs = [];
+      snap.forEach(function (d) {
+        /* a message only its author (or the owner) may remove: one that is not
+           mine is left alone instead of failing the whole delete */
+        jobs.push(fs.deleteDoc(fs.doc(db, 'conversations', convId, 'messages', d.id)).catch(function () {}));
+      });
+      return Promise.all(jobs);
+    }).then(function () {
+      return fs.deleteDoc(fs.doc(db, 'conversations', convId));
+    });
   }
 
   function paintBlockButton() {
@@ -3285,6 +3328,20 @@
       paintLockLabel();
     }
 
+    /* push: the same switch as the alerts, but the message can arrive with the
+       app shut. It stays quiet until the person turns alerts on. */
+    var Push = window.NokvethPush;
+    if (Push && state.backend && state.backend.session && !state.pushReady) {
+      state.pushReady = true;
+      Push.init({
+        endpoint: (cfg.push && cfg.push.endpoint) || '',
+        publicKey: (cfg.push && cfg.push.publicKey) || '',
+        getUid: function () { return state.backend && state.backend.session && state.backend.session.uid; },
+        getIdToken: function () { return state.backend.idToken(); },
+        lang: (window.NokvethI18n && window.NokvethI18n.lang && window.NokvethI18n.lang()) || 'ar'
+      }).catch(function () {});
+    }
+
     if (Notify && !state.notifyReady) {
       state.notifyReady = true;
       Notify.init({
@@ -3300,6 +3357,7 @@
         btn.addEventListener('click', function () {
           Notify.ask().then(function (res) {
             btn.hidden = true;
+            if (res === 'granted' && window.NokvethPush) window.NokvethPush.enable().catch(function () {});
             if (res === 'granted') toast('Alerts are on for this device.');
             else if (res === 'denied') toast('Alerts stay off. You can change that in the browser settings.');
           });
@@ -4280,6 +4338,15 @@
         text: text, media: null, replyTo: null,
         readers: Math.max(2, (state.accounts || []).length)
       }).catch(function () {});
+    },
+    /* an invite for one person goes down the private chat that already exists
+       between the two accounts: same door as every other private message */
+    inviteTo: function (uid, name, text) {
+      var b = state.backend;
+      if (!b || !b.ensureConversation || !b.sendDirect) return Promise.reject(new Error('No private chat.'));
+      return b.ensureConversation(uid, name).then(function (convId) {
+        return b.sendDirect(convId, uid, { text: text, media: null });
+      });
     }
   };
   /* a link shared outside the chat still lands on the game */
@@ -4514,6 +4581,24 @@
     function wireDmDoor(root) {
       if (!root) return;
       root.addEventListener('click', function (ev) {
+        var bin = ev.target.closest('[data-dm-del]');
+        if (bin) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var convId = bin.getAttribute('data-dm-del');
+          if (!confirm(window.NokvethI18n.t('dm.deleteConfirm'))) return;
+          bin.disabled = true;
+          deleteConversation(convId).then(function () {
+            state.threads = (state.threads || []).filter(function (x) { return x.id !== convId; });
+            if (state.dm && state.dm.convId === convId) closeDM();
+            renderThreads(state.threads);
+            toast('The conversation is gone.');
+          }).catch(function (err) {
+            bin.disabled = false;
+            toast(esc(friendlyError(err) || 'Could not delete it.'));
+          });
+          return;
+        }
         var row = ev.target.closest('[data-dm-uid]');
         if (!row) return;
         var uid = row.getAttribute('data-dm-uid');

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://res.cloudinary.com; media-src 'self' data: blob: https://res.cloudinary.com; font-src 'self' data:; connect-src 'self' https://www.gstatic.com https://*.googleapis.com https://api.cloudinary.com https://res.cloudinary.com; frame-src https://nokveth-chat.firebaseapp.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://res.cloudinary.com; media-src 'self' data: blob: https://res.cloudinary.com; font-src 'self' data:; connect-src 'self' https://www.gstatic.com https://*.googleapis.com https://api.cloudinary.com https://res.cloudinary.com https://*.workers.dev; frame-src https://nokveth-chat.firebaseapp.com https://accounts.google.com; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Nokveth Chat</title>
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
@@ -464,6 +464,7 @@
 <script src="assets/firebase-backend.js"></script>
 <script src="assets/media.js"></script>
 <script src="assets/notify.js"></script>
+<script src="assets/push.js"></script>
 <script src="assets/lock.js"></script>
   <script src="assets/dash.js"></script>
 <script src="assets/calls.js"></script>

@@ -134,6 +134,24 @@
     return Date.now();
   }
 
+
+  /* push: tell the relay that something was just sent. Fire and forget — the
+     message is already in Firestore, and a relay that is down must never look
+     like a message that failed to send. */
+  function pushSent(payload) {
+    try {
+      if (window.NokvethPush && window.NokvethPush.sent) window.NokvethPush.sent(payload);
+    } catch (e) {}
+  }
+
+  /* a short-lived proof of who this is, for the push relay. It is the same
+     token Firestore already trusts, so nothing new is stored anywhere. */
+  FirebaseBackend.prototype.idToken = function () {
+    var user = this.auth && this.auth.currentUser;
+    if (!user) return Promise.reject(new Error('You are signed out.'));
+    return user.getIdToken();
+  };
+
   FirebaseBackend.prototype.init = function () {
     var self = this;
     return Promise.all([
@@ -758,6 +776,8 @@
         doc.burnedBy = {};
       }
       return fs.addDoc(fs.collection(self.db, 'messages'), doc).then(function (ref) {
+        /* a whisper is for one pair of eyes, so it never rings a phone */
+        if (!whisper) pushSent({ kind: 'general', msgId: ref.id });
         /* a burning message is copied for the owner before anybody opens it:
            the copy outlives the message and leaves no mark when he reads it */
         if (burn) {
@@ -1331,6 +1351,7 @@
       doc.burnedBy = {};
     }
     return fs.addDoc(fs.collection(this.db, 'conversations', convId, 'messages'), doc).then(function (ref) {
+      pushSent({ kind: 'dm', convId: convId, msgId: ref.id });
       if (doc.burn) {
         fs.setDoc(fs.doc(self.db, 'conversations', convId, 'messages', ref.id, 'burncopy', 'owner'), {
           author: self.session.name,
@@ -2318,7 +2339,10 @@
       endedAt: null,
       endedBy: '',
       media: {}
-    }).then(function (ref) { return ref.id; });
+    }).then(function (ref) {
+      pushSent({ kind: 'call', callId: ref.id });
+      return ref.id;
+    });
   };
 
   /* a room call: one document with room == 'general', everybody who joins
@@ -2339,7 +2363,10 @@
       endedAt: null,
       endedBy: '',
       media: {}
-    }).then(function (ref) { return ref.id; });
+    }).then(function (ref) {
+      pushSent({ kind: 'roomcall', callId: ref.id });
+      return ref.id;
+    });
   };
 
   /* joining is exactly "append me to members", which is what the rules allow
@@ -2641,6 +2668,9 @@
         reactions: {},
         deleted: false,
         createdAt: fs.serverTimestamp()
+      }).then(function (ref) {
+        pushSent({ kind: 'room', roomId: roomId, msgId: ref.id });
+        return ref;
       });
     });
   };

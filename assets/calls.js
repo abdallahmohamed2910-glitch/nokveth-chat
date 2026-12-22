@@ -56,6 +56,9 @@
   var FIRST_CANDIDATE_MS = 1500;
   var GATHER_MS = 4000;
   var RING_MS = 45000;
+  /* a connection that stays new/checking this long is not going to come up on
+     its own: the screen says so instead of sitting on "Connecting" for ever */
+  var STALL_MS = 13000;
   /* A room call takes as many people as the room has. What is rationed is the
      picture, never the sound: at most four cameras at once, and none at all
      once the call is big enough that the mesh itself starts to strain. */
@@ -94,6 +97,8 @@ var MAX_VIDEO = 4;
     media: {},            /* uid -> { muted, camOff, hasCam } */
     pcs: {},              /* leg -> { pc, uids, names, watch, ... } */
     facing: 'user',       /* which camera is sending right now */
+    stallTimer: null,     /* the 1 second check on a connection that will not come up */
+    stallAt: 0,           /* when the current attempt started */
     statsTimer: null,     /* the 2 second getStats poll */
     net: null,            /* the last measured bitrate and frame size */
     wake: null,           /* the screen wake lock while a call is up */
@@ -603,6 +608,21 @@ var MAX_VIDEO = 4;
       teardown('You left the call.');
       return;
     }
+    /* a person who left takes their tile and their connection with them:
+       before this the tile stayed, frozen, for the rest of the call */
+    Object.keys(S.tiles).forEach(function (uid) {
+      if (members.indexOf(uid) !== -1) return;
+      var t = S.tiles[uid];
+      try {
+        if (t.video) t.video.srcObject = null;
+        if (t.audio) t.audio.srcObject = null;
+        if (t.root && t.root.parentNode) t.root.parentNode.removeChild(t.root);
+      } catch (e) {}
+      delete S.tiles[uid];
+      closePC(legKey(myUid(), uid));
+      var stage = $('callStage');
+      if (stage) stage.setAttribute('data-count', String(Object.keys(S.tiles).length));
+    });
     members.forEach(function (uid) {
       if (uid === myUid()) return;
       tileFor(uid, nameOfMember(uid));
@@ -761,6 +781,9 @@ var MAX_VIDEO = 4;
     };
     rec.firstCandidate = new Promise(function (resolve) { rec.resolveFirst = resolve; });
     S.pcs[leg] = rec;
+    /* a fresh leg is a fresh attempt: the clock starts again and any message
+       about the last attempt goes away */
+    if (S.open) { S.stallAt = Date.now(); hideStall(); startStallWatch(); }
 
     pc.onicecandidate = function (ev) {
       if (!ev || !ev.candidate || !ev.candidate.candidate) {
@@ -1101,7 +1124,15 @@ var MAX_VIDEO = 4;
 
       if (sig.kind === 'candidate') {
         if (sig.from === myUid()) return;
-        takeCandidate(S.pcs[leg], sig);
+        /* the same signal arrives again on every snapshot: adding it twice
+           costs a full round of candidates each time, so each id goes in once */
+        var crec = S.pcs[leg];
+        if (crec) {
+          crec.candSeen = crec.candSeen || {};
+          if (crec.candSeen[sig.id]) return;
+          crec.candSeen[sig.id] = true;
+        }
+        takeCandidate(crec, sig);
         return;
       }
 
@@ -1208,6 +1239,7 @@ var MAX_VIDEO = 4;
     paintBar();
     paintStatus();
     holdWake();
+    startStallWatch();
     if (!opts.observer) startStats();
     if (API && API.onCallUI) API.onCallUI(true);
   }
@@ -1614,15 +1646,26 @@ var MAX_VIDEO = 4;
     var callId = S.callId;
     var role = S.role;
     sayGoodbye();
-    if (callId && S.kind === 'room' && role !== 'observer') {
-      var members = (S.call && S.call.members) || [];
-      if (members.length <= 1) {
+    if (callId && role !== 'observer') {
+      if (S.kind === 'room') {
+        /* the button leaves the call; it does not close it on everybody. The
+           call is over only when nobody is left to talk to, and one person
+           staying alone is over too. */
+        var members = (S.call && S.call.members) || [];
+        var staying = members.filter(function (u) { return u !== myUid(); });
+        var ended = staying.length <= 1
+          ? backend().updateCall(callId, { state: 'ended', endedAt: Date.now(), endedBy: myName() })
+          : Promise.resolve();
+        /* two writes, not one: firestore.rules allows either a state change by
+           a member or a members-only change, never both together, and the
+           state change has to happen while I am still a member */
+        Promise.resolve(ended).catch(function () {}).then(function () {
+          try { backend().leaveCall(callId); } catch (e) {}
+        });
+      } else {
+        /* a direct call is two people: one leaving is the call over */
         try { backend().updateCall(callId, { state: 'ended', endedAt: Date.now(), endedBy: myName() }); } catch (e) {}
       }
-      try { backend().leaveCall(callId); } catch (e) {}
-    }
-    if (callId && role !== 'observer') {
-      try { backend().updateCall(callId, { state: 'ended', endedAt: Date.now(), endedBy: myName() }); } catch (e) {}
     }
     cleanMySignals();
     teardown('');
@@ -1922,10 +1965,110 @@ var MAX_VIDEO = 4;
     if (btn) btn.setAttribute('aria-pressed', S.share ? 'true' : 'false');
   }
 
+  /* ---- a call that will not connect ------------------------------------
+   * new and checking are the states where nothing has failed yet: the two
+   * browsers are still trying. When they stay there, the honest thing is to
+   * say so, name the likely cause, and leave the choice to the person: the
+   * call is never ended for them.
+   */
+  function stallState() {
+    var live = 0, up = false;
+    Object.keys(S.pcs).forEach(function (leg) {
+      var rec = S.pcs[leg];
+      if (!rec || !rec.pc) return;
+      live++;
+      var st = rec.pc.connectionState || rec.pc.iceConnectionState;
+      if (st === 'connected' || st === 'completed') up = true;
+    });
+    return { live: live, up: up };
+  }
+
+  function startStallWatch() {
+    if (S.stallTimer) return;
+    S.stallAt = Date.now();
+    S.stallTimer = setInterval(checkStall, 1000);
+  }
+
+  function stopStallWatch() {
+    clearInterval(S.stallTimer);
+    S.stallTimer = null;
+    hideStall();
+  }
+
+  function checkStall() {
+    if (!S.open || S.ended) { stopStallWatch(); return; }
+    var now = stallState();
+    if (now.up) { hideStall(); return; }
+    if (!now.live) return;
+    if (Date.now() - S.stallAt < STALL_MS) return;
+    showStall();
+  }
+
+  function hideStall() {
+    var box = $('callStall');
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+  }
+
+  function showStall() {
+    var stage = $('callStage');
+    if (!stage || $('callStall') || S.role === 'observer') return;
+    var box = document.createElement('div');
+    box.id = 'callStall';
+    box.setAttribute('role', 'status');
+    box.style.cssText = 'position:absolute;inset-inline:12px;bottom:12px;z-index:5;display:flex;' +
+      'flex-wrap:wrap;align-items:center;gap:8px;padding:11px 13px;border-radius:14px;' +
+      'background:rgba(10,12,18,.94);border:1px solid rgba(248,113,113,.45);color:#f4f4f7;' +
+      'font-size:12.5px;line-height:1.55;text-align:start;';
+
+    var text = document.createElement('span');
+    text.style.cssText = 'flex:1 1 160px;min-width:0;';
+    text.textContent = ar()
+      ? 'الاتصال مش قادر يقوم. الشبكة هنا غالبًا بتمنع الاتصال المباشر بين الجهازين — محتاج سيرفر وسيط (TURN) أو شبكة تانية.'
+      : 'The connection is not coming up. This network is probably blocking a direct call between the two devices — it needs a relay (TURN) or another network.';
+    box.appendChild(text);
+
+    var again = document.createElement('button');
+    again.type = 'button';
+    again.textContent = ar() ? 'جرّب تاني' : 'Try again';
+    again.style.cssText = 'padding:7px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.18);' +
+      'background:transparent;color:inherit;font:inherit;font-size:12px;font-weight:650;cursor:pointer;';
+    again.addEventListener('click', function () { retryConnection(); });
+    box.appendChild(again);
+
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = ar() ? 'اقفل' : 'Close';
+    close.style.cssText = 'padding:7px 12px;border-radius:9px;border:0;background:var(--accent,#e11d2e);' +
+      'color:#fff;font:inherit;font-size:12px;font-weight:650;cursor:pointer;';
+    close.addEventListener('click', function () { hangup(); });
+    box.appendChild(close);
+
+    stage.appendChild(box);
+  }
+
+  /* try again rebuilds the legs: the same path turning the camera on uses, so
+     there is one way a connection is made, not two */
+  function retryConnection() {
+    hideStall();
+    S.stallAt = Date.now();
+    var peers = Object.keys(S.pcs).map(function (leg) { return S.pcs[leg]; })
+      .filter(function (rec) { return rec && rec.pc && !rec.watch; });
+    if (!peers.length) {
+      toast(ar() ? 'لسه مفيش حد في المكالمة.' : 'Nobody is on the call yet.');
+      return;
+    }
+    setStatus(ar() ? 'بيحاول تاني…' : 'Trying again…');
+    peers.forEach(function (rec) {
+      var other = otherUid(rec);
+      if (other) renegotiate(rec, other);
+    });
+  }
+
   function teardown(message) {
     if (S.ended) return;
     S.ended = true;
     stopRing();
+    stopStallWatch();
     stopStats();
     releaseWake();
     clearInterval(S.clock);

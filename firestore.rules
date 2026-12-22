@@ -837,6 +837,9 @@ service cloud.firestore {
           );
         allow delete: if signedIn() && guestOk(conv().members)
           && (resource.data.uid == request.auth.uid || isOwner()
+          /* the last person in the thread can clear what the others left
+             behind, so a deleted conversation leaves nothing unreadable */
+          || conv().members.size() <= 1
           || (resource.data.burn == true
               && resource.data.get('burnReaders', 1) > 0
               && resource.data.burnedBy.keys().size() >= resource.data.get('burnReaders', 1)));
@@ -991,7 +994,14 @@ service cloud.firestore {
           && request.resource.data.leg == (request.resource.data.uids[0] < request.resource.data.uids[1]
                ? request.resource.data.uids[0] + '__' + request.resource.data.uids[1]
                : request.resource.data.uids[1] + '__' + request.resource.data.uids[0])
-          && request.resource.data.kind in ['offer', 'answer', 'bye', 'candidate']
+          && request.resource.data.kind in ['offer', 'answer', 'bye', 'candidate', 'restart']
+          /* only the fields a signal needs, and a description that cannot
+             be used to fill storage */
+          && request.resource.data.keys().hasOnly(['from', 'uids', 'names', 'leg', 'kind',
+               'at', 'type', 'sdp', 'candidate', 'sdpMid', 'sdpMLineIndex'])
+          && (!('sdp' in request.resource.data)
+              || (request.resource.data.sdp is string
+                  && request.resource.data.sdp.size() <= 20000))
           /* trickle ICE — one small document per candidate, on the same leg
              as the offer it belongs to. Only a short string can ride here. */
           && (request.resource.data.kind != 'candidate'
@@ -1014,6 +1024,9 @@ service cloud.firestore {
           );
         allow delete: if signedIn() && !isGuest()
           && (request.auth.uid in call().members || isOwner())
+          /* a person takes back only what he wrote: otherwise a member could
+             wipe the other side's candidates and break their connection */
+          && (resource.data.from == request.auth.uid || isOwner())
           && (permOn('calls') || isOwner());
         allow update: if false;
       }
@@ -1161,7 +1174,7 @@ service cloud.firestore {
           && (!('last' in st) || st.last.size() <= 20);
       }
       function kindOk(k) {
-        return k in ['tictactoe', 'connect4', 'memory', 'rps'];
+        return k in ['tictactoe', 'connect4', 'memory', 'rps', 'rpslive', 'domino', 'cards'];
       }
 
       allow get: if member();
@@ -1184,33 +1197,45 @@ service cloud.firestore {
         && request.resource.data.updatedAt is int;
 
       allow update: if member() && (
-        /* the second seat, once, while the table is waiting */
+        /* a seat at a waiting table, one person at a time, up to four */
         (resource.data.status == 'waiting'
-          && resource.data.players.size() == 1
           && request.auth.uid != resource.data.hostUid
+          && resource.data.players.size() < 4
           && request.resource.data.players is list
-          && request.resource.data.players.size() == 2
+          && request.resource.data.players.size() == resource.data.players.size() + 1
           && request.resource.data.players[0] == resource.data.players[0]
-          && request.resource.data.players[1].uid == request.auth.uid
-          && request.resource.data.players[1].name == myName()
-          && request.resource.data.status == 'playing'
+          && request.resource.data.players[request.resource.data.players.size() - 1].uid == request.auth.uid
+          && request.resource.data.players[request.resource.data.players.size() - 1].name == myName()
+          && request.resource.data.status in ['waiting', 'playing']
           && request.resource.data.turn == resource.data.turn
           && request.resource.data.hostUid == resource.data.hostUid
           && request.resource.data.kind == resource.data.kind
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['players', 'status', 'updatedAt']))
+        /* the host opens the table with whoever is already here */
+        || (resource.data.status == 'waiting'
+          && request.auth.uid == resource.data.hostUid
+          && request.resource.data.status == 'playing'
+          && resource.data.players.size() >= 2
+          && request.resource.data.players == resource.data.players
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'updatedAt']))
         /* a move: the player whose turn it is, and nothing but the table */
         || (resource.data.status == 'playing'
-          && resource.data.players.size() == 2
+          && resource.data.players.size() >= 2
           && request.auth.uid == resource.data.turn
           && request.resource.data.hostUid == resource.data.hostUid
           && request.resource.data.kind == resource.data.kind
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.players == resource.data.players
           && request.resource.data.status in ['playing', 'done']
-          && (request.resource.data.turn == resource.data.players[0].uid
-              || request.resource.data.turn == resource.data.players[1].uid)
+          && (request.resource.data.turn == request.resource.data.players[0].uid
+              || request.resource.data.turn == request.resource.data.players[1].uid
+              || (request.resource.data.players.size() > 2
+                  && request.resource.data.turn == request.resource.data.players[2].uid)
+              || (request.resource.data.players.size() > 3
+                  && request.resource.data.turn == request.resource.data.players[3].uid))
           && stateOk(request.resource.data.get('state', {}))
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['state', 'turn', 'status', 'winner', 'updatedAt']))

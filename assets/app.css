@@ -4095,6 +4095,21 @@ html[data-theme="white"] .seen-pop {
 .g-wcell.near { background: rgba(234,179,8,.35); border-color: rgba(234,179,8,.5); }
 .g-wcell.miss { opacity: .45; }
 
+/* the two ways to play, and the member you pick */
+.g-modes { display: grid; gap: 10px; }
+.g-mode { display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto; gap: 2px 10px; align-items: center; text-align: start; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; cursor: pointer; }
+.g-mode:hover { border-color: var(--accent-line); background: var(--hover); }
+.g-mode-n { grid-row: span 2; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-fill); color: var(--accent-ink); display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+.g-mode-t { font-size: 14px; font-weight: 700; }
+.g-mode-s { font-size: 11.5px; color: var(--text-2); }
+.g-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.g-member { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; cursor: pointer; }
+.g-member:hover { border-color: var(--accent-line); }
+.g-mface { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 800; }
+.g-mname { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-escape { text-align: center; margin-top: 10px; }
+.g-invited { font-size: 15px; font-weight: 700; margin: 0 0 2px; }
+
 /* the quick games: a clock, a question, a row of answers */
 .g-bar { height: 7px; border-radius: 99px; background: var(--hover); overflow: hidden; margin: 0 0 12px; }
 .g-bar > i { display: block; height: 100%; width: 100%; background: var(--accent-fill); border-radius: 99px; }
@@ -4695,3 +4710,54 @@ body.gal-open { overflow: hidden; }
 .modal-body > input:focus { border-color: var(--accent); box-shadow: var(--ring); }
 .modal-body > input::placeholder { color: var(--text-3); }
 .modal-body > label { display: block; margin: 10px 0 6px; font-size: 12.5px; color: var(--text-2); }
+
+/* three or four at one table */
+.g-members.multi { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.g-member.on { border-color: var(--accent-line); }
+.g-member.on .g-mface { background: var(--accent-line); color: var(--bg); }
+.g-seats { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 10px 0; }
+.g-seat { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); font-size: 13px; }
+.g-seat.me { border-color: var(--accent-line); }
+.g-seat.empty { opacity: .45; border-style: dashed; }
+/* the card table */
+.g-table { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 12px 0; }
+.g-pile { min-width: 46px; height: 62px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 18px; font-weight: 700; }
+.g-pile.back { opacity: .6; font-size: 13px; }
+.g-play { min-width: 46px; height: 62px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 16px; font-weight: 700; cursor: pointer; flex: 0 0 auto; }
+.g-play.playable { border-color: var(--accent-line); }
+.g-play.red, .g-pile b.red { color: #e5484d; }
+
+/* ---- delete a private conversation --------------------------------------
+ * The bin sits at the end of the row, quiet until the row is under the
+ * pointer, and always visible where there is no hover to wait for.
+ */
+.dm-thread { position: relative; }
+.dm-thread .dm-del {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
+  cursor: pointer;
+}
+.dm-thread .dm-del .ic { width: 15px; height: 15px; }
+.dm-thread:hover .dm-del,
+.dm-thread:focus-within .dm-del { opacity: 1; }
+.dm-thread .dm-del:hover { color: var(--danger, #f87171); background: rgba(248, 113, 113, .12); }
+.dm-thread .dm-del:disabled { opacity: .4; cursor: default; }
+@media (hover: none) {
+  .dm-thread .dm-del { opacity: .7; }
+  .dm-thread .dm-del:active { background: rgba(248, 113, 113, .18); }
+}
+/* the unread pill and the bin must not sit on top of each other */
+.dm-thread .unread-badge { margin-inline-end: 22px; }

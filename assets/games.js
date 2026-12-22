@@ -27,9 +27,9 @@
     { id: 'song',       name: 'Guess the song',  icon: '🎵', mode: 'solo',   tier: 'free' },
     { id: 'sudoku',     name: 'Mini sudoku',     icon: '🔢', mode: 'solo',   tier: 'free' },
     { id: 'jigsaw',     name: 'Jigsaw',          icon: '🧩', mode: 'solo',   tier: 'free' },
-    { id: 'domino',     name: 'Dominoes',        icon: '🁣', mode: 'solo',   tier: 'free' },
+    { id: 'domino',     name: 'Dominoes', seats: 4,        icon: '🁣', mode: 'solo',   tier: 'free' },
     { id: 'crossword',  name: 'Crossword',       icon: '📋', mode: 'solo',   tier: 'pro' },
-    { id: 'cards',      name: 'Cards',           icon: '🃏', mode: 'solo',   tier: 'pro' },
+    { id: 'cards',      name: 'Cards',    seats: 4,  icon: '🃏', mode: 'solo',   tier: 'pro' },
     { id: 'chess',      name: 'Small chess',     icon: '♟️', mode: 'solo',   tier: 'pro' },
     { id: 'rpslive',    name: 'Live rock paper scissors', icon: '⚔️', mode: 'online', tier: 'pro' }
   ];
@@ -84,13 +84,13 @@
     { id: 'reaction', name: 'Reaction speed', mode: 'solo', tier: 'free', ready: true },
     { id: 'order', name: 'Number order', mode: 'solo', tier: 'free', ready: true },
     { id: 'slide', name: 'Sliding puzzle', mode: 'solo', tier: 'free', ready: true },
-    { id: 'domino', name: 'Dominoes', mode: 'solo', tier: 'free', ready: true },
+    { id: 'domino', name: 'Dominoes', mode: 'solo', tier: 'free', ready: true, seats: 4 },
     { id: 'chess', name: 'Small chess', mode: 'solo', tier: 'pro', ready: true },
     { id: 'sudoku', name: 'Mini sudoku', mode: 'solo', tier: 'free', ready: true },
     { id: 'crossword', name: 'Crossword', mode: 'solo', tier: 'pro', ready: true },
     { id: 'picword', name: 'Guess the picture', mode: 'solo', tier: 'free', ready: true },
     { id: 'jigsaw', name: 'Jigsaw', mode: 'solo', tier: 'free', ready: true },
-    { id: 'cards', name: 'Cards', mode: 'solo', tier: 'pro', ready: true },
+    { id: 'cards', name: 'Cards', mode: 'solo', tier: 'pro', ready: true, seats: 4 },
     { id: 'rpslive', name: 'Live rock paper scissors', mode: 'online', tier: 'pro', ready: true },
     { id: 'numrace', name: 'Number race', mode: 'solo', tier: 'free', ready: true },
     { id: 'song', name: 'Guess the song', mode: 'solo', tier: 'free', ready: true },
@@ -99,7 +99,11 @@
   ];
 
   function bridge() { return window.NokvethGamesBridge || {}; }
-  function t(k) { return window.NokvethI18n ? window.NokvethI18n.t(k) : k; }
+  function t(k) {
+    var L = window.NOKVETH_LITERALS || {};
+    if (window.NokvethI18n && window.NokvethI18n.lang() === 'ar' && L[k] !== undefined) return L[k];
+    return window.NokvethI18n ? window.NokvethI18n.t(k) : k;
+  }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -162,6 +166,35 @@
     try { cur = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) {}
     var next = merge ? Object.assign({}, cur, data) : data;
     try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) {}
+    (listeners[key] || []).forEach(function (f) { try { f(); } catch (e) {} });
+    return Promise.resolve();
+  }
+
+  /* one field deep inside a document, without rewriting the rest of it: the
+     only way two people can each put down their own answer in the same second */
+  function setPath(obj, path, value) {
+    var bits = path.split('.');
+    var cur = obj;
+    for (var i = 0; i < bits.length - 1; i++) {
+      if (!cur[bits[i]] || typeof cur[bits[i]] !== 'object') cur[bits[i]] = {};
+      cur = cur[bits[i]];
+    }
+    cur[bits[bits.length - 1]] = value;
+  }
+  function patch(parts, fields) {
+    var h = fsHandles();
+    if (h) {
+      var ref = h.fs.doc.apply(null, [h.db].concat(parts));
+      return h.fs.updateDoc(ref, fields).catch(function (err) {
+        toast('Could not save that game: ' + (err && err.message ? err.message : 'unknown error'));
+        throw err;
+      });
+    }
+    var key = lsKey(parts);
+    var cur = {};
+    try { cur = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) {}
+    Object.keys(fields).forEach(function (p) { setPath(cur, p, fields[p]); });
+    try { localStorage.setItem(key, JSON.stringify(cur)); } catch (e) {}
     (listeners[key] || []).forEach(function (f) { try { f(); } catch (e) {} });
     return Promise.resolve();
   }
@@ -279,8 +312,51 @@
     if (own) own.addEventListener('click', openOwnerPanel);
   }
 
+  /* a game that two people can play asks first: against the machine, or
+     against somebody from the room. A game that is played alone has one way
+     to play it, so it opens straight away. */
+  /* a game sits two unless it says otherwise */
+  function seatsOf(g) { return g.seats && g.seats > 2 ? g.seats : 2; }
+
+  function chooseMode(g) {
+    var max = seatsOf(g);
+    var ways = '<button type="button" class="g-mode" data-mode="cpu">' +
+        '<span class="g-mode-n">1</span>' +
+        '<span class="g-mode-t">' + esc(t('Play against the computer')) + '</span>' +
+        '<span class="g-mode-s">' + esc(t('You and the machine, right now')) + '</span>' +
+      '</button>';
+    if (max > 2) {
+      /* three or four at one table: the count is the choice */
+      for (var n = 2; n <= max; n++) {
+        ways += '<button type="button" class="g-mode" data-mode="member" data-seats="' + n + '">' +
+          '<span class="g-mode-n">' + (n === 2 ? 2 : n) + '</span>' +
+          '<span class="g-mode-t">' + esc(t('Players') + ' ' + n) + '</span>' +
+          '<span class="g-mode-s">' + esc(n === 2 ? t('Play with a member') : t('You and') + ' ' + (n - 1) + ' ' + t('members, each gets an invite')) +
+        '</button>';
+      }
+    } else {
+      ways += '<button type="button" class="g-mode" data-mode="member">' +
+          '<span class="g-mode-n">2</span>' +
+          '<span class="g-mode-t">' + esc(t('Play with a member')) + '</span>' +
+          '<span class="g-mode-s">' + esc(t('Pick someone, they get an invite')) + '</span>' +
+        '</button>';
+    }
+    var h = shell(t(g.name), '<div class="g-modes">' + ways + '</div>');
+    h.querySelectorAll('[data-mode]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var seats = +(b.getAttribute('data-seats') || 2);
+        if (b.getAttribute('data-mode') === 'cpu') {
+          if (SOLO[g.id]) return SOLO[g.id](g);
+          return window.NokvethGames._internal.openComputer(g);
+        }
+        return window.NokvethGames._internal.openOnline(g, seats);
+      });
+    });
+    return h;
+  }
+
   function openGame(g) {
-    if (g.mode === 'online') return window.NokvethGames._internal.openOnline(g);
+    if (g.mode === 'online' || seatsOf(g) > 2) return chooseMode(g);
     return SOLO[g.id](g);
   }
 
@@ -301,7 +377,7 @@
   /* filled in by the parts below */
   window.NokvethGames._internal = {
     shell: shell, close: close, esc: esc, t: t, save: save, watch: watch, me: me,
-    isOwner: isOwner, toast: toast, SOLO: SOLO, onClose: onClose,
+    isOwner: isOwner, toast: toast, SOLO: SOLO, onClose: onClose, patch: patch,
     openOnline: function () { return null; }
   };
 

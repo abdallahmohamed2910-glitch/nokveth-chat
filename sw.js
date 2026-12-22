@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v34';
+var CACHE = 'nokveth-shell-v41';
 var SHELL = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ var SHELL = [
   './assets/firebase-backend.js',
   './assets/media.js',
   './assets/notify.js',
+  './assets/push.js',
   './assets/lock.js',
   './assets/stickers.js',
   './assets/favicon.svg',
@@ -74,6 +75,37 @@ self.addEventListener('fetch', function (event) {
         return hit || caches.match('./index.html');
       });
     })
+  );
+});
+
+/* ---------- push that arrives from outside ----------
+ * The relay (worker/worker.js) sends a small JSON payload: {title, body, data,
+ * tag}. When the app is on screen the page already knows about the message,
+ * so nothing pops; when it is closed or in the background, the notification
+ * appears and a tap opens the right thread through the handler below. */
+self.addEventListener('push', function (event) {
+  var payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch (e) {
+    try { payload = { body: event.data.text() }; } catch (e2) { payload = {}; }
+  }
+  var title = payload.title || 'Nokveth Chat';
+  var body = String(payload.body || '').slice(0, 180);
+  var data = payload.data || {};
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].visibilityState === 'visible') return;   /* being read right now */
+      }
+      return self.registration.showNotification(title, {
+        body: body,
+        tag: payload.tag || 'nokveth',
+        renotify: true,
+        icon: 'icons/icon-192.png',
+        badge: 'favicon-32.png',
+        data: data,
+        silent: false
+      });
+    }).catch(function () {})
   );
 });
 

@@ -30,6 +30,16 @@ window.NOKVETH_CONFIG = {
     ownerUid: "PFs2SwBkwGOUlOq1bmOnMzRZH8G2",
     pageSize: 30          // messages loaded per page
   },
+  /* Push that arrives while the app is closed. The relay is the Cloudflare
+     Worker in worker/ — paste its URL here after deploying it (worker/README
+     has the three dashboard steps). Leave it empty and the site behaves
+     exactly as it did: alerts only while a tab is alive.
+     The VAPID public key does not need to be pasted: the worker hands it out
+     and the app remembers it. Put it here only if you ever want to pin it. */
+  push: {
+    endpoint: "https://nokveth-push.abdallah-mohamed2910.workers.dev",
+    publicKey: ""          // optional, base64url; empty means "ask the worker"
+  },
   cloudinary: {
     // Cloudinary dashboard -> Dashboard -> "Cloud name"
     cloudName: "e1d5n0vi",
@@ -76,13 +86,21 @@ window.NOKVETH_CONFIG = {
          STUN only tells each side its public address; when neither address can
          be reached directly, the media has to go through a relay or the call
          sits on "Connecting" for ever.
-         Fill this in from your own TURN provider. Keep it out of a public
-         repository: anything under assets/ is readable by everyone, so if the
-         site is public, serve the credentials from your own endpoint and build
-         this array at runtime instead.
-      { urls: "turn:turn.example.com:3478", username: "USER", credential: "SECRET" },
-      { urls: "turns:turn.example.com:5349", username: "USER", credential: "SECRET" },
-      */
+
+         Metered Open Relay free tier (500 MB a month). The credential below is
+         static and readable by anyone who opens this file, so the monthly
+         allowance can be spent by others; rotate it from the Metered dashboard
+         if that happens. Port 443 and TCP are here on purpose: they get through
+         the networks that block everything else. */
+      { urls: "stun:stun.relay.metered.ca:80" },
+      { urls: "turn:global.relay.metered.ca:80",
+        username: "fc930ecd816ba367b296c106", credential: "TvlLk/OOOTxK78Fe" },
+      { urls: "turn:global.relay.metered.ca:80?transport=tcp",
+        username: "fc930ecd816ba367b296c106", credential: "TvlLk/OOOTxK78Fe" },
+      { urls: "turn:global.relay.metered.ca:443",
+        username: "fc930ecd816ba367b296c106", credential: "TvlLk/OOOTxK78Fe" },
+      { urls: "turns:global.relay.metered.ca:443?transport=tcp",
+        username: "fc930ecd816ba367b296c106", credential: "TvlLk/OOOTxK78Fe" },
     ]
   },
 };
