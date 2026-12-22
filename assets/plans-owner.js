@@ -25,59 +25,66 @@
   /* ---- what the three plans say today -----------------------------------
      The words are the ones the site already uses, so the table, the plans
      screen and the image agree from the first minute. */
+  /* Each row may carry a key. A row with a key is a real gate: the column it
+     is ticked in is the plan that gets it, the rules read the same table, and
+     the switches on every account are set from it. A row with no key is words
+     on a page — an honest description of something the site does not price.
+     The keys are the thirteen switch names the rules already use, plus four
+     that only the client and the rules read: themes, profile, palette,
+     schedule. */
   var DEFAULTS = [
-    { g: 'Messaging', gAr: 'الرسائل',
+    { g: 'Messaging', gAr: 'الرسائل', k: 'chat',
       en: 'The public room, open to everyone', ar: 'الروم العام المفتوح للجميع', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
+    { g: 'Messaging', gAr: 'الرسائل', k: 'private',
       en: 'Private chats between any two people', ar: 'محادثات خاصة بين أي شخصين', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
-      en: 'Sending pictures and videos', ar: 'إرسال الصور والفيديوهات', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
-      en: 'Sending files', ar: 'إرسال الملفات', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
+    { g: 'Messaging', gAr: 'الرسائل', k: 'images',
+      en: 'Pictures and files', ar: 'الصور والملفات', free: true, pro: true, max: true },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'videos',
+      en: 'Video', ar: 'الفيديو', free: true, pro: true, max: true },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'voiceNotes',
       en: 'Voice notes', ar: 'رسائل صوتية', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
+    { g: 'Messaging', gAr: 'الرسائل', k: 'stickers',
       en: 'Stickers', ar: 'ستيكرز', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
+    { g: 'Messaging', gAr: 'الرسائل', k: 'reply',
       en: 'Replying to messages', ar: 'الرد على الرسائل', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
+    { g: 'Messaging', gAr: 'الرسائل', k: 'reactions',
       en: 'Reactions', ar: 'التفاعلات', free: true, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل',
       en: 'Mentions', ar: 'المنشن', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
+    { g: 'Messaging', gAr: 'الرسائل', k: 'palette',
       en: 'Quick search over every message and person', ar: 'بحث سريع في كل الرسائل والأشخاص', free: false, pro: true, max: true },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'schedule',
+      en: 'Scheduling a message', ar: 'جدولة الرسائل', free: false, pro: true, max: true },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'whisper',
+      en: 'Whispers', ar: 'الهمسات', free: false, pro: true, max: true },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'burn',
+      en: 'Burning messages', ar: 'الرسائل المحروقة', free: false, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل',
       en: 'Formatting a message', ar: 'تنسيق الرسائل', free: false, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
-      en: 'Scheduling a message', ar: 'جدولة الرسائل', free: false, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
-      en: 'Whispers', ar: 'الهمسات', free: false, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
-      en: 'Burning messages', ar: 'الرسائل المحروقة', free: false, pro: true, max: true },
 
-    { g: 'Rooms', gAr: 'الرومات',
+    { g: 'Rooms', gAr: 'الرومات', k: 'pro',
       en: 'Creating and managing private rooms', ar: 'إنشاء رومات خاصة وإدارتها', free: false, pro: true, max: true },
     { g: 'Rooms', gAr: 'الرومات',
       en: 'Managing the members of a room', ar: 'إدارة أعضاء الرومات', free: false, pro: true, max: true },
     { g: 'Rooms', gAr: 'الرومات',
       en: 'A supervisor of its own for every room', ar: 'مشرف خاص لكل روم', free: false, pro: true, max: true },
 
-    { g: 'Calls', gAr: 'المكالمات',
+    { g: 'Calls', gAr: 'المكالمات', k: 'calls',
       en: 'Voice calls', ar: 'مكالمات صوتية', free: false, pro: false, max: true },
     { g: 'Calls', gAr: 'المكالمات',
       en: 'Video calls', ar: 'مكالمات فيديو', free: false, pro: false, max: true },
 
-    { g: 'Look and feel', gAr: 'الشكل',
+    { g: 'Look and feel', gAr: 'الشكل', k: 'themes',
       en: 'Themes and colours for the site', ar: 'ثيمات وألوان للموقع', free: false, pro: true, max: true },
-    { g: 'Look and feel', gAr: 'الشكل',
-      en: 'A picture for your profile', ar: 'صورة للبروفايل', free: false, pro: true, max: true },
-    { g: 'Look and feel', gAr: 'الشكل',
-      en: 'A colour for your profile', ar: 'لون للبروفايل', free: false, pro: true, max: true },
+    { g: 'Look and feel', gAr: 'الشكل', k: 'profile',
+      en: 'A picture and a colour for your profile', ar: 'صورة ولون للبروفايل', free: false, pro: true, max: true },
     { g: 'Look and feel', gAr: 'الشكل',
       en: 'Arabic and English', ar: 'العربية والإنجليزية', free: true, pro: true, max: true },
     { g: 'Look and feel', gAr: 'الشكل',
       en: 'LTR and RTL writing', ar: 'اتجاه الكتابة LTR وRTL', free: true, pro: true, max: true },
 
+    { g: 'Privacy and the app', gAr: 'الخصوصية والتطبيق', k: 'contactOwner',
+      en: 'Writing to the owner', ar: 'كلّم المالك', free: true, pro: true, max: true },
     { g: 'Privacy and the app', gAr: 'الخصوصية والتطبيق',
       en: 'App lock with a PIN or a fingerprint', ar: 'قفل التطبيق برقم PIN أو البصمة', free: true, pro: true, max: true },
     { g: 'Privacy and the app', gAr: 'الخصوصية والتطبيق',
@@ -97,13 +104,23 @@
       en: 'The bigger games: chess, cards, crossword', ar: 'الألعاب الكبيرة: شطرنج، كوتشينة، كلمات متقاطعة', free: false, pro: true, max: true },
 
     { g: 'Support', gAr: 'الدعم',
-      en: 'Writing to the owner', ar: 'كلّم المالك', free: true, pro: true, max: true },
-    { g: 'Support', gAr: 'الدعم',
       en: 'A request for a plan, answered by hand', ar: 'طلب ترقية بيترد عليه بنفسه', free: true, pro: true, max: true }
   ];
 
+  /* the thirteen the account document carries; the other four keys are read
+     from the table itself, by the client and by the rules */
+  var SWITCH_KEYS = ['chat', 'voiceNotes', 'stickers', 'images', 'videos', 'reply',
+    'reactions', 'calls', 'private', 'whisper', 'burn', 'contactOwner', 'pro'];
+
+  /* every key the site can actually enforce; a row whose key is not here is
+     words on a page and is stored without a key */
+  var REAL_KEYS = ['chat', 'voiceNotes', 'stickers', 'images', 'videos', 'reply',
+    'reactions', 'calls', 'private', 'whisper', 'burn', 'contactOwner', 'pro',
+    'themes', 'profile', 'palette', 'schedule'];
+
   var P = {
     api: null,          /* the backend */
+    hooks: {},          /* the bridges the dashboard hands over: the account list */
     data: null,         /* the document as it is now */
     unsub: null,
     timer: 0,
@@ -129,15 +146,28 @@
 
   function defaults() {
     return clone(DEFAULTS).map(function (r, i) {
-      return { id: 'r' + (i + 1), g: r.g, gAr: r.gAr, en: r.en, ar: r.ar, free: !!r.free, pro: !!r.pro, max: !!r.max };
+      return { id: 'r' + (i + 1), k: r.k || '', g: r.g, gAr: r.gAr, en: r.en, ar: r.ar,
+               free: !!r.free, pro: !!r.pro, max: !!r.max };
     });
+  }
+
+  /* the table as the one map the rules read in a single lookup */
+  function flagsFrom(rows) {
+    var out = {};
+    (rows || []).forEach(function (r) {
+      if (!r || !r.k) return;
+      out[r.k] = { free: !!r.free, pro: !!r.pro, max: !!r.max };
+    });
+    return out;
   }
 
   function cleanRow(r, i) {
     r = r || {};
     function cut(v, n) { return String(v == null ? '' : v).slice(0, n); }
+    var k = cut(r.k, 24);
     return {
       id: cut(r.id, 40) || ('r' + (i + 1)),
+      k: REAL_KEYS.indexOf(k) === -1 ? '' : k,
       g: cut(r.g, 80) || 'Features',
       gAr: cut(r.gAr, 80),
       en: cut(r.en, 160),
@@ -148,9 +178,14 @@
 
   function clean(raw) {
     raw = raw || {};
-    var rows = Array.isArray(raw.rows) && raw.rows.length
-      ? raw.rows.slice(0, MAX_ROWS).map(cleanRow)
-      : defaults();
+    var stored = Array.isArray(raw.rows) ? raw.rows.slice(0, MAX_ROWS).map(cleanRow) : [];
+    /* V46 — a table saved before the keys existed cannot drive anything. It
+       was words on a page then, so it is replaced by the keyed one once; from
+       then on every save carries the keys and this never runs again. */
+    var preV46 = stored.length && !stored.some(function (r) { return r.k; })
+      && !(raw.flags && Object.keys(raw.flags).length);
+    var rows = (stored.length && !preV46) ? stored : defaults();
+    P.migrate = !!preV46;
     var pr = raw.prices || {};
     function num(v, d) {
       var s = String(v == null ? '' : v).replace(/[^\d.]/g, '').slice(0, 9);
@@ -191,6 +226,11 @@
   /* the one copy of the table the rest of the app reads */
   function useCfg(raw) {
     P.data = clean(raw);
+    /* the rules read this map; a document saved before the keys existed has
+       none, so it is derived here and written on the next save */
+    P.data.flags = (raw && raw.flags && typeof raw.flags === 'object')
+      ? raw.flags
+      : flagsFrom(P.data.rows);
     global.NOKVETH_PLANS_CFG = P.data;
     hooks.forEach(function (fn) { try { fn(P.data); } catch (e) {} });
   }
@@ -202,6 +242,10 @@
     b.getPlans().then(function (raw) {
       useCfg(raw);
       render();
+      if (P.migrate) {
+        P.migrate = false;
+        save().catch(function () {});
+      }
     }).catch(function () {
       useCfg(null);
       render();
@@ -228,14 +272,58 @@
     status(tr('Saving…', 'بيحفظ…'));
     return b.savePlans({
       rows: P.data.rows,
+      flags: flagsFrom(P.data.rows),
       prices: P.data.prices,
       showOnUpgrade: P.data.showOnUpgrade
     }).then(function () {
       status(tr('Saved', 'اتحفظ'));
+      return applyToAccounts();
     }).catch(function (e) {
       status(tr('Not saved', 'متحفظش'));
       P.toast((e && e.message) || tr('Could not save the table.', 'الجدول متحفظش.'));
       throw e;
+    });
+  }
+
+  /* ---- putting the accounts on the table -------------------------------
+     Every account whose plan the table covers is set to that plan's column,
+     one document write each. A switch the owner set by hand on one account
+     (permOverrides) is left exactly as he left it — the table never wins over
+     his own hand. The owner and a guest are not touched: neither is on a plan. */
+  function applyToAccounts() {
+    var b = backend();
+    if (!b || !b.setPlanPerms || !P.hooks.accounts) return Promise.resolve(0);
+    var flags = P.data.flags || flagsFrom(P.data.rows);
+    var list = [];
+    try { list = P.hooks.accounts() || []; } catch (e) { list = []; }
+    var jobs = [];
+    var changed = 0;
+    list.forEach(function (acc) {
+      if (!acc || !acc.uid) return;
+      if (acc.admin || acc.guest) return;
+      var tier = acc.tier === 'pro' || acc.tier === 'max' ? acc.tier : 'free';
+      var cur = acc.perms || {};
+      var over = acc.permOverrides || {};
+      var next = {};
+      var diff = false;
+      REAL_KEYS.forEach(function (key) {
+        /* only the thirteen switch keys are stored on an account; themes,
+           profile, palette and schedule are read straight from the table */
+        if (SWITCH_KEYS.indexOf(key) === -1) return;
+        var want = over[key] ? !!cur[key] : !!(flags[key] && flags[key][tier]);
+        next[key] = want;
+        if (!!cur[key] !== want) diff = true;
+      });
+      if (!diff) return;
+      changed++;
+      jobs.push(b.setPlanPerms(acc.uid, next).catch(function () { return null; }));
+    });
+    if (!jobs.length) return Promise.resolve(0);
+    status(tr('Setting the accounts…', 'بيظبط الحسابات…'));
+    return Promise.all(jobs).then(function () {
+      status(tr('Saved, and ' + changed + ' account(s) set', 'اتحفظ، وظبط ' + changed + ' حساب'));
+      if (P.hooks.refreshAccounts) { try { P.hooks.refreshAccounts(); } catch (e) {} }
+      return changed;
     });
   }
 
@@ -265,8 +353,8 @@
         '<div class="pf-say">' +
           '<strong>' + P.esc(tr('What each plan says', 'اللي كل باقة بتقوله')) + '</strong>' +
           '<p>' + P.esc(tr(
-            'This table is the page you show people: it is what the three plans claim, and what comes out in the picture. It does not change what the site lets anyone do — that is decided by the code of each feature, and by the plan you set on an account in Accounts.',
-            'الجدول ده هو الصفحة اللي بتوريها للناس: اللي كل باقة بتقوله، واللي هيطلع في الصورة. مش بيغيّر صلاحيات حد على الموقع — دي محكومة بكود كل ميزة، وبالخطة اللي أنت بتحددها لكل حساب من Accounts.'
+            'This table is the truth. A row marked “linked” is enforced — in the app and in the server rules: a tick means that plan and every plan above it gets the feature, no tick means nobody does. Saving it sets every account on a plan to that plan’s column; a switch you set by hand in Accounts is left as you left it. A row with no mark is words on the page only.',
+            'الجدول ده بقى هو الحقيقة. الصفوف اللي عليها «مربوط» بتتنفّذ فعلاً — في التطبيق وفي قواعد السيرفر: العلامة معناها إن الباقة دي واللي فوقها ليها الميزة، ومن غير علامة مفيش حد ليه. ولما تحفظ، كل حساب على خطة بيتظبط على عمود خطته؛ وأي سويتش ظبطته بإيدك في Accounts بيفضل زي ما هو. الصفوف اللي من غير «مربوط» كلام على الورق بس.'
           )) + '</p>' +
         '</div>' +
         '<div class="pf-actions">' +
@@ -298,8 +386,10 @@
               '<button type="button" class="pf-add" data-add="' + P.esc(key) + '">+ ' + P.esc(tr('feature', 'ميزة')) + '</button>' +
             '</div></td></tr>' +
             inGroup.map(function (r) {
-              return '<tr data-id="' + P.esc(r.id) + '">' +
-                '<td class="pf-f"><input type="text" class="pf-name" value="' + P.esc(label(r)) + '" maxlength="160"></td>' +
+              return '<tr data-id="' + P.esc(r.id) + '"' + (r.k ? ' class="pf-linked"' : '') + '>' +
+                '<td class="pf-f">' +
+                  (r.k ? '<span class="pf-tag" title="' + P.esc(tr('Enforced by the app and the rules', 'مربوط: التطبيق والقواعد بيمنعوه/بيسمحوه')) + '">' + P.esc(tr('linked', 'مربوط')) + '</span>' : '') +
+                  '<input type="text" class="pf-name" value="' + P.esc(label(r)) + '" maxlength="160"></td>' +
                 cell(r, 'free') + cell(r, 'pro') + cell(r, 'max') +
                 '<td class="pf-tools">' +
                   '<button type="button" class="pf-mini" data-up="1" title="' + P.esc(tr('Up', 'فوق')) + '" aria-label="' + P.esc(tr('Up', 'فوق')) + '">↑</button>' +
@@ -708,10 +798,22 @@
     render: function (api) {
       P.body = api.body;
       P.api = api.backend || P.api;
+      if (api.accounts) P.hooks.accounts = api.accounts;
+      if (api.refreshAccounts) P.hooks.refreshAccounts = api.refreshAccounts;
       if (api.toast) P.toast = api.toast;
       if (api.esc) P.esc = api.esc;
       if (P.data) render(); else load();
       startWatch();
+    },
+    /* what the app asks instead of a hard-coded tier: the plan column for a
+       keyed feature, or null when the table does not speak about it (then the
+       caller keeps its old rule). tier is 'free' | 'pro' | 'max'. */
+    allows: function (key, tier) {
+      var c = cfg();
+      if (!c || !c.flags || !c.flags[key]) return null;
+      var row = c.flags[key];
+      var t = tier === 'pro' || tier === 'max' ? tier : 'free';
+      return !!row[t];
     },
     planFor: planFor,
     /* the finished canvas, so anything else on the site can use the same

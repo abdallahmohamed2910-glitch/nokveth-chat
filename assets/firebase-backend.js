@@ -51,9 +51,27 @@
   function tierOf(raw) {
     return raw === 'pro' || raw === 'max' ? raw : 'free';
   }
+  /* V46 — the owner's plans table is what fills the thirteen switches.
+     settings/plans.flags is one map: feature -> {free, pro, max}. When the
+     table has not loaded yet (a cold sign-up, a slow read) the shipped list
+     below is used, and the next time the owner saves the table every account
+     is set from it again. */
+  function planFlags() {
+    var c = (typeof window !== 'undefined') ? window.NOKVETH_PLANS_CFG : null;
+    return (c && c.flags && typeof c.flags === 'object') ? c.flags : null;
+  }
   function permsForTier(tier) {
     var t = tierOf(tier);
-    var out = {
+    var flags = planFlags();
+    var out = {};
+    if (flags) {
+      PERM_NAMES.forEach(function (k) {
+        var row = flags[k];
+        out[k] = !!(row && row[t]);
+      });
+      return out;
+    }
+    out = {
       chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
       reply: true, reactions: true, contactOwner: true, 'private': true,
       calls: false, whisper: false, burn: false, pro: false
@@ -606,6 +624,8 @@
     if (PERM_NAMES.indexOf(field) === -1) return Promise.reject(new Error('Unknown permission.'));
     var patch = {};
     patch['perms.' + field] = !!on;
+    /* V46 — marked as set by hand, so the plans table never writes over it */
+    patch['permOverrides.' + field] = true;
     return fs.updateDoc(fs.doc(this.db, 'accounts', uid), patch);
   };
 
@@ -1249,6 +1269,18 @@
     }).catch(function () { return null; });
   };
 
+  /* the same table as one map the rules can read in a single lookup:
+     {calls: {free: false, pro: false, max: true}, ...}. Only rows that carry a
+     key are in it — a row with no key is words on a page, not a permission. */
+  function buildFlags(rows) {
+    var out = {};
+    (rows || []).forEach(function (r) {
+      if (!r || !r.k) return;
+      out[r.k] = { free: !!r.free, pro: !!r.pro, max: !!r.max };
+    });
+    return out;
+  }
+
   FirebaseBackend.prototype.savePlans = function (data) {
     var fs = this._fs;
     if (!this.session || !this.isOwnerName(this.session.name)) {
@@ -1261,9 +1293,11 @@
         return {
           id: cut(r.id, 40), g: cut(r.g, 80), gAr: cut(r.gAr, 80),
           en: cut(r.en, 160), ar: cut(r.ar, 160),
+          k: cut(r.k, 24),
           free: !!r.free, pro: !!r.pro, max: !!r.max
         };
       }),
+      flags: buildFlags(rows),
       prices: {
         free: cut(data.prices && data.prices.free, 9),
         pro: cut(data.prices && data.prices.pro, 9),
@@ -1275,6 +1309,18 @@
       updatedAt: Date.now(),
       by: this.session.name
     });
+  };
+
+  /* V46 — put one account on the table: its own plan's column for every key
+     the owner set by hand is left alone. One document write, so a sweep over
+     ten accounts is ten writes and never a half-applied plan. */
+  FirebaseBackend.prototype.setPlanPerms = function (uid, perms) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can change a plan.'));
+    }
+    if (!uid || !perms) return Promise.reject(new Error('Nothing to set.'));
+    return fs.updateDoc(fs.doc(this.db, 'accounts', uid), { perms: perms });
   };
 
   FirebaseBackend.prototype.onPlans = function (cb) {

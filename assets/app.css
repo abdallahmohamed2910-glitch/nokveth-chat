@@ -4974,3 +4974,19 @@ body.gal-open { overflow: hidden; }
   .pf-cell { width: 26px; height: 26px; }
   .pf-prices { gap: 12px; }
 }
+
+/* V46 — a row of the plans table that is really enforced */
+.pf-tag {
+  display: inline-block;
+  margin-inline-end: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  letter-spacing: .04em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.pf-table tr.pf-linked .pf-name { font-weight: 600; }

@@ -208,12 +208,12 @@
     var saved = localStorage.getItem('nokveth.theme');
     var t = themeById(normaliseTheme(saved || systemTheme()));
     /* a plan that no longer covers a theme falls back to the house colour */
-    if (!t.free && !tierAtLeast('pro')) t = THEMES[0];
+    if (!t.free && !planAllows('themes', 'pro')) t = THEMES[0];
     applyTheme(t.id, false);
   }
   function pickTheme(id) {
     var t = themeById(id);
-    if (!t.free && !tierAtLeast('pro')) {
+    if (!t.free && !planAllows('themes', 'pro')) {
       toast('The other themes come with Pro.');
       openUpgrade('pro');
       return false;
@@ -225,7 +225,7 @@
     var root = $('#modalRoot');
     if (!root) return;
     var mine = currentTheme();
-    var pro = tierAtLeast('pro');
+    var pro = planAllows('themes', 'pro');
     root.innerHTML =
       '<div class="modal-scrim" id="thScrim"><div class="modal theme-modal">' +
       '<div class="modal-head"><h3>Site theme</h3>' +
@@ -671,6 +671,12 @@
     loadBlocks();
     renderPresence([]);
     initCalls();
+    /* V46 — the owner's plans table is read at start-up, not only when the
+       upgrade screen opens: the locks on themes, calls, scheduling and the
+       rest ask it before they ask a level. One read per session. */
+    if (window.NokvethPlans && window.NokvethPlans.init) {
+      try { window.NokvethPlans.init({ backend: state.backend }); } catch (e) {}
+    }
     wireLive();
     watchRoomCall();
     wireLockAndAlerts();
@@ -754,6 +760,16 @@
   function tierAtLeast(t) {
     var order = { free: 0, pro: 1, max: 2 };
     return order[myTier()] >= order[t];
+  }
+
+  /* V46 — the owner's plans table decides. When it speaks about a feature,
+     its column for this account's plan is the answer; when it does not, the
+     rule below (the tier it needed before) stays exactly as it was. */
+  function planAllows(key, fallbackTier) {
+    var answer = (window.NokvethPlans && window.NokvethPlans.allows)
+      ? window.NokvethPlans.allows(key, myTier())
+      : null;
+    return answer == null ? tierAtLeast(fallbackTier) : answer;
   }
 
   /* a locked thing opens the plans, so the way forward is one tap away */
@@ -3911,13 +3927,13 @@
       '<div class="modal-body">' +
       '<div class="profile-top">' + avatarTag(state.me.name) +
       '<div><strong>' + esc(state.me.name) + '</strong><span>Names cannot be changed.</span></div></div>' +
-      '<div class="field' + (tierAtLeast('pro') ? '' : ' locked') + '" style="margin-top:14px"' +
-      (tierAtLeast('pro') ? '' : ' data-lock="Pro"') + '><label>Profile picture</label>' +
+      '<div class="field' + (planAllows('profile', 'pro') ? '' : ' locked') + '" style="margin-top:14px"' +
+      (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>Profile picture</label>' +
       '<div class="profile-actions"><button type="button" class="btn ghost" id="pickPhoto" style="width:auto;padding:0 14px;height:36px">Choose a picture</button>' +
       (acct.photoURL ? '<button type="button" class="btn ghost" id="clearPhoto" style="width:auto;padding:0 14px;height:36px">Remove</button>' : '') +
       '</div><p>The picture is uploaded to Cloudinary and shown next to your messages.</p></div>' +
-      '<div class="field' + (tierAtLeast('pro') ? '' : ' locked') + '"' +
-      (tierAtLeast('pro') ? '' : ' data-lock="Pro"') + '><label>Message colour</label>' +
+      '<div class="field' + (planAllows('profile', 'pro') ? '' : ' locked') + '"' +
+      (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>Message colour</label>' +
       '<div class="swatches" id="swatches"></div>' +
       '<p>Your messages appear in this colour. One colour per account, and red is the owner\'s.</p></div>' +
       '<div class="field"><label>' + window.NokvethI18n.t('lang.label') + '</label>' +
@@ -3964,7 +3980,7 @@
 
     attachEyes(root);
     $('#pickPhoto').addEventListener('click', function () {
-      if (!tierAtLeast('pro')) return lockToast('pro');
+      if (!planAllows('profile', 'pro')) return lockToast('pro');
       var picker = $('#filePicker');
       picker.value = '';
       state.pickerMode = 'photo';
@@ -3994,7 +4010,7 @@
     }
     renderSwatches();
     $('#swatches').addEventListener('click', function (ev) {
-      if (!tierAtLeast('pro')) return lockToast('pro');
+      if (!planAllows('profile', 'pro')) return lockToast('pro');
       var btn = ev.target.closest('.swatch');
       if (!btn || btn.disabled) return;
       var colour = btn.getAttribute('data-colour');
@@ -4146,7 +4162,7 @@
   function paletteOpen() {
     var box = $('#palette');
     if (!box) return;
-    if (!tierAtLeast('pro')) return paletteUpsell();
+    if (!planAllows('palette', 'pro')) return paletteUpsell();
     paletteState.open = true;
     box.hidden = false;
     var input = $('#paletteInput');
@@ -4902,7 +4918,7 @@
     $('#callAdd').addEventListener('click', openAddToCall);
     $('#roomCallBtn').addEventListener('click', function () {
       if (!window.NokvethCalls) return;
-      if (!tierAtLeast('max')) return lockToast('max');
+      if (!planAllows('calls', 'max')) return lockToast('max');
       if (!canCall()) return callsRefused();
       window.NokvethCalls.startRoom('audio');
     });
@@ -4913,14 +4929,14 @@
     });
     $('#dmCall').addEventListener('click', function () {
       if (!state.dm.uid || !window.NokvethCalls) return;
-      if (!tierAtLeast('max')) return lockToast('max');
+      if (!planAllows('calls', 'max')) return lockToast('max');
       if (!canCall()) return callsRefused();
       if (!personCanCall(state.dm.uid)) return toast('Calls are not available for that account.');
       window.NokvethCalls.start(state.dm.uid, state.dm.name, 'audio');
     });
     $('#dmVideo').addEventListener('click', function () {
       if (!state.dm.uid || !window.NokvethCalls) return;
-      if (!tierAtLeast('max')) return lockToast('max');
+      if (!planAllows('calls', 'max')) return lockToast('max');
       if (!canCall()) return callsRefused();
       if (!personCanCall(state.dm.uid)) return toast('Calls are not available for that account.');
       window.NokvethCalls.start(state.dm.uid, state.dm.name, 'video');
@@ -5768,12 +5784,12 @@
 
     /* the schedule buttons of the other two composers */
     $('#scheduleBtn').addEventListener('click', function (ev) {
-      if (!tierAtLeast('pro')) return lockToast('pro');
+      if (!planAllows('schedule', 'pro')) return lockToast('pro');
       hintOnce('schedule', window.NokvethI18n.t('hint.schedule'), ev.currentTarget);
       openScheduleDialog({ input: $('#input'), media: state.pendingMedia, clearMedia: clearPendingMedia });
     });
     $('#dmScheduleBtn').addEventListener('click', function (ev) {
-      if (!tierAtLeast('pro')) return lockToast('pro');
+      if (!planAllows('schedule', 'pro')) return lockToast('pro');
       hintOnce('schedule', window.NokvethI18n.t('hint.schedule'), ev.currentTarget);
       openScheduleDialog({ input: $('#dmInput') });
     });

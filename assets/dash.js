@@ -715,7 +715,11 @@
   function paintPlans() {
     var body = $('#dashBody');
     if (window.NokvethPlans) {
-      window.NokvethPlans.render({ body: body, backend: backend(), toast: toast, esc: esc });
+      window.NokvethPlans.render({
+        body: body, backend: backend(), toast: toast, esc: esc,
+        accounts: function () { return (state().accounts || []); },
+        refreshAccounts: function () { if (D.api.refreshAccounts) D.api.refreshAccounts(); }
+      });
       return;
     }
     body.innerHTML = empty('The plans panel did not load.', 'Reload the page and open it again.');
