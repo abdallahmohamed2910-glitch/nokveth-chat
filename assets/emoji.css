@@ -1,0 +1,74 @@
+/* ---- the composer emoji picker -------------------------------------------
+   One popover for the room and for a private thread. It is drawn above the
+   button that opened it, sized to the phone it is on, and its cells are big
+   enough for a thumb: the same rule the rest of the site follows. */
+.emoji-pop {
+  position: fixed;
+  z-index: 60;
+  width: min(326px, calc(100vw - 20px));
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 8px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: emoji-in 120ms ease-out;
+}
+@keyframes emoji-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.emoji-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.emoji-tabs::-webkit-scrollbar { display: none; }
+.emoji-tab {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 30px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: .62;
+}
+.emoji-tab:hover { background: var(--hover, rgba(127, 127, 127, .14)); opacity: 1; }
+.emoji-tab.on { opacity: 1; background: var(--mcs, rgba(225, 29, 46, .16)); }
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  max-height: min(232px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.emoji-cell {
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  font-size: 21px;
+  line-height: 1;
+  height: 36px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.emoji-cell:hover,
+.emoji-cell:focus-visible { background: var(--hover, rgba(127, 127, 127, .14)); }
+.emoji-cell:active { transform: scale(.92); }
+.emoji-btn { font-size: 16px; }
+@media (max-width: 420px) {
+  .emoji-grid { grid-template-columns: repeat(7, 1fr); }
+  .emoji-cell { height: 38px; font-size: 22px; }
+}
