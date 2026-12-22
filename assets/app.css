@@ -1404,6 +1404,8 @@ svg.ic { width: 16px; height: 16px; flex: none; display: block; }
   flex-direction: column;
   min-height: 0;
   height: 100%;
+  /* the "new messages" button sits at the bottom of the thread it belongs to */
+  position: relative;
 }
 .dm-view[hidden] { display: none; }
 #dmMessages, #ownerMessages { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 16px; }
@@ -4761,3 +4763,20 @@ body.gal-open { overflow: hidden; }
 }
 /* the unread pill and the bin must not sit on top of each other */
 .dm-thread .unread-badge { margin-inline-end: 22px; }
+
+/* the alerts row: one honest line about this device, next to the alerts switch */
+.push-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 6px 12px 8px; margin: 0;
+  font-size: 12px; line-height: 1.45; color: var(--muted, #9a9aa2);
+}
+.push-row[hidden] { display: none; }
+.push-row .push-text { white-space: pre-line; }
+.push-dot {
+  flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%;
+  background: #8a8a93;
+}
+.push-dot.ok { background: #34c759; }
+.push-dot.warn { background: #f0b429; }
+.push-dot.bad { background: #f05252; }
+#pushTestBtn:disabled { opacity: .5; cursor: default; }

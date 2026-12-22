@@ -7,8 +7,9 @@
  *   GET    /vapid    the VAPID public key (the browser needs it to subscribe)
  *   POST   /sub      store one device subscription for the signed-in account
  *   DELETE /sub      forget one device (also happens by itself on 404/410)
+ *   GET    /me       how many devices this account has on the relay
  *   POST   /notify   after a message or a call: fan a push out to the people
- *                    it is for
+ *                    it is for (kind "test" wakes only the caller)
  *
  * No secret of the owner's is used anywhere. The Firebase ID token the client
  * already holds is checked against Google's public signing keys, and the
@@ -337,6 +338,19 @@ async function planFor(env, kind, body, uid, token) {
       topic: 'room-' + body.roomId
     };
   }
+  /* a push to the caller's own devices, so the path can be proved from one
+     phone: nothing is read from Firestore and nobody else is woken */
+  if (kind === 'test') {
+    const ar = body.lang !== 'en';
+    return {
+      to: [uid],
+      title: ar ? 'إشعار تجريبي' : 'Test notification',
+      body: ar ? 'لو الإشعار ده وصل، الإشعارات شغالة على الجهاز ده.' : 'If this arrived, push works on this device.',
+      data: { test: true },
+      urgency: 'normal',
+      topic: 'test-' + String(uid).slice(-10)
+    };
+  }
   if (kind === 'call') {
     const call = await fsGet(env, 'calls/' + encodeURIComponent(body.callId), token);
     if (!call || call.data.callerUid !== uid) throw new HttpError(403, 'not_your_call');
@@ -438,9 +452,19 @@ async function subsOf(env, uid) {
   return out;
 }
 
+/* RFC 8030 §5.4: the Topic header may carry at most 32 characters from the
+   URL-safe base64 alphabet, and a push service MUST answer 400 to anything
+   longer. A conversation id is two 28-character uids, so "dm-<convId>" is 60
+   characters and FCM rejected every private-message push with it. The topic is
+   only a collapse key, so a hash of it is the same key, short enough. */
+async function topicFor(name) {
+  const h = await sha256hex('nokveth:' + String(name || 'push'));
+  return h.slice(0, 32);
+}
+
 async function sendOne(env, rec, plan) {
   const payload = { title: plan.title, body: plan.body, data: plan.data, tag: plan.topic };
-  const headers = await vapidHeaders(env, rec.endpoint, plan.urgency, plan.topic);
+  const headers = await vapidHeaders(env, rec.endpoint, plan.urgency, await topicFor(plan.topic));
   const body = await encryptPayload(payload, rec.keys.p256dh, rec.keys.auth);
   const res = await fetch(rec.endpoint, { method: 'POST', headers, body });
   return { status: res.status, gone: res.status === 404 || res.status === 410 };
@@ -519,6 +543,14 @@ export default {
         const endpoint = String(body.endpoint || (body.subscription && body.subscription.endpoint) || '');
         await dropSub(env, who.uid, endpoint);
         return json({ ok: true }, 200, cors);
+      }
+
+      /* how many devices this account has on the relay: the app shows it, so
+         "is it even subscribed" has an answer */
+      if (request.method === 'GET' && route === '/me') {
+        const who = await verifyIdToken(bearer(request), env);
+        const subs = await subsOf(env, who.uid);
+        return json({ ok: true, uid: who.uid, devices: subs.length }, 200, cors);
       }
 
       if (request.method === 'POST' && route === '/notify') {

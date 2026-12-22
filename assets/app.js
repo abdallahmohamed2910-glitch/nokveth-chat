@@ -68,6 +68,10 @@
     knownIds: {},
     olderBusy: false,
     atBottom: true,
+    dmAtBottom: true,
+    dmUnread: 0,
+    roomAtBottom: true,
+    roomUnread: 0,
     unread: 0,
     seenIds: {},
     titleUnread: 0,
@@ -1337,13 +1341,19 @@
       : state.backend.loadMessages({ limit: PAGE }).then(function (p) { return p.messages; });
 
     fetchPage.then(function (page) {
-      var follow = state.atBottom;
+      /* asked of the screen itself, not of a flag that a missed scroll event
+         can leave behind: at the end of the room, the newest message is shown
+         without anybody having to scroll */
+      var follow = state.atBottom || nearBottom($('#messages'));
       var fresh = (page || []).filter(function (m) { return !state.knownIds[m.id]; });
       mergeMessages(page);
       fresh.forEach(function (m) { state.knownIds[m.id] = true; });
       return renderMessages({ keepScroll: !follow }).then(function () {
         if (follow) {
           scrollToBottom();
+          /* a picture that lands a moment later is taller than its box: stay
+             on the newest message until the height stops moving */
+          setTimeout(function () { if (state.atBottom) scrollToBottom(); }, 250);
         } else if (fresh.length) {
           state.unread += fresh.length;
           showJump(state.unread);
@@ -1514,6 +1524,33 @@
     var el = $('#messages');
     return el.scrollHeight - el.scrollTop - el.clientHeight < 160;
   }
+  /* the same question for any chat: the room, a private thread, a user room */
+  function nearBottom(el) {
+    if (!el) return true;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+  }
+  function pinToBottom(el) { if (el) el.scrollTop = el.scrollHeight; }
+  function jumpLabel(count) {
+    var many = window.NokvethI18n.t('msg.newMessages');
+    var one = window.NokvethI18n.t('msg.newMessage');
+    return count > 1 ? (count + ' ' + many) : one;
+  }
+  /* the private thread and a user room each carry their own small button,
+     for the same reason the room has one: scrolled up, reading stays put */
+  function showFeedJump(id, count) {
+    var btn = document.getElementById(id);
+    if (!btn) return;
+    btn.textContent = jumpLabel(count);
+    btn.hidden = false;
+  }
+  function hideFeedJump(id) {
+    var btn = document.getElementById(id);
+    if (btn) btn.hidden = true;
+  }
+  function showDmJump(count) { state.dmUnread = count; showFeedJump('dmJumpLatest', count); }
+  function hideDmJump() { state.dmUnread = 0; hideFeedJump('dmJumpLatest'); }
+  function showRoomJump(count) { state.roomUnread = count; showFeedJump('roomJumpLatest', count); }
+  function hideRoomJump() { state.roomUnread = 0; hideFeedJump('roomJumpLatest'); }
   function scrollToBottom() {
     var el = $('#messages');
     el.scrollTop = el.scrollHeight;
@@ -1524,9 +1561,7 @@
     var btn = $('#jumpLatest');
     if (!btn) return;
     /* the words come from the dictionary, with the number in front */
-    var many = window.NokvethI18n.t('msg.newMessages');
-    var one = window.NokvethI18n.t('msg.newMessage');
-    btn.textContent = count > 1 ? (count + ' ' + many) : one;
+    btn.textContent = jumpLabel(count);
     btn.hidden = false;
   }
   function hideJump() {
@@ -3094,13 +3129,20 @@
   function renderDM() {
     var box = $('#dmList');
     if (!box) return;
+    var scroller = $('#dmMessages');
+    /* the same rule as the room: follow the newest message at the end, hold
+       the reading position when the person has scrolled up */
+    var follow = state.dmAtBottom !== false && nearBottom(scroller);
+    var keep = scroller ? scroller.scrollTop : 0;
     var rows = mergedFeed(state.dm.messages, dueAsMessages(state.sched.dmDue)).map(dmMsgHtml).join('');
     if (blockedUid(state.dm.uid)) {
       rows += '<div class="dm-empty dm-blocked-note">You blocked this person. Their private messages cannot reach you; what they say in the room still shows, and so does yours.</div>';
     }
     box.innerHTML = rows || '<div class="dm-empty">No private messages yet. Say hello.</div>';
-    var scroller = $('#dmMessages');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    if (scroller) {
+      if (follow) { pinToBottom(scroller); hideDmJump(); }
+      else scroller.scrollTop = keep;
+    }
   }
 
   function openDM(uid, name, opts) {
@@ -3112,6 +3154,8 @@
       : null;
     state.dm = { open: true, uid: uid, name: name, convId: opts.convId || '', messages: [], unsub: null,
       readOnly: !!opts.readOnly, readAt: seed ? (seed.otherReadAt || 0) : 0 };
+    state.dmAtBottom = true;
+    hideDmJump();
     $('#dmName').textContent = name;
     $('#dmSub').textContent = opts.readOnly ? 'Owner view · they cannot see that you opened this' : 'Private conversation';
     var dmAv = $('#dmAvatar');
@@ -3153,8 +3197,12 @@
         state.backend.markConversationRead(opts.convId, seedThread ? (seedThread.lastAt || 0) : 0);
       }
       state.dm.unsub = state.backend.onDirectMessages(opts.convId, function (list) {
+        var before = (state.dm.messages || []).length;
+        var follow = state.dmAtBottom !== false && nearBottom($('#dmMessages'));
         state.dm.messages = list || [];
         renderDM();
+        var added = Math.max(0, (list || []).length - before);
+        if (added && !follow) showDmJump(state.dmUnread + added);
         noteDmArrivals(list, { convId: opts.convId, uid: state.dm.uid, name: state.dm.name });
         if (!state.dm.readOnly && state.dm.open && state.dm.convId === opts.convId
             && state.backend.markConversationRead) {
@@ -3174,8 +3222,12 @@
         state.backend.markConversationRead(convId, seed ? (seed.lastAt || 0) : 0);
       }
       state.dm.unsub = state.backend.onDirectMessages(convId, function (list) {
+        var before = (state.dm.messages || []).length;
+        var follow = state.dmAtBottom !== false && nearBottom($('#dmMessages'));
         state.dm.messages = list || [];
         renderDM();
+        var added = Math.max(0, (list || []).length - before);
+        if (added && !follow) showDmJump(state.dmUnread + added);
         noteDmArrivals(list, { convId: convId, uid: state.dm.uid, name: state.dm.name });
         /* a message that arrives while the thread is open counts as read, so
            the badge clears on this side without a reload */
@@ -3311,6 +3363,68 @@
     if (label) label.textContent = Lock && Lock.isEnabled() ? 'App lock on' : 'App lock';
   }
 
+  /* ---------------- the alerts row ----------------
+     "The notifications do not work" has four possible reasons on a phone: the
+     browser refuses them, the device never subscribed, the relay never stored
+     the device, or the push service drops the message. The row says which one
+     is true, and the button beside it runs the whole path once. */
+  function paintPushRow() {
+    var row = $('#pushRow');
+    var Push = window.NokvethPush;
+    if (!row || !Push || !Push.status) return;
+    var s = Push.status();
+    var dot = $('#pushDot');
+    var text = $('#pushText');
+    var btn = $('#pushTestBtn');
+    row.hidden = false;
+    if (dot) dot.className = 'push-dot ' + (s.level || '');
+    if (text) text.textContent = s.text || '';
+    if (btn) btn.hidden = !s.canTest;
+  }
+
+  function showLocalTestAlert() {
+    if (!navigator.serviceWorker) return;
+    var Push = window.NokvethPush;
+    var lang = (window.NokvethI18n && window.NokvethI18n.lang && window.NokvethI18n.lang()) || 'ar';
+    var body = lang === 'en'
+      ? 'A local alert from this device. If you can see this, the permission and the service worker are fine.'
+      : 'تنبيه محلي من الجهاز ده. لو شايفه، يبقى السماح والـservice worker تمام.';
+    navigator.serviceWorker.ready.then(function (reg) {
+      try {
+        reg.showNotification('Nokveth Chat', {
+          body: body,
+          tag: 'nokveth-test',
+          icon: 'icons/icon-192.png',
+          badge: 'favicon-32.png',
+          data: { test: true },
+          silent: false
+        });
+      } catch (e) {}
+    }).catch(function () {});
+  }
+
+  function wirePushRow() {
+    var btn = $('#pushTestBtn');
+    if (!btn || state.pushRowWired) return;
+    state.pushRowWired = true;
+    btn.addEventListener('click', function () {
+      var Push = window.NokvethPush;
+      if (!Push) return;
+      btn.disabled = true;
+      /* the local alert first: it needs no network and proves this device
+         shows notifications at all */
+      showLocalTestAlert();
+      var done = function (res) {
+        btn.disabled = false;
+        if (Push.setTest) Push.setTest(res);
+        paintPushRow();
+        if (Push.check) Push.check().then(paintPushRow).catch(function () {});
+      };
+      if (Push.test) Push.test().then(done, function () { done({ ok: false, code: 'network' }); });
+      else done({ ok: false, code: 'unsupported' });
+    });
+  }
+
   function wireLockAndAlerts() {
     var Lock = window.NokvethLock;
     var Notify = window.NokvethNotify;
@@ -3339,8 +3453,17 @@
         getUid: function () { return state.backend && state.backend.session && state.backend.session.uid; },
         getIdToken: function () { return state.backend.idToken(); },
         lang: (window.NokvethI18n && window.NokvethI18n.lang && window.NokvethI18n.lang()) || 'ar'
-      }).catch(function () {});
+      }).then(function () {
+        paintPushRow();
+        /* ask the relay how many devices it really holds: a subscription that
+           the browser made but the relay never stored looks identical from
+           here, and that is exactly the case worth showing */
+        if (window.NokvethPush && window.NokvethPush.check) {
+          window.NokvethPush.check().then(paintPushRow).catch(function () {});
+        }
+      }).catch(function () { paintPushRow(); });
     }
+    wirePushRow();
 
     if (Notify && !state.notifyReady) {
       state.notifyReady = true;
@@ -3357,7 +3480,12 @@
         btn.addEventListener('click', function () {
           Notify.ask().then(function (res) {
             btn.hidden = true;
-            if (res === 'granted' && window.NokvethPush) window.NokvethPush.enable().catch(function () {});
+            if (res === 'granted' && window.NokvethPush) {
+              window.NokvethPush.enable().then(function () {
+                paintPushRow();
+                window.NokvethPush.check().then(paintPushRow).catch(function () {});
+              }).catch(function () { paintPushRow(); });
+            }
             if (res === 'granted') toast('Alerts are on for this device.');
             else if (res === 'denied') toast('Alerts stay off. You can change that in the browser settings.');
           });
@@ -3371,6 +3499,7 @@
         if (document.hidden) return;
         clearTitle();
         paintBadge();
+        paintPushRow();
         var b = $('#notifyBtn');
         if (b && window.NokvethNotify) b.hidden = !window.NokvethNotify.shouldOffer();
       };
@@ -4303,6 +4432,50 @@
 
     $('#jumpLatest').addEventListener('click', function () { scrollToBottom(); });
 
+    /* a private thread and a user room behave like the room: the view follows
+       the newest message at the end, and holds still with a counter when the
+       person is reading further up */
+    var dmScroller = $('#dmMessages');
+    if (dmScroller) {
+      dmScroller.addEventListener('scroll', function () {
+        state.dmAtBottom = nearBottom(dmScroller);
+        if (state.dmAtBottom) hideDmJump();
+      });
+    }
+    var dmJump = $('#dmJumpLatest');
+    if (dmJump) dmJump.addEventListener('click', function () {
+      pinToBottom($('#dmMessages'));
+      state.dmAtBottom = true;
+      hideDmJump();
+    });
+    var roomScroller = $('#roomMsgs');
+    if (roomScroller) {
+      roomScroller.addEventListener('scroll', function () {
+        state.roomAtBottom = nearBottom(roomScroller);
+        if (state.roomAtBottom) hideRoomJump();
+      });
+    }
+    var roomJump = $('#roomJumpLatest');
+    if (roomJump) roomJump.addEventListener('click', function () {
+      pinToBottom($('#roomMsgs'));
+      state.roomAtBottom = true;
+      hideRoomJump();
+    });
+
+    /* a picture or a video grows its box after it decodes: a chat that is
+       following the end has to keep following it, or the newest message ends
+       up just below the fold */
+    ['messages', 'dmMessages', 'roomMsgs'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('load', function (ev) {
+        if (!ev.target || ev.target.tagName !== 'IMG') return;
+        if (id === 'messages') { if (state.atBottom) scrollToBottom(); return; }
+        if (id === 'dmMessages') { if (state.dmAtBottom !== false) pinToBottom(el); return; }
+        if (state.roomAtBottom !== false) pinToBottom(el);
+      }, true);
+    });
+
     /* a background tab can miss the tail of a live update: refresh when it
        comes back, and follow the newest message if the reader was at the end */
     function refreshOnReturn() {
@@ -4959,11 +5132,16 @@
     var box = $('#roomMsgList');
     if (!box) return;
     var room = state.room.data;
+    var scroller = $('#roomMsgs');
+    var follow = state.roomAtBottom !== false && nearBottom(scroller);
+    var keep = scroller ? scroller.scrollTop : 0;
     var feed = mergedFeed(state.room.messages, dueAsMessages(state.room.due));
     box.innerHTML = feed.map(roomMsgHtml).join('') ||
       '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>';
-    var scroller = $('#roomMsgs');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    if (scroller) {
+      if (follow) { pinToBottom(scroller); hideRoomJump(); }
+      else scroller.scrollTop = keep;
+    }
     paintSchedChips();
   }
 
@@ -4973,6 +5151,8 @@
     if (state.dm.open) closeDM();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
     state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null };
+    state.roomAtBottom = true;
+    hideRoomJump();
     $('#roomView').hidden = false;
     $('.chat').classList.add('dm-open');
     $('#sidebar').classList.remove('open');
@@ -4988,8 +5168,12 @@
       renderRoomsSide();
     }));
     state.room.unsubs.push(state.backend.onRoomMessages(id, function (list) {
+      var before = (state.room.messages || []).length;
+      var follow = state.roomAtBottom !== false && nearBottom($('#roomMsgs'));
       state.room.messages = list || [];
       renderRoom();
+      var added = Math.max(0, (list || []).length - before);
+      if (added && !follow) showRoomJump(state.roomUnread + added);
     }));
     state.room.unsubs.push(state.backend.onScheduledDue(target, function (list) {
       state.room.due = list || [];

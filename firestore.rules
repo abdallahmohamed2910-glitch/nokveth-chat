@@ -1,6 +1,11 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules (v16, security review fixes)
+// Nokveth Chat — Firestore security rules (v17)
+//   v17  adds one statement to conversations/: clearing your own unread
+//        counter, touching nothing else. The v16 update rule tied every
+//        write to the preview's author, so a read mark was refused
+//        whenever the last message came from the other person — the
+//        badge stayed on. See R5 below.
 // ===========================================================================
 // This file replaces firestore.rules. The original is untouched.
 //
@@ -742,6 +747,23 @@ service cloud.firestore {
             || request.resource.data.get('lastAuthor', '') == myName())
         // a read mark can only ever be written for yourself, so neither side
         // can fake the other's "seen"
+        && request.resource.data.get('reads', {}).diff(resource.data.get('reads', {}))
+             .affectedKeys().hasOnly([request.auth.uid])
+        // the owner leaves no read trace, not even in a thread of his own
+        && !(isOwner()
+             && request.resource.data.get('reads', {}) != resource.data.get('reads', {}));
+      /* R5 — clearing your own unread counter is its own statement, because the
+         one above ties every write to the preview's author: it refused a read
+         mark whenever the last message came from the other person, which is
+         exactly when a badge needs clearing. This one touches nothing but my
+         own two entries, so it cannot dress up a preview line (V15) and cannot
+         move anybody else's counter. */
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && guestOk(resource.data.members)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unread', 'reads'])
+        && request.resource.data.get('unread', {}).diff(resource.data.get('unread', {}))
+             .affectedKeys().hasOnly([request.auth.uid])
         && request.resource.data.get('reads', {}).diff(resource.data.get('reads', {}))
              .affectedKeys().hasOnly([request.auth.uid])
         // the owner leaves no read trace, not even in a thread of his own

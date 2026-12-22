@@ -1392,9 +1392,11 @@
       if (this._readMarks[convId] === lastAt) return Promise.resolve();
       this._readMarks[convId] = lastAt;
     }
-    /* the owner never leaves a trace: no read state is written for him, so
-       the other side cannot tell that he opened a thread */
-    if (this.session.admin) return Promise.resolve();
+    /* The owner leaves no read trace: no read mark is written for him, so the
+       other side cannot tell that he opened a thread. His own unread counter
+       is a private number on his own screen, not a trace, so it is still
+       cleared — before this the badge on his sidebar could never go away. */
+    var noTrace = !!this.session.admin;
     var me = this.session.uid;
     var ref = fs.doc(this.db, 'conversations', convId);
     return fs.runTransaction(this.db, function (tx) {
@@ -1403,6 +1405,13 @@
         var v = snap.data() || {};
         var unread = Object.assign({}, v.unread || {});
         var reads = Object.assign({}, v.reads || {});
+        if (noTrace) {
+          /* only my own counter, and only when there is something to clear */
+          if (!unread[me]) return;
+          unread[me] = 0;
+          tx.update(ref, { unread: unread });
+          return;
+        }
         /* nothing to mark when my counter is already zero and no message
            landed after my last read mark */
         var fresh = (v.lastAt || 0) > readMillis(reads[me]);

@@ -221,6 +221,30 @@ const rc = await r.json();
 ok('room call reaches the other members', r.status === 200 && rc.people >= 1, JSON.stringify(rc));
 ok('a room call says who opened it', /فتح مكالمة/.test(pushes[pushes.length - 1].payload.body), pushes[pushes.length - 1].payload.body);
 
+console.log('topic length (RFC 8030 5.4)');
+/* a real conversation id is two 28-character uids, so "dm-<convId>" is 60
+   characters and FCM answers 400 to a Topic over 32: every private-message
+   push was dropped at the push service before it could reach a phone. */
+const conv = 'PFs2SwBkwGOUlOq1bmOnMzRZH8G2_xYz9QwErTyUiOpAsDfGhJkLzXcV';
+fs['conversations/' + conv + '/messages/big1'] = { uid: 'u1', to: 'u2', author: 'Abd', text: 'long topic' };
+r = await call('POST', '/notify', { kind: 'dm', convId: conv, msgId: 'big1' }, t1);
+const bigPush = pushes[pushes.length - 1];
+ok('the Topic header fits in 32 characters', /^[A-Za-z0-9_-]{1,32}$/.test(bigPush.headers.Topic || ''),
+  bigPush.headers.Topic + ' (' + String(bigPush.headers.Topic || '').length + ')');
+ok('and the message still arrives', bigPush.payload.body === 'long topic', bigPush.payload.body);
+
+console.log('a test push to the caller only');
+r = await call('POST', '/notify', { kind: 'test', lang: 'en' }, t2);
+const testOut = await r.json();
+ok('accepted, one person', r.status === 200 && testOut.people === 1, JSON.stringify(testOut));
+ok('it reaches the caller device', pushes[pushes.length - 1].payload.data.test === true);
+ok('and says it is a test', /push works/.test(pushes[pushes.length - 1].payload.body), pushes[pushes.length - 1].payload.body);
+
+console.log('how many devices the relay holds');
+const meOut = await (await call('GET', '/me', null, t2)).json();
+ok('one device for u2', meOut.devices === 1, JSON.stringify(meOut));
+ok('no token -> 401', (await call('GET', '/me')).status === 401);
+
 console.log('dead devices');
 deadEndpoint = sub.endpoint;
 r = await call('POST', '/notify', { kind: 'dm', convId: 'c1', msgId: 'm1' }, t1);

@@ -137,6 +137,11 @@
       <button class="side-link" id="upgradeBtn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.8-4.5 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.3 9.4l6.1-.8z"/></svg> <span data-i18n="side.upgrade">Upgrade plan</span></button>
       <button class="side-link" id="lockBtn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg> <span id="lockLabel">App lock</span></button>
       <button class="side-link" id="notifyBtn" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5H4.5S6 13 6 9z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg> <span data-i18n="side.alerts">Turn on alerts</span></button>
+      <div class="push-row" id="pushRow" hidden>
+        <span class="push-dot" id="pushDot" aria-hidden="true"></span>
+        <span class="push-text" id="pushText"></span>
+      </div>
+      <button class="side-link" id="pushTestBtn" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5H4.5S6 13 6 9z"/><path d="M9.5 19.5l2 2 3.5-4"/></svg> <span data-i18n="side.pushTest">Send a test alert</span></button>
     </div>
 
     <div class="me-chip">
@@ -324,6 +329,7 @@
       <div class="messages" id="dmMessages">
         <div id="dmList"></div>
       </div>
+      <button type="button" class="jump-latest" id="dmJumpLatest" hidden data-i18n="msg.newMessages">New messages ↓</button>
       <form class="composer" id="dmComposer">
         <button type="button" class="icon-btn attach-btn" id="dmAttach" title="Send a photo or video" aria-label="Send a photo or video"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <div class="input-wrap">
@@ -349,6 +355,7 @@
       <div class="messages" id="roomMsgs">
         <div id="roomMsgList"></div>
       </div>
+      <button type="button" class="jump-latest" id="roomJumpLatest" hidden data-i18n="msg.newMessages">New messages ↓</button>
       <div class="recording" id="roomRecBar" hidden>
         <span class="rec-dot"></span>
         <span id="roomRecTime">0:00</span>
