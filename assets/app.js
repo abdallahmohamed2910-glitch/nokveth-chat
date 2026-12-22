@@ -39,7 +39,8 @@
     block: svgIcon('<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>'),
     unblock: svgIcon('<path d="M9 10l-5 4 5 4"/><path d="M4 14h9a7 7 0 0 0 7-7"/>'),
     pinSmall: svgIcon('<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/>'),
-    lock: svgIcon('<rect x="4" y="10" width="16" height="10" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>')
+    lock: svgIcon('<rect x="4" y="10" width="16" height="10" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>'),
+    check: svgIcon('<path d="M5 12.5l4.5 4.5L19 7"/>')
   };
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -866,58 +867,100 @@
     }
     var root = $('#modalRoot');
     var mine = myTier();
+    var ar = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
+    function L(en, arabic) { return ar ? arabic : en; }
+    var cards = PLANS.map(function (p) {
+      var current = p.id === mine;
+      var own = (window.NokvethPlans && window.NokvethPlans.planFor) ? window.NokvethPlans.planFor(p.id) : null;
+      var feats = (own && own.features && own.features.length)
+        ? own.features.slice()
+        : p.features.concat(p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []);
+      var price = (own && own.price != null && own.price !== '') ? own.price : p.price;
+      var per = (own && own.per) ? own.per : p.per;
+      /* Pro and Pro Max are built on the plan below them, so the card says so
+         once instead of repeating the whole list */
+      if (p.id === 'pro') feats.unshift(L('Everything in Free', 'كل اللي في Free'));
+      if (p.id === 'max') feats.unshift(L('Everything in Pro', 'كل اللي في Pro'));
+      return '<article class="pcard' + (p.best ? ' best' : '') + (current ? ' current' : '') + '">' +
+        (p.best ? '<span class="pcard-badge">' + L('Recommended', 'موصى به') + '</span>' : '') +
+        '<h4 class="pcard-name"' + (p.id === 'free' ? '' : ' data-no-i18n') + '>' + esc(p.name) + '</h4>' +
+        '<p class="pcard-tag">' + esc(p.tagline) + '</p>' +
+        '<div class="pcard-price"><strong>' + esc(price) + '</strong>' +
+          '<span class="pcard-cur">' + L('EGP', 'جنيه') + '</span>' +
+          '<span class="pcard-per">' + esc(per) + '</span></div>' +
+        (current
+          ? '<button type="button" class="pcard-btn ghost" disabled>' + L('Your current plan', 'خطتك الحالية') + '</button>'
+          : '<button type="button" class="pcard-btn' + (p.best ? ' primary' : '') + '" data-plan="' + p.id + '">' +
+            L('Subscribe now', 'اشترك الآن') + '</button>') +
+        '<ul class="pcard-feats">' + feats.map(function (f) {
+          var label = typeof f === 'string' ? f : f[0];
+          return '<li><span class="pcard-ic" aria-hidden="true">' + ICON.check + '</span>' + esc(label) + '</li>';
+        }).join('') + '</ul>' +
+        '</article>';
+    }).join('');
+
     root.innerHTML =
-      '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal">' +
-      '<div class="modal-head"><h3>Upgrade your plan</h3>' +
+      '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal v2">' +
+      '<div class="modal-head"><h3>' + L('Upgrade your plan', 'ترقية الخطة') + '</h3>' +
       '<button class="icon-btn" id="upClose" aria-label="Close">\u2715</button></div>' +
-      '<div class="modal-body"><p class="plans-lead">Pick the plan that fits. The owner turns it on for your account; nothing is paid here.</p>' +
-      '<div class="plans">' +
-      PLANS.map(function (p) {
-        var current = p.id === mine;
-        var own = (window.NokvethPlans && window.NokvethPlans.planFor) ? window.NokvethPlans.planFor(p.id) : null;
-        var feats = (own && own.features && own.features.length)
-          ? own.features
-          : p.features.concat(p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []);
-        var price = (own && own.price != null && own.price !== '') ? own.price : p.price;
-        var per = (own && own.per) ? own.per : p.per;
-        return '<div class="plan' + (p.best ? ' best' : '') + (current ? ' current' : '') + '">' +
-          (p.best ? '<span class="plan-badge">Best</span>' : '') +
-          /* Pro and Pro Max are brand names and stay as they are; Free is a
-             word, and an Arabic page says مجاني */
-          '<h4' + (p.id === 'free' ? '' : ' data-no-i18n') + '>' + esc(p.name) + '</h4>' +
-          '<p class="plan-tag">' + esc(p.tagline) + '</p>' +
-          /* each word in its own element, so the dictionary can translate
-             "EGP" and "a year" without swallowing the whole line */
-          '<div class="plan-price"><strong>' + esc(price) + '</strong> <span>EGP</span>' +
-          '<span class="per"> <span>/</span> ' + esc(per) + '</span></div>' +
-          '<ul class="plan-feats">' + feats.map(function (f) {
-            var label = typeof f === 'string' ? f : f[0];
-            var on = typeof f === 'string' ? true : !!f[1];
-            /* the mark sits in its own element, so the words next to it are
-               a whole sentence the dictionary can translate */
-            return '<li class="' + (on ? 'yes' : 'no') + '"><span class="plan-mark">' +
-              (on ? '\u2713' : ICON.lock) + '</span> ' + esc(label) + '</li>';
-          }).join('') + '</ul>' +
-          (current
-            ? '<button type="button" class="btn ghost plan-btn" disabled>Your current plan</button>'
-            : '<button type="button" class="btn primary plan-btn" data-plan="' + p.id + '">Ask for this plan</button>') +
-          '</div>';
-      }).join('') +
-      '</div></div></div></div>';
+      '<div class="modal-body">' +
+      '<p class="plans-lead">' + L('Pick the plan that fits. The owner turns it on for your account; nothing is paid here.',
+        'اختار الباقة اللي تناسبك. المالك هو اللي بيفعّلها على حسابك، ومفيش دفع على الموقع.') + '</p>' +
+      '<div class="pcards">' + cards + '</div>' +
+      '<p class="pcard-legal">' + L('Prices are in Egyptian pounds. A request goes to the owner, and he answers you in a private chat.',
+        'الأسعار بالجنيه المصري. الطلب بيوصل للمالك، وهو بيرد عليك في الخاص.') + '</p>' +
+      '</div></div></div>';
 
     $('#upClose').addEventListener('click', closeModal);
     $('#upScrim').addEventListener('click', function (ev) { if (ev.target.id === 'upScrim') closeModal(); });
     root.querySelectorAll('[data-plan]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var plan = btn.getAttribute('data-plan');
-        closeModal();
-        askOwnerForPlan(plan);
+        askForPlan(plan, btn);
       });
     });
     if (focusTier === 'max') {
-      var best = root.querySelector('.plan.best');
+      var best = root.querySelector('.pcard.best');
       if (best) best.classList.add('focus');
     }
+  }
+
+  /* ---- asking for a plan ------------------------------------------------
+     One tap sends the request down the path that already exists: a request
+     document for this account and one message in it, which is what the
+     owner's dashboard lists and answers. The name on it is the account's own
+     name (the rules check it), and the words name the plan.
+     A second ask for the same plan is refused for a day, on this device. */
+  var PLAN_NAMES = { free: 'Free', pro: 'Pro', max: 'Pro Max' };
+  function askForPlan(plan, btn) {
+    if (!state.backend || !state.backend.sendRequestMessage) return toast('Not now.');
+    var ar = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
+    var key = 'nokveth.planask.' + plan;
+    var last = 0;
+    try { last = +(localStorage.getItem(key) || 0); } catch (e) {}
+    if (last && Date.now() - last < 86400000) {
+      return toast(ar ? 'بعتّ طلب للباقة دي النهاردة، استنى رد المالك.' : 'You asked for this plan today. Wait for the owner.');
+    }
+    var name = PLAN_NAMES[plan] || plan;
+    var who = (state.me && state.me.name) ? state.me.name : '';
+    var text = ar
+      ? ('عايز أرقّي خطتي لـ ' + name + (who ? ' — ' + who : ''))
+      : ('I would like to move to ' + name + (who ? ' — ' + who : ''));
+    if (btn) { btn.disabled = true; btn.textContent = ar ? 'بيتبعت…' : 'Sending…'; }
+    state.backend.sendRequestMessage(text).then(function () {
+      try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+      toast(ar ? 'طلبك وصل للمالك ✓' : 'Your request reached the owner.');
+      closeModal();
+    }).catch(function (err) {
+      if (btn) { btn.disabled = false; btn.textContent = ar ? 'اشترك الآن' : 'Subscribe now'; }
+      var m = (err && err.message) || '';
+      if (/already/i.test(m)) {
+        toast(ar ? 'عندك طلب مفتوح بالفعل — المالك هيرد عليك في الخاص.' : 'You already have a request open. The owner will answer you.');
+        try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+        return;
+      }
+      toast(friendlyError(err) || (ar ? 'الطلب مابعتش، جرّب تاني.' : 'The request did not go. Try again.'));
+    });
   }
 
   /* the request is written for them, and they send it themselves */
