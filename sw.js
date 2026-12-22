@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v48';
+var CACHE = 'nokveth-shell-v49';
 var SHELL = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ var SHELL = [
   './assets/i18n-literals.js',
   './assets/dash.js',
   './assets/plans-owner.js',
+  './assets/guard.js',
   './assets/config.js',
   './assets/firebase-backend.js',
   './assets/media.js',
@@ -58,26 +59,54 @@ self.addEventListener('activate', function (event) {
   );
 });
 
+/* a navigation is the one thing that must never be stale: the page is fetched
+   from the network first, so a new build is live on the next load, and the
+   cache is the fallback for offline and for slow connections */
+function networkFirst(event) {
+  return fetch(event.request).then(function (response) {
+    if (response && response.status === 200) {
+      var copy = response.clone();
+      caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
+    }
+    return response;
+  }).catch(function () {
+    return caches.match(event.request).then(function (hit) {
+      return hit || caches.match('./index.html');
+    });
+  });
+}
+
+/* everything else is a file that changes only when a build changes it: the
+   copy on the device is served at once and the network copy replaces it in the
+   background. The cache name carries the build, and the install step fills it
+   with that build's files, so a new version never mixes an old app.js with a
+   new index.html. */
+function staleWhileRevalidate(event) {
+  return caches.open(CACHE).then(function (cache) {
+    return cache.match(event.request).then(function (hit) {
+      var network = fetch(event.request).then(function (response) {
+        if (response && response.status === 200) cache.put(event.request, response.clone());
+        return response;
+      }).catch(function () { return hit; });
+      if (hit) {
+        try { event.waitUntil(network.catch(function () {})); } catch (e) {}
+        return hit;
+      }
+      return network;
+    });
+  });
+}
+
 self.addEventListener('fetch', function (event) {
   var url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
 
-  /* network first, so a new build is live on the next load; the cache is the
-     fallback for offline and for slow connections */
-  event.respondWith(
-    fetch(event.request).then(function (response) {
-      if (response && response.status === 200) {
-        var copy = response.clone();
-        caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
-      }
-      return response;
-    }).catch(function () {
-      return caches.match(event.request).then(function (hit) {
-        return hit || caches.match('./index.html');
-      });
-    })
-  );
+  var navigating = event.request.mode === 'navigate'
+    || /\/(index\.html)?$/.test(url.pathname)
+    || /\.html$/.test(url.pathname);
+
+  event.respondWith(navigating ? networkFirst(event) : staleWhileRevalidate(event));
 });
 
 /* ---------- push that arrives from outside ----------
