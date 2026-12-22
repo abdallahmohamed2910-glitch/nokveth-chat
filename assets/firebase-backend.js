@@ -1090,7 +1090,8 @@
   FirebaseBackend.prototype._presenceTarget = function () {
     var s = this.session;
     if (!s || !s.uid) return null;
-    if (this.isOwnerName(s.name) || s.guest) return null;
+    if (s.guest) return null;
+    if (this.ownerUid ? s.uid === this.ownerUid : this.isOwnerName(s.name)) return null;
     return this._fs.doc(this.db, 'presence', s.uid);
   };
 
@@ -1136,7 +1137,8 @@
       var now = Date.now(), names = [];
       snap.docs.forEach(function (d) {
         var v = d.data();
-        if (!v.name || self.isOwnerName(v.name)) return;
+        if (!v.name) return;
+        if (self.ownerUid ? d.id === self.ownerUid : self.isOwnerName(v.name)) return;
         if (v.ts && now - v.ts < ttl) names.push(v.name);
       });
       var list = Array.from(new Set(names));
