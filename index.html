@@ -7,6 +7,7 @@
 <title>Nokveth Chat</title>
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="manifest" href="manifest.json">
@@ -276,6 +277,7 @@
       <button type="button" class="icon-btn burn-btn" id="burnBtn" title="Burning message: opens once" aria-label="Burning message"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4.2 5 8.4a5 5 0 0 1-10 0C7 8.6 9.5 6.6 12 3z"/><path d="M12 20a2.6 2.6 0 0 0 2.6-2.6c0-1.6-2.6-4-2.6-4s-2.6 2.4-2.6 4A2.6 2.6 0 0 0 12 20z"/></svg></button>
       <button type="button" class="icon-btn" id="scheduleBtn" title="Send later" aria-label="Send later"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
         <button type="button" class="icon-btn whisper-btn" id="whisperBtn" title="Whisper to one person" aria-label="Whisper to one person"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button type="button" class="icon-btn emoji-btn" id="emojiBtn" title="Emoji" aria-label="Emoji"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
       <button type="submit" class="send-btn" id="sendBtn" data-i18n="composer.send">Send</button>
 
       <div class="recording" id="recording" hidden>
@@ -340,6 +342,7 @@
         <button type="button" class="icon-btn mic-btn" id="dmVoiceBtn" title="Record a voice note" aria-label="Record voice note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
         <button type="button" class="icon-btn" id="dmScheduleBtn" title="Send later" aria-label="Send later"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
         <button type="button" class="icon-btn burn-btn" id="dmBurnBtn" title="Burning message: opens once" aria-label="Burning message"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4.2 5 8.4a5 5 0 0 1-10 0C7 8.6 9.5 6.6 12 3z"/><path d="M12 20a2.6 2.6 0 0 0 2.6-2.6c0-1.6-2.6-4-2.6-4s-2.6 2.4-2.6 4A2.6 2.6 0 0 0 12 20z"/></svg></button>
+        <button type="button" class="icon-btn emoji-btn" id="dmEmojiBtn" title="Emoji" aria-label="Emoji"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
         <button type="submit" class="send-btn">Send</button>
       </form>
     </section>
@@ -472,27 +475,28 @@
 
 <input type="file" id="filePicker" hidden>
 
-<script src="assets/i18n-literals.js"></script>
-<script src="assets/i18n.js"></script>
-<script src="assets/config.js"></script>
-<script src="assets/stickers.js"></script>
-<script src="assets/firebase-backend.js"></script>
-<script src="assets/media.js"></script>
-<script src="assets/notify.js"></script>
-<script src="assets/push.js"></script>
-<script src="assets/lock.js"></script>
-  <script src="assets/dash.js"></script>
-  <script src="assets/plans-owner.js"></script>
-<script src="assets/recorder.js"></script>
-<script src="assets/calls.js"></script>
-<script src="assets/app.js"></script>
-<script src="assets/player.js"></script>
-<script src="assets/gallery.js"></script>
-<script src="assets/sound.js"></script>
-<script src="assets/splash.js"></script>
-<script src="assets/games.js"></script>
-<script src="assets/games-solo.js"></script>
-<script src="assets/games-online.js"></script>
-<script src="assets/games-owner.js"></script>
+<script defer src="assets/guard.js"></script>
+<script defer src="assets/i18n-literals.js"></script>
+<script defer src="assets/i18n.js"></script>
+<script defer src="assets/config.js"></script>
+<script defer src="assets/stickers.js"></script>
+<script defer src="assets/firebase-backend.js"></script>
+<script defer src="assets/media.js"></script>
+<script defer src="assets/notify.js"></script>
+<script defer src="assets/push.js"></script>
+<script defer src="assets/lock.js"></script>
+  <script defer src="assets/dash.js"></script>
+  <script defer src="assets/plans-owner.js"></script>
+<script defer src="assets/recorder.js"></script>
+<script defer src="assets/calls.js"></script>
+<script defer src="assets/app.js"></script>
+<script defer src="assets/player.js"></script>
+<script defer src="assets/gallery.js"></script>
+<script defer src="assets/sound.js"></script>
+<script defer src="assets/splash.js"></script>
+<script defer src="assets/games.js"></script>
+<script defer src="assets/games-solo.js"></script>
+<script defer src="assets/games-online.js"></script>
+<script defer src="assets/games-owner.js"></script>
 </body>
 </html>
