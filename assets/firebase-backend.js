@@ -43,10 +43,32 @@
     burn: false, contactOwner: true, pro: false
   };
   var PERM_NAMES = Object.keys(PERM_DEFAULTS);
-  function permsOf(raw, isOwner) {
+
+  /* Three plans, and the plan is what fills the switches. The switches are
+     still stored one by one, so the owner can change a single one afterwards
+     without touching the plan: the plan is a starting point, not a cage. */
+  var TIER_ORDER = { free: 0, pro: 1, max: 2 };
+  function tierOf(raw) {
+    return raw === 'pro' || raw === 'max' ? raw : 'free';
+  }
+  function permsForTier(tier) {
+    var t = tierOf(tier);
+    var out = {
+      chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
+      reply: true, reactions: true, contactOwner: true, 'private': true,
+      calls: false, whisper: false, burn: false, pro: false
+    };
+    if (t === 'pro' || t === 'max') { out.pro = true; out.whisper = true; out.burn = true; }
+    if (t === 'max') out.calls = true;
+    return out;
+  }
+  /* A guest is not a limited member: he is a person with one door. Inside
+     that door he may send anything, so every switch is open for him. What he
+     cannot reach is decided by the guest flag, not by the switches. */
+  function permsOf(raw, isOwner, guest) {
     var out = {};
     PERM_NAMES.forEach(function (k) {
-      out[k] = isOwner ? true : (raw && typeof raw[k] === 'boolean' ? raw[k] : PERM_DEFAULTS[k]);
+      out[k] = (isOwner || guest) ? true : (raw && typeof raw[k] === 'boolean' ? raw[k] : PERM_DEFAULTS[k]);
     });
     return out;
   }
@@ -283,8 +305,11 @@
   function memberRow(d, ownerName, ownerUid) {
     var v = d.data() || {};
     var admin = ownerUid ? d.id === ownerUid : nameKey(v.name || d.id) === nameKey(ownerName);
-    return { name: v.name || d.id, admin: admin, uid: d.id,
-      photoURL: v.photoURL || '', colour: v.colour || '',
+    return { name: v.name || d.id, admin: admin, uid: d.id, guest: !!v.guest,
+      tier: tierOf(v.tier), photoURL: v.photoURL || '', colour: v.colour || '',
+      /* the directory carries a name and a colour, not the switches: a member
+         is not allowed to read somebody else's profile */
+      permsKnown: false,
       perms: permsOf(null, admin),
       callsEnabled: permsOf(null, admin).calls,
       dmEnabled: permsOf(null, admin)['private'],
@@ -299,8 +324,9 @@
     var admin = ownerUid
       ? (v.uid || d.id) === ownerUid
       : nameKey(v.name || d.id) === nameKey(ownerName);
-    return { name: v.name || d.id, admin: admin, uid: v.uid || d.id, photoURL: v.photoURL || '',
-      colour: v.colour || '', perms: permsOf(v.perms, admin),
+    return { name: v.name || d.id, admin: admin, uid: v.uid || d.id, guest: !!v.guest,
+      tier: tierOf(v.tier), photoURL: v.photoURL || '', colour: v.colour || '', permsKnown: true,
+      perms: permsOf(v.perms, admin, !!v.guest),
       callsEnabled: permsOf(v.perms, admin).calls,
       dmEnabled: permsOf(v.perms, admin)['private'],
       whisperEnabled: permsOf(v.perms, admin).whisper,
@@ -343,26 +369,40 @@
   FirebaseBackend.prototype._syncDirectory = function () {
     var s = this.session;
     if (!s || !s.uid || this.isOwnerName(s.name)) return Promise.resolve();
+    /* a guest is not in the directory: no member row, no name in any list */
+    if (s.guest) {
+      return this._fs.deleteDoc(this._fs.doc(this.db, 'members', s.uid)).catch(function () {});
+    }
     var body = { name: s.name, colour: s.colour || '' };
     if (s.photoURL) body.photoURL = s.photoURL;
     return this._fs.setDoc(this._fs.doc(this.db, 'members', s.uid), body, { merge: true })
       .catch(function () {});
   };
 
-  FirebaseBackend.prototype._afterAuth = function (user, name, admin, colour, perms) {
+  FirebaseBackend.prototype._afterAuth = function (user, name, admin, colour, perms, photoURL, guest, tier) {
+    var isGuest = !!guest;
+    /* V23 — the owner is the account whose id matches, full stop. The flag the
+       caller passes is a name-based guess in one path (restore), and a stale or
+       missing one must never be able to lock the owner out of his own plan,
+       his calls or his dashboard. */
+    if (this.ownerUid && user && user.uid === this.ownerUid) admin = true;
     this.session = {
       name: name,
       admin: !!admin,
-      /* the owner always may do everything; everybody else by permission */
-      perms: permsOf(perms, !!admin),
-      callsEnabled: permsOf(perms, !!admin).calls,
-      dmEnabled: permsOf(perms, !!admin)['private'],
-      whisperEnabled: permsOf(perms, !!admin).whisper,
+      guest: isGuest,
+      /* the owner account is above the plans: everything is open for it */
+      tier: admin ? 'max' : tierOf(tier),
+      /* the owner and a guest always may do everything; everybody else by
+         permission */
+      perms: permsOf(perms, !!admin, isGuest),
+      callsEnabled: permsOf(perms, !!admin, isGuest).calls,
+      dmEnabled: permsOf(perms, !!admin, isGuest)['private'],
+      whisperEnabled: permsOf(perms, !!admin, isGuest).whisper,
       colour: colour || '',
       uid: user.uid,
       token: user.uid,
       deviceId: user.uid,
-      photoURL: (arguments.length > 5 && arguments[5]) || ''
+      photoURL: photoURL || ''
     };
     /* the owner's own sign-in repairs the "is this site set up" marker */
     if (this.session.admin) this.markSetup();
@@ -444,6 +484,7 @@
         uid: cred.user.uid,
         /* chat, voice notes, stickers, pictures, video, reply and reactions
            are on; calls, private chats and whispers wait for the owner */
+        tier: isOwner ? 'max' : 'free',
         perms: permsOf(null, !!isOwner),
         callsEnabled: !!isOwner,
         dmEnabled: !!isOwner,
@@ -469,7 +510,7 @@
         at: Date.now()
       }).catch(function () { return null; });
     }).then(function () {
-      return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null);
+      return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null, '', false, 'max');
     }).catch(function (err) {
       if (cred) {
         if (self._colour) self._fs.deleteDoc(self._colourRef(self._colour)).catch(function () {});
@@ -500,7 +541,7 @@
           }
           var data = profile.data();
           var real = data.name || clean;
-          return self._afterAuth(cred.user, real, self.isOwnerName(real, cred.user.uid), data.colour, data.perms);
+          return self._afterAuth(cred.user, real, self.isOwnerName(real, cred.user.uid), data.colour, data.perms, data.photoURL || '', !!data.guest, data.tier);
         });
       });
   };
@@ -514,7 +555,7 @@
         self._fs.getDoc(self._accountRef(user.uid)).then(function (snap) {
           if (!snap.exists()) return resolve(null);
           var v = snap.data();
-          resolve(self._afterAuth(user, v.name, self.isOwnerName(v.name), v.colour, v.perms));
+          resolve(self._afterAuth(user, v.name, self.isOwnerName(v.name), v.colour, v.perms, v.photoURL || '', !!v.guest, v.tier));
         }).catch(function () { resolve(null); });
       });
     });
@@ -544,10 +585,61 @@
   };
 
   FirebaseBackend.prototype.setCallsEnabled = function (uid, on) {
-    return this.setPermission(uid, 'calls', on);
+    var fs = this._fs;
+    if (!this.session || !this.session.admin) {
+      return Promise.reject(new Error('Only the owner can change that.'));
+    }
+    /* two fields on purpose: the rules read perms.calls, and an older build
+       wrote callsEnabled. Both are kept in step so neither reader is wrong. */
+    return fs.updateDoc(fs.doc(this.db, 'accounts', uid),
+      { 'perms.calls': !!on, callsEnabled: !!on });
   };
 
   FirebaseBackend.prototype.permissionNames = function () { return PERM_NAMES.slice(); };
+
+  /* One click sets the plan and all thirteen switches in a single write. The
+     switches stay editable one by one afterwards; the plan keeps its name. */
+  FirebaseBackend.prototype.setTier = function (uid, tier) {
+    var fs = this._fs;
+    if (!this.session || !this.session.admin) {
+      return Promise.reject(new Error('Only the owner can change a plan.'));
+    }
+    if (!uid) return Promise.reject(new Error('No account was given.'));
+    var t = tierOf(tier);
+    return fs.updateDoc(fs.doc(this.db, 'accounts', uid), { tier: t, perms: permsForTier(t) });
+  };
+
+  FirebaseBackend.prototype.tierNames = function () { return ['free', 'pro', 'max']; };
+
+  /* A guest is an account with one door: the owner opens it from the
+     dashboard. Turning it on takes the account out of the member directory
+     and out of presence, and the client sends it straight into the thread
+     with the owner. */
+  FirebaseBackend.prototype.setGuest = function (uid, on) {
+    var self = this;
+    var fs = this._fs;
+    if (!this.session || !this.session.admin) {
+      return Promise.reject(new Error('Only the owner can make an account a guest.'));
+    }
+    if (!uid) return Promise.reject(new Error('No account was given.'));
+    var flag = !!on;
+    /* The switches are written with the flag, because the rules read the
+       account document, not the session: a guest needs private = true for the
+       thread with the owner to be allowed at all. Turning the flag off puts
+       the account back on the normal defaults, which the owner can then
+       adjust as usual. */
+    var patch = { guest: flag, perms: permsOf(null, false, flag) };
+    return fs.updateDoc(fs.doc(this.db, 'accounts', uid), patch).then(function () {
+      if (flag) {
+        return Promise.all([
+          fs.deleteDoc(fs.doc(self.db, 'members', uid)).catch(function () {}),
+          fs.deleteDoc(fs.doc(self.db, 'presence', uid)).catch(function () {}),
+          fs.deleteDoc(fs.doc(self.db, 'typing', uid)).catch(function () {})
+        ]);
+      }
+      return null;
+    });
+  };
 
   FirebaseBackend.prototype.signOut = function () {
     this._stopRealtime();
@@ -756,16 +848,34 @@
      place, so no "this message was deleted" row stays in anybody's view. The
      owner-only copy of a burning message lives in a subcollection and is not
      touched by this. */
+  /* V23 — the delete runs whatever happens to the whisper underneath it.
+     Before this the whole chain hung on the read of messages/<id>/secret: that
+     read can be refused by the rules (a list cannot be proved), can be retried
+     for ever by an offline client, or can simply never settle — and then the
+     deleteDoc at the end was never reached, with no error anywhere. Cleaning up
+     a whisper is a nicety; removing the message is what was asked for.
+     The order is unchanged on purpose: the whisper goes first, while the parent
+     document is still there for the rules to find. */
   FirebaseBackend.prototype.deleteMessage = function (id) {
     var fs = this._fs;
     var db = this.db;
-    /* a deleted message takes its whisper with it, wherever it was left */
-    return fs.getDocs(fs.collection(db, 'messages', id, 'secret'))
+    var target = fs.doc(db, 'messages', id);
+    var cleanup = fs.getDocs(fs.collection(db, 'messages', id, 'secret'))
       .then(function (snap) {
         return Promise.all(snap.docs.map(function (d) { return fs.deleteDoc(d.ref).catch(function () {}); }));
       })
-      .catch(function () {})
-      .then(function () { return fs.deleteDoc(fs.doc(db, 'messages', id)); });
+      .catch(function () { return null; });
+    /* 2 seconds is enough for a healthy read and short enough that a stuck one
+       is never seen as a button that does nothing */
+    var limit = new Promise(function (resolve) {
+      setTimeout(function () { resolve(null); }, 2000);
+    });
+    /* no .catch here: a refused deleteDoc is a real failure and the interface
+       has to say so instead of showing "done" over a message that is still
+       there */
+    return Promise.race([cleanup, limit]).then(function () {
+      return fs.deleteDoc(target);
+    });
   };
 
   /* the author may rewrite their own text; the original stays in the
@@ -796,15 +906,26 @@
     return fs.deleteDoc(ref).then(function () {
       var q = fs.query(fs.collection(self.db, 'conversations', convId, 'messages'),
         fs.orderBy('createdAt', 'desc'), fs.limit(1));
-      return fs.getDocs(q).then(function (snap) {
+      var refresh = fs.getDocs(q).then(function (snap) {
         var last = snap.docs[0];
         var v = last ? (last.data() || {}) : {};
-        return fs.updateDoc(fs.doc(self.db, 'conversations', convId), {
+        /* V15 — the rules only accept the writer's own name on the preview, so
+           the name is rewritten only when the message now at the bottom is the
+           caller's own. When it belongs to the other side, their own write
+           already put the right name there and it is left alone. */
+        var patch = {
           lastText: last ? String(v.text || '').slice(0, 120) || ('[' + ((v.media && v.media.kind) || 'message') + ']') : '',
-          lastAt: last ? toMillis(v.createdAt) : 0,
-          lastAuthor: last ? (v.author || '') : ''
-        });
-      }).catch(function () {});
+          lastAt: last ? toMillis(v.createdAt) : 0
+        };
+        var me = self.session ? self.session.uid : '';
+        if (!last) patch.lastAuthor = '';
+        else if (me && v.uid === me) patch.lastAuthor = v.author || '';
+        return fs.updateDoc(fs.doc(self.db, 'conversations', convId), patch);
+      }).catch(function () { return null; });
+      /* V23 — the message is already gone; the preview refresh is a nicety and
+         must not leave the caller waiting on it for ever */
+      var limit = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2000); });
+      return Promise.race([refresh, limit]);
     }).catch(function (err) { throw err; });
   };
 
@@ -825,6 +946,13 @@
         if (list.length) reactions[emoji] = list; else delete reactions[emoji];
         tx.update(ref, { reactions: reactions });
       });
+    /* V24 — the message can be deleted between the read and the write, and the
+       transaction then fails with "the stored version does not match the
+       required base version". Nothing is wrong: there is nothing left to react
+       to. Swallow that one, surface anything else. */
+    }).catch(function (err) {
+      if (err && /failed-precondition|not-found|aborted/i.test(err.code || '')) return;
+      throw err;
     });
   };
 
@@ -906,7 +1034,7 @@
     var ref = fs.doc(this.db, 'presence', this.session.uid);
     /* the owner never announces himself: no heartbeat, no online entry */
     var beat = function () {
-      if (!self.session || self.isOwnerName(self.session.name)) return;
+      if (!self.session || self.isOwnerName(self.session.name) || self.session.guest) return;
       fs.setDoc(ref, { name: self.session.name, ts: Date.now() }).catch(function () {});
     };
     beat();
@@ -1346,14 +1474,58 @@
 
   /* ---------------- media ---------------- */
 
+  /* V24 — what may be uploaded, checked here before a single byte leaves the
+     device. The rules already refuse a file that ends in .html/.svg/.js once it
+     is a message, but a refused message still means the file was uploaded to
+     Cloudinary first, and the free plan is billed for it. These are the same
+     limits the README promises: 10 MB for a picture, 100 MB for a video. */
+  var UPLOAD_LIMITS = {
+    image: 10 * 1024 * 1024,
+    video: 100 * 1024 * 1024,
+    audio: 10 * 1024 * 1024,
+    file: 10 * 1024 * 1024
+  };
+  var UPLOAD_TYPES = {
+    image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'],
+    video: ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'],
+    audio: ['audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav']
+  };
+  var FILE_BLOCKED_EXT = /\.(html?|xhtml|svg|js|mjs|php|exe|sh|bat)$/i;
+
+  function uploadKind(file) {
+    var t = String((file && file.type) || '');
+    if (t.indexOf('image/') === 0) return 'image';
+    if (t.indexOf('video/') === 0) return 'video';
+    if (t.indexOf('audio/') === 0) return 'audio';
+    return 'file';
+  }
+  function uploadProblem(file) {
+    if (!file || typeof file.size !== 'number') return 'There is nothing to upload.';
+    var kind = uploadKind(file);
+    var size = file.size;
+    if (size <= 0) return 'That file is empty.';
+    if (size > (UPLOAD_LIMITS[kind] || UPLOAD_LIMITS.file)) {
+      return 'That file is too large. The limit is ' +
+        Math.round((UPLOAD_LIMITS[kind] || UPLOAD_LIMITS.file) / (1024 * 1024)) + ' MB.';
+    }
+    var allowed = UPLOAD_TYPES[kind];
+    if (allowed && allowed.indexOf(String(file.type || '').toLowerCase()) < 0) {
+      return 'That kind of file is not allowed here.';
+    }
+    if (kind === 'file' && FILE_BLOCKED_EXT.test(String(file.name || ''))) {
+      return 'That kind of file is not allowed here.';
+    }
+    return '';
+  }
+
   FirebaseBackend.prototype.uploadMedia = function (file, onProgress) {
     var cfg = this.config.cloudinary || {};
     if (!cfg.cloudName || !cfg.uploadPreset) {
       return Promise.reject(new Error('Cloudinary is not configured yet (cloudName / uploadPreset).'));
     }
-    var kind = file.type.indexOf('image/') === 0 ? 'image'
-      : file.type.indexOf('video/') === 0 ? 'video'
-        : file.type.indexOf('audio/') === 0 ? 'audio' : 'file';
+    var problem = uploadProblem(file);
+    if (problem) return Promise.reject(new Error(problem));
+    var kind = uploadKind(file);
 
     return new Promise(function (resolve, reject) {
       var form = new FormData();
@@ -1755,7 +1927,17 @@
       }).then(function () {
         return fs.deleteDoc(fs.doc(self.db, 'typing', uid)).catch(function () {});
       }).then(function () {
-        return fs.deleteDoc(fs.doc(self.db, 'accounts', uid));
+        /* V15 — the profile goes together with a tombstone, in one batch, and
+           the rules refuse the delete without it. The tombstone is what keeps
+           a removed person out: the Firebase login still exists (a browser
+           cannot delete another user's login), and without it that login could
+           create a fresh profile for itself and walk straight back in. */
+        var batch = fs.writeBatch(self.db);
+        batch.set(fs.doc(self.db, 'removedAccounts', uid), {
+          uid: uid, at: Date.now(), blocked: true, by: self.session.name
+        });
+        batch.delete(fs.doc(self.db, 'accounts', uid));
+        return batch.commit();
       }).then(function () {
         /* the name goes with the account, so somebody else can take it: a
            name held for an account that no longer exists is a name nobody
@@ -1763,6 +1945,31 @@
         return fs.deleteDoc(fs.doc(self.db, 'nameClaims', key)).catch(function () {});
       });
     });
+  };
+
+  /* V15 — the other side of a removal: the owner can see who is kept out and
+     let somebody back in. Until the tombstone is gone, that account cannot
+     create a profile again, whatever it does with its login. */
+  FirebaseBackend.prototype.listRemovedAccounts = function () {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can see this.'));
+    }
+    return fs.getDocs(fs.collection(this.db, 'removedAccounts')).then(function (snap) {
+      return snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return { uid: d.id, at: v.at || 0, by: v.by || '' };
+      }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    }).catch(function () { return []; });
+  };
+
+  FirebaseBackend.prototype.clearRemovedAccount = function (uid) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can do that.'));
+    }
+    if (!uid) return Promise.reject(new Error('No account was given.'));
+    return fs.deleteDoc(fs.doc(this.db, 'removedAccounts', uid));
   };
 
   /* ---------------- the owner's dashboard ---------------- */
@@ -2274,6 +2481,20 @@
 
   /* a finished call takes its signals and itself with it, so the collection
      never grows into a history nobody asked for */
+  /* The signals of a call that is over are of no use to anybody, and they
+     are the only part of a finished call that is not pruned by the ring
+     watcher. Removing my own legs when I leave keeps the collection from
+     filling up with dead offers. */
+  FirebaseBackend.prototype.clearSignals = function (callId) {
+    var fs = this._fs;
+    var me = this.session ? this.session.uid : '';
+    if (!callId || !me) return Promise.resolve();
+    return fs.getDocs(fs.query(fs.collection(this.db, 'calls', callId, 'signals'),
+      fs.where('uids', 'array-contains', me))).then(function (snap) {
+      return Promise.all(snap.docs.map(function (d) { return fs.deleteDoc(d.ref).catch(function () {}); }));
+    }).catch(function () {});
+  };
+
   FirebaseBackend.prototype.dropCall = function (callId) {
     var self = this;
     var fs = this._fs;

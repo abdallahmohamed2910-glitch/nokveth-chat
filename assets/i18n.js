@@ -34,14 +34,23 @@
       'side.profile': 'ملفي',
       'side.deleteAccount': 'احذف حسابي',
       'side.contactOwner': 'كلّم المالك',
+      'side.upgrade': 'ترقية الخطة',
       'side.lock': 'قفل التطبيق',
       'side.alerts': 'شغّل التنبيهات',
       'side.themeDark': 'الثيم الغامق',
       'side.themeLight': 'الثيم الفاتح',
       'side.admin': 'لوحة التحكم',
       'head.online': 'أونلاين · الكل شايف كل حاجة',
+      'presence.one': 'متصل',
+      'presence.many': 'متصلين',
       'head.sub': 'الكل شايف كل حاجة',
       'composer.placeholder': 'اكتب رسالة',
+      'net.offline': 'مفيش نت. اللي هتبعته هيستنى هنا لحد ما النت يرجع.',
+      'palette.ph': 'ابحث في الرسايل والأعضاء والرومات',
+      'palette.move': 'للتنقل',
+      'palette.open': 'للفتح',
+      'palette.none': 'مفيش حاجة بالاسم ده',
+      'net.offlineSend': 'مفيش نت دلوقتي. الرسالة اتبعتت لما النت يرجع.',
       'composer.send': 'إرسال',
       'hero.line': 'روم عام واحد. كل اللي يفتح الموقع بيشوف كل رسالة فيه.',
       'hero.start': 'ابدأ',
@@ -55,6 +64,10 @@
       'composer.closed': 'الروم ده مقفول',
       'composer.cantSend': 'مش مسموح لك تبعت هنا',
       'msg.deleted': 'الرسالة دي اتحذفت',
+      'msg.deleteConfirm': 'احذف الرسالة دي للكل؟',
+      'msg.deleteFailed': 'مش قادر أحذف الرسالة، جرّب تاني.',
+      'room.clearConfirm': 'احذف كل رسائل الروم؟ مش هينفع ترجع تاني.',
+      'owner.removeConfirm': 'تحذف {name}؟ محادثاته الخاصة بتروح، ورسايله في الروم بتفضل باسم "حساب محذوف"، والاسم بيفضل محجوز.',
       'msg.burned': 'الرسالة دي احترقت',
       'msg.burnSealed': 'رسالة محروقة · دوس مرة واحدة تفتحها',
       'msg.whisper': 'همسة',
@@ -62,6 +75,17 @@
       'msg.noMessages': 'مفيش رسايل لسه. اكتب حاجة.',
       'msg.loadOlder': 'حمّل رسايل أقدم',
       'msg.newMessages': 'رسايل جديدة ↓',
+      'msg.newMessage': 'رسالة جديدة ↓',
+      'Public room': 'الروم العام',
+      'Private chat': 'شات خاص',
+      'room.members': 'الأعضاء',
+      'room.youSupervisor': 'إنت المشرف',
+      'room.supervisor': 'المشرف',
+      'room.closedShort': 'مقفول',
+      'someone': 'حد',
+      'rec.dragCancel': 'اسحب برة تلغي',
+      'rec.transcript': 'عرض النص',
+      'rec.hideTranscript': 'اخفي النص',
       'hint.whisper': 'همسة: الرسالة دي تظهر لشخص واحد بس',
       'hint.burn': 'بتحترق: تختفي بعد ما تتقرأ مرة واحدة',
       'hint.schedule': 'مجدولة: تتبعت في الوقت اللي تختاره',
@@ -148,14 +172,23 @@
       'side.profile': 'My profile',
       'side.deleteAccount': 'Delete my account',
       'side.contactOwner': 'Contact the owner',
+      'side.upgrade': 'Upgrade plan',
       'side.lock': 'App lock',
       'side.alerts': 'Turn on alerts',
       'side.themeDark': 'Dark theme',
       'side.themeLight': 'Light theme',
       'side.admin': 'Admin panel',
       'head.online': 'online · everyone sees everything',
+      'presence.one': 'is online',
+      'presence.many': 'are online',
       'head.sub': 'Everyone sees everything',
       'composer.placeholder': 'Message',
+      'net.offline': 'No connection. What you send waits here until it comes back.',
+      'palette.ph': 'Search messages, people and rooms',
+      'palette.move': 'move',
+      'palette.open': 'open',
+      'palette.none': 'Nothing matches that',
+      'net.offlineSend': 'No connection right now. Send it again when the network is back.',
       'composer.send': 'Send',
       'hero.line': 'One public room. Everybody sees every message.',
       'hero.start': 'Start',
@@ -169,6 +202,10 @@
       'composer.closed': 'This room is closed',
       'composer.cantSend': 'You cannot send here',
       'msg.deleted': 'This message was deleted',
+      'msg.deleteConfirm': 'Delete this message for everyone?',
+      'msg.deleteFailed': 'Could not delete the message. Try again.',
+      'room.clearConfirm': 'Delete every message in the room? This cannot be undone.',
+      'owner.removeConfirm': 'Remove {name}? Their private chats go, their room messages stay as "Deleted account", and the name stays reserved.',
       'msg.burned': 'This message burned',
       'msg.burnSealed': 'Burning message · tap once to open',
       'msg.whisper': 'Whisper',
@@ -176,6 +213,17 @@
       'msg.noMessages': 'No messages yet. Say something.',
       'msg.loadOlder': 'Load earlier messages',
       'msg.newMessages': 'New messages ↓',
+      'msg.newMessage': 'New message ↓',
+      'Public room': 'Public room',
+      'Private chat': 'Private chat',
+      'room.members': 'Members',
+      'room.youSupervisor': 'you supervise this room',
+      'room.supervisor': 'Supervisor',
+      'room.closedShort': 'closed',
+      'someone': 'someone',
+      'rec.dragCancel': 'Drag away to cancel',
+      'rec.transcript': 'Show the text',
+      'rec.hideTranscript': 'Hide the text',
       'hint.whisper': 'Whisper: only one person sees this message',
       'hint.burn': 'Burning: it disappears once it has been opened',
       'hint.schedule': 'Scheduled: it is sent at the time you pick',
@@ -294,6 +342,11 @@
    */
   var LIT = global.NOKVETH_LITERALS || {};
   var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CODE: 1, PRE: 1 };
+  /* the keys that are a label with a name glued on the end, worked out once
+     instead of on every text node on the page */
+  var PREFIX = Object.keys(LIT).filter(function (k) {
+    return k.length > 3 && k.charAt(k.length - 1) === ' ';
+  });
 
   function translateText(node) {
     var raw = node.nodeValue;
@@ -302,14 +355,14 @@
     if (!text) return;
     /* the English this node carried, kept once, so switching back to English
        puts the page exactly as it was instead of leaving Arabic behind */
-    if (node.__nvOrig === undefined) node.__nvOrig = raw;
+    var hadOrig = node.__nvOrig !== undefined;
+    if (!hadOrig) node.__nvOrig = raw;
     var hit = LIT[text];
     if (hit === undefined) {
       /* a label with a name glued to it: "Remove Khaled", "Ringing Mona" */
-      var keys = Object.keys(LIT);
-      for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        if (k.length > 3 && k.charAt(k.length - 1) === ' ' && text.indexOf(k) === 0) {
+      for (var i = 0; i < PREFIX.length; i++) {
+        var k = PREFIX[i];
+        if (text.indexOf(k) === 0) {
           hit = LIT[k] + text.slice(k.length);
           break;
         }
@@ -319,7 +372,9 @@
       /* the small glued bits: "(you)", "Supervisor" inside a longer line */
       var glued = raw.replace(/\s\(you\)/g, ' (انت)').replace(/\bSupervisor\b/g, 'مشرف');
       if (glued !== raw) node.nodeValue = glued;
-      else node.__nvOrig = undefined;
+      /* a second pass over a line this file already translated must not throw
+         the English away, or switching back to English leaves Arabic behind */
+      else if (!hadOrig) node.__nvOrig = undefined;
       return;
     }
     node.nodeValue = raw.replace(text, hit);
@@ -384,18 +439,49 @@
   }
 
   var pending = null;
-  function scheduleTranslate() {
-    if (current !== 'ar' || pending) return;
+  var pendingRoots = [];
+  /* Only the part of the page that changed is walked. Translating the whole
+     document after every rendered message was the single most expensive thing
+     on a long conversation. */
+  function scheduleTranslate(records) {
+    if (current !== 'ar') return;
+    if (records && records.length) {
+      for (var i = 0; i < records.length; i++) {
+        var r = records[i];
+        if (r.type === 'childList' && r.addedNodes && r.addedNodes.length) {
+          for (var j = 0; j < r.addedNodes.length; j++) {
+            var n = r.addedNodes[j];
+            if (n.nodeType === 1) pendingRoots.push(n);
+            /* a line the code wrote with el.textContent arrives as a bare text
+               node: without this it stayed English until the next full pass */
+            else if (n.nodeType === 3 && n.parentNode) pendingRoots.push(n.parentNode);
+          }
+        } else if (r.type === 'characterData' && r.target && r.target.parentNode) {
+          pendingRoots.push(r.target.parentNode);
+        }
+      }
+    }
+    if (pending) return;
     pending = setTimeout(function () {
       pending = null;
-      translateTree(document.body);
+      var roots = pendingRoots;
+      pendingRoots = [];
+      if (!roots.length) { translateTree(document.body); return; }
+      /* a node that is no longer on the page has nothing to translate */
+      var seen = [];
+      roots.forEach(function (root) {
+        if (!root || !root.isConnected) return;
+        if (seen.some(function (s) { return s.contains(root); })) return;
+        seen.push(root);
+        translateTree(root);
+      });
     }, 60);
   }
 
   function watch() {
     if (!global.MutationObserver || global.__nokvethI18nWatch) return;
     global.__nokvethI18nWatch = true;
-    new MutationObserver(scheduleTranslate).observe(document.body, {
+    new MutationObserver(function (records) { scheduleTranslate(records); }).observe(document.body, {
       childList: true, subtree: true, characterData: true
     });
     document.addEventListener('DOMContentLoaded', scheduleTranslate);

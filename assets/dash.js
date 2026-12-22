@@ -114,7 +114,6 @@
           navBtn('messages', 'Messages', '<path d="M4 5h16v11H9l-4 4V5z"/>') +
           navBtn('room', 'Room', '<path d="M4 7h16M4 12h16M4 17h10"/>') +
           navBtn('calls', 'Calls', '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/>') +
-          navBtn('requests', 'Requests', '<path d="M4 5h16v11H9l-4 4V5z"/><path d="M8 9h8"/>') +
           navBtn('rooms', 'Rooms', '<path d="M4 6h16v10H9l-5 4V6z"/><circle cx="12" cy="11" r="2.2"/>') +
           navBtn('hidden', 'Hidden', '<path d="M12 4c-4.4 0-8 3.6-8 8s3.6 8 8 8 8-3.6 8-8"/><path d="M12 9v4M12 16h.01"/>') +
           navBtn('backup', 'Backup', '<path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M4 19h16"/>') +
@@ -164,7 +163,6 @@
     messages: ['Messages', 'Private threads, read-only'],
     room: ['Room', 'Pinned message, blocked words, one announcement'],
     calls: ['Calls', 'What is running right now'],
-    requests: ['Requests', 'What people asked you, and your answers'],
     backup: ['Backup', 'Everything, as one file']
   };
 
@@ -184,7 +182,6 @@
     if (section === 'messages') paintMessages();
     if (section === 'room') paintRoom();
     if (section === 'calls') paintCalls();
-    if (section === 'requests') paintRequests();
     if (section === 'rooms') paintRooms();
     if (section === 'hidden') paintHidden();
     if (section === 'backup') paintBackup();
@@ -236,7 +233,7 @@
   var PERM_DEFAULTS = {
     chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
     reply: true, reactions: true, calls: false, 'private': false, whisper: false,
-    burn: false, contactOwner: true, pro: false
+    burn: false, contactOwner: false, pro: false
   };
 
   /* one account, every permission, on its own page */
@@ -291,7 +288,7 @@
     body.innerHTML =
       '<div class="dash-table-wrap"><table class="dash-table"><thead><tr>' +
       '<th>Account</th><th>Joined</th><th>Last seen</th><th>Messages</th>' +
-      '<th>Permissions</th><th></th></tr></thead><tbody>' +
+      '<th>Permissions</th><th>Plan</th><th>Guest</th><th></th></tr></thead><tbody>' +
       rows.map(function (acc) {
         var last = D.presence[acc.uid] || 0;
         var isMe = s.me && acc.uid === s.me.uid;
@@ -304,6 +301,14 @@
             '<button type="button" class="dash-open" data-perms="' + esc(acc.uid) + '">' +
             permSummary(acc) + '</button>' +
           '</td>' +
+          '<td class="tier">' + (isMe ? '<em class="muted">owner</em>' :
+            ['free', 'pro', 'max'].map(function (t) {
+              return '<button type="button" class="dash-tier' + ((acc.tier || 'free') === t ? ' on' : '') +
+                '" data-tier="' + t + '" data-uid="' + esc(acc.uid) + '">' + (t === 'max' ? 'Pro Max' : t === 'pro' ? 'Pro' : 'Free') + '</button>';
+            }).join('')) + '</td>' +
+          '<td class="guest">' + (isMe ? '' :
+            '<label class="dash-guest"><input type="checkbox" data-guest="' + esc(acc.uid) + '"' +
+            (acc.guest ? ' checked' : '') + '> Guest</label>') + '</td>' +
           '<td class="right">' + (isMe ? '' : '<button type="button" class="dash-danger" data-del="' + esc(acc.uid) + '" data-name="' + esc(acc.name) + '">Remove</button>') + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div>';
@@ -332,6 +337,31 @@
           toast(esc(label) + (box.checked ? ' allowed.' : ' turned off.'));
           if (D.api.refreshAccounts) D.api.refreshAccounts();
         }).catch(function (e) { box.checked = !box.checked; toast(friendly(e) || 'Could not change that.'); });
+      });
+    });
+    body.querySelectorAll('[data-tier]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var uid = btn.getAttribute('data-uid');
+        var tier = btn.getAttribute('data-tier');
+        if (!backend().setTier) return;
+        backend().setTier(uid, tier).then(function () {
+          toast('Plan: ' + (tier === 'max' ? 'Pro Max' : tier === 'pro' ? 'Pro' : 'Free') + '.');
+          if (D.api.refreshAccounts) D.api.refreshAccounts();
+        }).catch(function (e) { toast(friendly(e) || 'Could not change the plan.'); });
+      });
+    });
+    body.querySelectorAll('[data-guest]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var uid = box.getAttribute('data-guest');
+        var on = box.checked;
+        if (!backend().setGuest) { box.checked = !on; return; }
+        backend().setGuest(uid, on).then(function () {
+          toast(on ? 'This account is a guest now.' : 'This account is a normal member again.');
+          if (D.api.refreshAccounts) D.api.refreshAccounts();
+        }).catch(function (e) {
+          box.checked = !on;
+          toast(friendly(e) || 'Could not change that.');
+        });
       });
     });
     body.querySelectorAll('[data-del]').forEach(function (btn) {
@@ -558,124 +588,6 @@
       });
     });
   }
-
-  /* --------------------------------------------------------------- requests */
-
-  function paintRequests() {
-    var body = $('#dashBody');
-    body.innerHTML = '<p class="dash-note">Loading the requests…</p>';
-    if (D.reqUnsub) { try { D.reqUnsub(); } catch (e) {} }
-    if (!backend().onAllRequests) {
-      body.innerHTML = empty('No request list available.', '');
-      return;
-    }
-    D.reqUnsub = backend().onAllRequests(function (list) {
-      var body = $('#dashBody');
-      if (!body || D.section !== 'requests') return;
-      if (!list.length) {
-        body.innerHTML = empty('Nothing asked yet.', 'Anything somebody sends from “Contact the owner” lands here.');
-        return;
-      }
-      var open = list.filter(function (r) { return r.status === 'open'; }).length;
-      body.innerHTML =
-        /* the message every member meets the first time they open the
-           conversation with the owner */
-        '<div class="dash-intro-box">' +
-        '<label for="dashIntro">الرسالة التلقائية في شات المالك</label>' +
-        '<textarea id="dashIntro" rows="2" maxlength="400" placeholder="اكتب هنا أول رسالة يشوفها كل عضو أول مرة…"></textarea>' +
-        '<div class="dash-intro-foot"><span class="dash-note" id="dashIntroNote">بتظهر مرة واحدة لكل عضو، وأول ما تغيّرها هتظهر تاني للعضو اللي يفتح بعد التغيير.</span>' +
-        '<button type="button" class="dash-open" id="dashIntroSave">حفظ</button></div>' +
-        '</div>' +
-        '<p class="dash-note">' + esc(T('dash.reqSummary', { n: list.length, open: open })) + '</p>' +
-        '<div class="dash-table-wrap"><table class="dash-table"><thead><tr>' +
-        '<th>Who</th><th>Status</th><th>Last move</th><th></th></tr></thead><tbody>' +
-        list.map(function (r) {
-          return '<tr><td>' + esc(r.name || 'Unknown') + '</td>' +
-            '<td><span class="req-state ' + (r.status === 'open' ? 'open' : 'closed') + '">' + esc(r.status) + '</span></td>' +
-            '<td class="muted">' + esc(when(r.updatedAt)) + '</td>' +
-            '<td class="right"><button type="button" class="dash-open" data-req="' + esc(r.uid) + '" data-name="' + esc(r.name) + '">Open</button></td></tr>';
-        }).join('') + '</tbody></table></div>';
-      if (backend().getOwnerIntro) {
-        backend().getOwnerIntro().then(function (intro) {
-          var box = $('#dashIntro');
-          if (box && intro && intro.text) box.value = intro.text;
-        }).catch(function () {});
-      }
-      var saveIntro = $('#dashIntroSave');
-      if (saveIntro && backend().saveOwnerIntro) {
-        saveIntro.addEventListener('click', function () {
-          var box = $('#dashIntro');
-          var note = $('#dashIntroNote');
-          saveIntro.disabled = true;
-          backend().saveOwnerIntro(box ? box.value : '').then(function () {
-            saveIntro.disabled = false;
-            if (note) note.textContent = 'اتحفظت.';
-          }).catch(function (err) {
-            saveIntro.disabled = false;
-            if (note) note.textContent = friendly(err) || 'مش قادر أحفظ.';
-          });
-        });
-      }
-      body.querySelectorAll('[data-req]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          openRequest(btn.getAttribute('data-req'), btn.getAttribute('data-name'));
-        });
-      });
-    });
-  }
-
-  /* one request, with the answer box */
-  function openRequest(uid, name) {
-    var panel = document.createElement('div');
-    panel.className = 'dash-confirm';
-    panel.innerHTML =
-      '<div class="dash-perms-card req-owner-card">' +
-        '<div class="dash-perms-head"><div><h3>' + esc(name || 'Request') + '</h3>' +
-        '<p>Everything they wrote, and your answers.</p></div>' +
-        '<button type="button" class="dash-open" id="reqOwnerClose">Close</button></div>' +
-        '<div class="req-thread" id="reqOwnerThread"><p class="dash-note">Loading…</p></div>' +
-        '<textarea id="reqOwnerText" rows="3" maxlength="1000" placeholder="Write back…"></textarea>' +
-        '<div class="row"><button type="button" class="dash-open" id="reqOwnerReopen">Open for a reply</button>' +
-        '<button type="button" class="dash-danger" id="reqOwnerShut">Close the request</button>' +
-        '<button type="button" class="dash-open" id="reqOwnerSend">Send answer</button></div>' +
-      '</div>';
-    D.root.appendChild(panel);
-    var unsub = null;
-    var shut = function () {
-      if (unsub) { try { unsub(); } catch (e) {} }
-      panel.remove();
-    };
-    panel.querySelector('#reqOwnerClose').addEventListener('click', shut);
-    panel.querySelector('#reqOwnerShut').addEventListener('click', function () {
-      backend().closeRequest(uid).then(function () { toast('Request closed.'); shut(); })
-        .catch(function (e) { toast(friendly(e) || 'Could not close it.'); });
-    });
-    var reopenBtn = panel.querySelector('#reqOwnerReopen');
-    if (reopenBtn) reopenBtn.addEventListener('click', function () {
-      backend().reopenRequest(uid, true).then(function () { toast('They can write one more message.'); })
-        .catch(function (e) { toast(friendly(e) || 'Could not open it.'); });
-    });
-    unsub = backend().onRequestThread(uid, function (list) {
-      var box = panel.querySelector('#reqOwnerThread');
-      if (!box) return;
-      box.innerHTML = list.length
-        ? list.map(function (m) {
-            return '<div class="req-msg ' + (m.from === 'owner' ? 'owner' : 'mine') + '">' +
-              '<span>' + (m.from === 'owner' ? 'You' : esc(name || 'Them')) + '</span>' +
-              '<div>' + esc(m.text) + '</div><em>' + esc(when(m.at)) + '</em></div>';
-          }).join('')
-        : '<p class="dash-note">Nothing written yet.</p>';
-      box.scrollTop = box.scrollHeight;
-    });
-    panel.querySelector('#reqOwnerSend').addEventListener('click', function () {
-      var box = panel.querySelector('#reqOwnerText');
-      var text = box.value.trim();
-      if (!text) return;
-      backend().replyToRequest(uid, text).then(function () { box.value = ''; })
-        .catch(function (e) { toast(friendly(e) || 'Could not answer.'); });
-    });
-  }
-
 
   /* ---------------------------------------------------------------- rooms */
 

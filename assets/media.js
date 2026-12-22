@@ -5,13 +5,21 @@
 (function () {
   'use strict';
 
+  /* the ceilings are Cloudinary's own free-plan numbers, not guesses:
+     10 MB for an image, 10 MB for a raw file, 100 MB for a video. A file over
+     the ceiling is refused by Cloudinary with a message nobody can read, so we
+     stop it here first, in the person's own language. */
   var LIMITS = {
-    imageMB: 20,
-    videoMB: 60,
+    imageMB: 10,
+    videoMB: 100,
+    fileMB: 10,
     videoSeconds: 180,
     imageEdge: 1600,      /* longest side after compression */
-    imageQuality: 0.82
+    imageQuality: 0.82,
+    compressVideoOverMB: 40   /* below this the re-encode costs more than it saves */
   };
+
+  function arabic() { return !window.NokvethI18n || window.NokvethI18n.lang() === 'ar'; }
 
   function mb(bytes) { return bytes / (1024 * 1024); }
 
@@ -26,11 +34,21 @@
   /* is this file allowed at all, before any work is done */
   function check(file) {
     var kind = kindOf(file);
+    var size = mb(file.size).toFixed(1);
     if (kind === 'image' && mb(file.size) > LIMITS.imageMB) {
-      return { ok: false, kind: kind, reason: 'That image is ' + mb(file.size).toFixed(1) + ' MB. The limit is ' + LIMITS.imageMB + ' MB.' };
+      return { ok: false, kind: kind, reason: arabic()
+        ? 'الصورة دي ' + size + ' ميجا، والحد الأقصى للصور ' + LIMITS.imageMB + ' ميجا. صغّرها شوية وجرّب تاني.'
+        : 'That image is ' + size + ' MB. The limit is ' + LIMITS.imageMB + ' MB. Make it smaller and try again.' };
     }
     if (kind === 'video' && mb(file.size) > LIMITS.videoMB) {
-      return { ok: false, kind: kind, reason: 'That video is ' + mb(file.size).toFixed(1) + ' MB. The limit is ' + LIMITS.videoMB + ' MB — trim it or record a shorter clip.' };
+      return { ok: false, kind: kind, reason: arabic()
+        ? 'الفيديو ده ' + size + ' ميجا، والحد الأقصى ' + LIMITS.videoMB + ' ميجا. قصّره أو سجّل مقطع أقصر.'
+        : 'That video is ' + size + ' MB. The limit is ' + LIMITS.videoMB + ' MB. Trim it or record a shorter clip.' };
+    }
+    if ((kind === 'audio' || kind === 'file') && mb(file.size) > LIMITS.fileMB) {
+      return { ok: false, kind: kind, reason: arabic()
+        ? 'الملف ده ' + size + ' ميجا، والحد الأقصى للملفات ' + LIMITS.fileMB + ' ميجا.'
+        : 'That file is ' + size + ' MB. The limit is ' + LIMITS.fileMB + ' MB.' };
     }
     return { ok: true, kind: kind };
   }
@@ -150,6 +168,174 @@
     return p.head + 'so_1,w_720/' + noExt + '.jpg';
   }
 
+
+  /* ---------- the upload ------------------------------------------------
+     One XHR to Cloudinary's unsigned endpoint, with the three numbers a
+     person actually needs while a big file is going up: how far, how fast,
+     and how long is left. Cancelling aborts the request, so nothing keeps
+     running in the background after they change their mind. */
+  function uploader(file, opts) {
+    opts = opts || {};
+    var cfg = (window.NOKVETH_CONFIG && window.NOKVETH_CONFIG.cloudinary) || {};
+    var cloud = cfg.cloudName;
+    var preset = cfg.uploadPreset;
+    if (!cloud || !preset) {
+      return {
+        promise: Promise.reject(new Error(arabic()
+          ? 'الرفع مش مضبوط: محتاج cloudName وuploadPreset في assets/config.js.'
+          : 'Upload is not configured: cloudName and uploadPreset are missing in assets/config.js.')),
+        cancel: function () {}
+      };
+    }
+
+    var started = Date.now();
+    var lastAt = started, lastLoaded = 0, speed = 0;
+    var xhr = new XMLHttpRequest();
+    var aborted = false;
+
+    var promise = new Promise(function (resolve, reject) {
+      xhr.open('POST', 'https://api.cloudinary.com/v1_1/' + cloud + '/auto/upload');
+      xhr.upload.onprogress = function (ev) {
+        if (!ev.lengthComputable) return;
+        var now = Date.now();
+        var dt = (now - lastAt) / 1000;
+        if (dt >= 0.4) {
+          var instant = (ev.loaded - lastLoaded) / dt;
+          speed = speed ? speed * 0.6 + instant * 0.4 : instant;
+          lastAt = now;
+          lastLoaded = ev.loaded;
+        }
+        var left = speed > 0 ? (ev.total - ev.loaded) / speed : 0;
+        if (opts.onProgress) opts.onProgress({
+          loaded: ev.loaded, total: ev.total, pct: ev.loaded / ev.total,
+          bytesPerSecond: speed, secondsLeft: left
+        });
+      };
+      xhr.onload = function () {
+        if (aborted) return;
+        var data = null;
+        try { data = JSON.parse(xhr.responseText); } catch (e) {}
+        if (!data || data.error) {
+          return reject(new Error((data && data.error && data.error.message) || (arabic()
+            ? 'الرفع فشل. جرّب تاني.' : 'Upload failed. Try again.')));
+        }
+        var kind = kindOf(file);
+        resolve({
+          url: data.secure_url,
+          name: file.name || (kind === 'audio' ? 'voice-note' : 'file'),
+          type: file.type || 'application/octet-stream',
+          size: file.size || 0, kind: kind,
+          width: data.width || null, height: data.height || null,
+          duration: data.duration || null, publicId: data.public_id || ''
+        });
+      };
+      xhr.onerror = function () {
+        if (aborted) return;
+        reject(new Error(arabic() ? 'الرفع فشل. اتأكد من النت وجرّب تاني.' : 'Upload failed. Check your connection and try again.'));
+      };
+      xhr.onabort = function () {
+        aborted = true;
+        var err = new Error(arabic() ? 'الرفع اتلغى.' : 'Upload cancelled.');
+        err.cancelled = true;
+        reject(err);
+      };
+      var form = new FormData();
+      form.append('file', file);
+      form.append('upload_preset', preset);
+      if (opts.folder) form.append('folder', opts.folder);
+      xhr.send(form);
+    });
+
+    return { promise: promise, cancel: function () { if (xhr.readyState !== 4) xhr.abort(); } };
+  }
+
+  function speedText(bytesPerSecond) {
+    if (!bytesPerSecond) return '';
+    var mbs = bytesPerSecond / (1024 * 1024);
+    if (mbs >= 1) return mbs.toFixed(1) + ' MB/s';
+    return Math.max(1, Math.round(bytesPerSecond / 1024)) + ' KB/s';
+  }
+  function leftText(seconds) {
+    if (!seconds || !isFinite(seconds)) return '';
+    if (seconds < 60) return Math.max(1, Math.round(seconds)) + (arabic() ? ' ث' : 's');
+    return Math.floor(seconds / 60) + (arabic() ? ' د ' : 'm ') + Math.round(seconds % 60) + (arabic() ? ' ث' : 's');
+  }
+
+  /* the same clip at a chosen height. 0 means the original, untouched. */
+  function qualityUrl(url, height) {
+    if (!isCloudinary(url) || !height) return url;
+    var p = splitUrl(url);
+    if (!p) return url;
+    var noExt = p.rest.replace(/\.[^.]+$/, '');
+    return p.head + 'q_auto,f_mp4,w_' + height + '/' + noExt + '.mp4';
+  }
+
+
+  /* ---------- shrinking a big video in the browser ----------------------
+     A clip over 40 MB is re-recorded at 720p from a canvas that draws the
+     video frame by frame, with its own audio track carried over. It runs in
+     real time, so it is only done for files big enough to be worth the wait,
+     and the original is kept as the download either way. */
+  function canCompressVideo() {
+    return !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
+  }
+
+  function compressVideo(file, opts) {
+    opts = opts || {};
+    if (!canCompressVideo()) return Promise.reject(new Error(arabic()
+      ? 'المتصفح ده مش قادر يضغط الفيديو.' : 'This browser cannot compress video.'));
+    var url = URL.createObjectURL(file);
+    var video = document.createElement('video');
+    video.src = url;
+    video.muted = false;
+    video.volume = 0;
+    video.playsInline = true;
+    video.preload = 'auto';
+
+    return new Promise(function (resolve, reject) {
+      video.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error(arabic() ? 'مش قادر أقرأ الفيديو ده.' : 'That video could not be read.'));
+      };
+      video.onloadedmetadata = function () {
+        var scale = Math.min(1, 720 / (video.videoHeight || 720));
+        var w = Math.max(2, Math.round((video.videoWidth || 1280) * scale / 2) * 2);
+        var h = Math.max(2, Math.round((video.videoHeight || 720) * scale / 2) * 2);
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        var stream = canvas.captureStream(30);
+        /* the sound of the original comes along with the picture */
+        try {
+          var fromVideo = video.captureStream ? video.captureStream() : null;
+          if (fromVideo) fromVideo.getAudioTracks().forEach(function (track) { stream.addTrack(track); });
+        } catch (e) {}
+        var mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+          .filter(function (m) { return window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m); })[0] || '';
+        var rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2500000 } : undefined);
+        var chunks = [];
+        rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+        rec.onstop = function () {
+          URL.revokeObjectURL(url);
+          var blob = new Blob(chunks, { type: 'video/webm' });
+          var name = (file.name || 'clip').replace(/\.[^.]+$/, '') + '.webm';
+          resolve({ file: new File([blob], name, { type: 'video/webm' }), width: w, height: h });
+        };
+        rec.start(1000);
+        video.currentTime = 0;
+        video.play().catch(function () {});
+        var draw = function () {
+          if (video.ended) { try { rec.stop(); } catch (e) {} return; }
+          ctx.drawImage(video, 0, 0, w, h);
+          if (opts.onProgress) opts.onProgress(video.duration ? video.currentTime / video.duration : 0);
+          requestAnimationFrame(draw);
+        };
+        requestAnimationFrame(draw);
+      };
+    });
+  }
+
   window.NokvethMedia = {
     LIMITS: LIMITS,
     kindOf: kindOf,
@@ -158,6 +344,12 @@
     probeVideo: probeVideo,
     videoSecondsText: videoSecondsText,
     playUrl: playUrl,
-    posterUrl: posterUrl
+    posterUrl: posterUrl,
+    uploader: uploader,
+    compressVideo: compressVideo,
+    canCompressVideo: canCompressVideo,
+    speedText: speedText,
+    leftText: leftText,
+    qualityUrl: qualityUrl
   };
 })();

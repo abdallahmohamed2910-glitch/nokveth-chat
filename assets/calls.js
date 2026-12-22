@@ -24,6 +24,12 @@
   }
 
 
+  /* two tiny marks for the tiles: a crossed microphone and a crossed camera */
+  var MARK = {
+    micOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-.6 1.8"/><path d="M5 11a7 7 0 0 0 10.7 6"/><path d="M12 18v3"/><path d="M4 4l16 16"/></svg>',
+    camOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 10.5v4.2a2.3 2.3 0 0 1-2.3 2.3H5.3A2.3 2.3 0 0 1 3 14.7V9.3A2.3 2.3 0 0 1 5.3 7h4"/><path d="M15.5 12l5.5-3.5v7L17 13"/><path d="M4 4l16 16"/></svg>'
+  };
+
   var cfg = window.NOKVETH_CONFIG || {};
   var callCfg = cfg.calls || {};
   var STUN = [
@@ -31,12 +37,38 @@
     { urls: 'stun:stun1.l.google.com:19302' }
   ];
   var ICE = (callCfg.iceServers && callCfg.iceServers.length) ? callCfg.iceServers : STUN;
+  /* a call between two networks that cannot see each other only works through
+     a relay. When the site has none, the failure is said out loud instead of
+     leaving the person watching "Connecting" for ever. */
+  function hasRelay() {
+    return ICE.some(function (s) { return /^turns?:/i.test((s && s.urls) || ''); });
+  }
+  function relayHint() {
+    if (hasRelay()) return '';
+    return window.NokvethI18n && window.NokvethI18n.lang() === 'ar'
+      ? ' (الموقع مفيهوش سيرفر TURN، فالمكالمة على الشبكة دي مش هتعدي. ضيف TURN في assets/config.js.)'
+      : ' (This site has no TURN relay, so a call on this network cannot get through. Add one in assets/config.js.)';
+  }
   var GATHER_MS = 4000;
   var RING_MS = 45000;
   /* A room call takes as many people as the room has. What is rationed is the
      picture, never the sound: at most four cameras at once, and none at all
      once the call is big enough that the mesh itself starts to strain. */
-  var MAX_VIDEO = 4;
+  /* a label this file writes itself. The dictionary holds the Arabic, and asking
+ * for it here keeps the words right the moment they are written, instead of
+ * depending on the page observer noticing them afterwards. */
+function say(text) {
+  var lit = window.NOKVETH_LITERALS;
+  if (!lit || !lit[text]) return text;
+  return ar() ? lit[text] : text;
+}
+
+/* the same rule as app.js: a line carrying a number keeps both versions */
+function ar() {
+  return !(window.NokvethI18n && window.NokvethI18n.lang && window.NokvethI18n.lang() === 'en');
+}
+
+var MAX_VIDEO = 4;
   var AUDIO_ONLY_ABOVE = 6;
   var RING_FRESH_MS = 90000;
   var PRUNE_MS = 120000;
@@ -56,6 +88,10 @@
     call: null,           /* the live call document */
     media: {},            /* uid -> { muted, camOff, hasCam } */
     pcs: {},              /* leg -> { pc, uids, names, watch, ... } */
+    facing: 'user',       /* which camera is sending right now */
+    statsTimer: null,     /* the 2 second getStats poll */
+    net: null,            /* the last measured bitrate and frame size */
+    wake: null,           /* the screen wake lock while a call is up */
     tiles: {},            /* uid -> { root, video, audio, flags } */
     answered: {},         /* signal ids already handled */
     unsubs: [],           /* listeners opened for this call */
@@ -227,7 +263,6 @@
 
   function showIncoming(call) {
     /* a ring never reaches the owner: he is not in calls at all */
-    if (API.isOwner && API.isOwner()) { try { API.backend.leaveCall(call.id); } catch (e) {} return; }
     S.ended = false;
     S.incoming = {
       callId: call.id,
@@ -281,7 +316,6 @@
      out to everybody who is already there */
   function joinInvited() {
     /* the owner account stays out of every call: see the note in app.js */
-    if (API.isOwner && API.isOwner()) { declineIncoming(); return; }
     var callId = S.callId;
     stopRing();
     setStatus('Connecting…');
@@ -331,6 +365,7 @@
     if (callId) {
       try { backend().updateCall(callId, { state: 'declined', endedAt: Date.now(), endedBy: myName() }); } catch (e) {}
     }
+    cleanMySignals();
     teardown('');
   }
 
@@ -346,7 +381,13 @@
       video: false
     };
     if (mode === 'video') {
-      want.video = { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' };
+      /* 1080p as the ideal, 720p still accepted: a phone that cannot give the
+         larger frame hands back the smaller one instead of failing */
+      want.video = {
+        width: { ideal: 1920 }, height: { ideal: 1080 },
+        frameRate: { ideal: 30, max: 30 },
+        facingMode: S.facing || 'user'
+      };
     }
     return md.getUserMedia(want).catch(function (err) {
       if (mode === 'video' && err && (err.name === 'NotFoundError' || err.name === 'OverconstrainedError')) {
@@ -411,7 +452,15 @@
     }).then(function () {
       publishState();
     }).catch(function (err) {
-      toast(mediaError(err));
+      /* the rules refuse a call to somebody whose calls are off, and that
+         refusal deserves its own sentence instead of a generic one */
+      var code = String((err && err.code) || '');
+      var msg = String((err && err.message) || '');
+      if (/permission-denied/i.test(code) || /insufficient permissions/i.test(msg)) {
+        toast('That person cannot take calls right now.');
+      } else {
+        toast(mediaError(err));
+      }
       hangup();
     });
   }
@@ -468,11 +517,6 @@
       /* a call that is over cannot be joined, whatever the button says */
       if (!call || call.state !== 'active' || call.endedAt) { toast('That call has ended.'); return; }
       var members = (call.members || []).filter(function (u) { return u !== myUid(); });
-      if (API.isOwner && API.isOwner()) {
-        /* the owner listens, never joins */
-        observe(callId, call.members || [], namesFor(call.members || []), false, 'room');
-        return;
-      }
 
       S.ended = false;
       S.role = 'callee';
@@ -647,6 +691,53 @@
     return (i !== -1 && rec.names && rec.names[i]) || '';
   }
 
+  /* ---- picture quality -------------------------------------------------
+   * Three things decide what the other side actually sees: what the camera
+   * captures, how many bits the encoder is allowed, and which codec it uses.
+   * The first is a constraint, the other two are set on the sender.
+   */
+  function tuneSender(sender) {
+    if (!sender || !sender.getParameters || !sender.setParameters) return;
+    try {
+      var p = sender.getParameters();
+      p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}];
+      var kind = sender.track && sender.track.kind;
+      p.encodings.forEach(function (enc) {
+        if (kind === 'video') {
+          /* a room call shares the uplink between everyone watching, a one to
+             one call can spend it all on one picture */
+          enc.maxBitrate = S.kind === 'room' ? 1200000 : 2500000;
+          enc.maxFramerate = 30;
+        } else if (kind === 'audio') {
+          enc.maxBitrate = 64000;
+        }
+      });
+      if (kind === 'video' && 'degradationPreference' in p) p.degradationPreference = 'balanced';
+      sender.setParameters(p);
+    } catch (e) {}
+  }
+
+  /* VP9 gives a cleaner picture at the same bitrate, but only when both ends
+     have it: the offer carries the order, and the answer decides. */
+  function preferVP9(pc) {
+    if (!pc || !pc.getTransceivers) return;
+    var caps = (window.RTCRtpSender && RTCRtpSender.getCapabilities)
+      ? RTCRtpSender.getCapabilities('video') : null;
+    if (!caps || !caps.codecs) return;
+    var vp9 = caps.codecs.filter(function (c) { return /VP9/i.test(c.mimeType); });
+    var rest = caps.codecs.filter(function (c) { return !/VP9/i.test(c.mimeType); });
+    if (!vp9.length) return;
+    var order = vp9.concat(rest);
+    try {
+      pc.getTransceivers().forEach(function (tr) {
+        if (!tr.setCodecPreferences) return;
+        if (tr.receiver && tr.receiver.track && tr.receiver.track.kind !== 'video' &&
+            tr.sender && tr.sender.track && tr.sender.track.kind !== 'video') return;
+        tr.setCodecPreferences(order);
+      });
+    } catch (e) {}
+  }
+
   function newPC(leg, meta) {
     closePC(leg);
     var pc = new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 0 });
@@ -665,14 +756,50 @@
       var st = pc.connectionState;
       if (st === 'connected') {
         rec.connected = true;
+        clearTimeout(rec.dropTimer);
         onLegConnected(leg);
-      } else if (st === 'failed') {
-        if (rec.watch || S.role === 'observer') { closePC(leg); return; }
-        setStatus('Connection lost');
+        return;
+      }
+      if (rec.watch || S.role === 'observer') {
+        if (st === 'failed' || st === 'closed') closePC(leg);
+        return;
+      }
+      if (st === 'failed') { setStatus('Connection lost'); dropSoon(leg); return; }
+      /* "disconnected" is often a few seconds of a bad network: give it a
+         moment before ending the call, and cancel the moment it comes back */
+      if (st === 'disconnected') {
+        setStatus('Reconnecting…');
+        dropSoon(leg);
       }
     };
     pc.ontrack = function (ev) { onTrack(leg, ev); };
+    /* the ice state fails before the connection state sometimes, and on a
+       phone that lost its network it is the first thing that notices */
+    pc.oniceconnectionstatechange = function () {
+      var st = pc.iceConnectionState;
+      if (st === 'failed') { setStatus('Connection lost'); dropSoon(leg); }
+      else if (st === 'disconnected') { setStatus('Reconnecting…'); dropSoon(leg); }
+      else if (st === 'connected' || st === 'completed') { clearTimeout(rec.dropTimer); }
+    };
     return rec;
+  }
+
+  function dropSoon(leg) {
+    var rec = S.pcs[leg];
+    if (!rec) return;
+    clearTimeout(rec.dropTimer);
+    rec.dropTimer = setTimeout(function () {
+      var live = S.pcs[leg];
+      if (!live) return;
+      if (live.pc.connectionState === 'connected') return;
+      if (S.kind === 'direct' && S.role !== 'observer') {
+        /* the usual reason a direct call cannot connect is that neither
+           network can reach the other and the site has no relay: say so */
+        teardown('The connection dropped.' + relayHint());
+        return;
+      }
+      setStatus('Connection lost');
+    }, 6000);
   }
 
   function closePC(leg) {
@@ -719,10 +846,20 @@
   function addLocalTracks(pc, watchLeg) {
     if (!S.stream) return;
     var kinds = offeredKinds(pc);
+    var sending = {};
+    try {
+      pc.getSenders().forEach(function (sender) {
+        if (sender.track) sending[sender.track.kind] = true;
+      });
+    } catch (e) {}
     S.stream.getTracks().forEach(function (track) {
       if (kinds.length && kinds.indexOf(track.kind) === -1) return;
+      if (sending[track.kind]) return;
       try { pc.addTrack(track, S.stream); } catch (e) {}
     });
+    try {
+      pc.getSenders().forEach(function (sender) { tuneSender(sender); });
+    } catch (e) {}
     if (watchLeg) {
       /* the owner only listens: never send back what was offered as recvonly */
       pc.getTransceivers().forEach(function (tr) {
@@ -750,6 +887,13 @@
   }
 
   function createOffer(peerUid, peerName, opts) {
+    /* A private call has two members. Anything that used to reach for the
+       owner as a third listener left a peer connection nobody ever answered,
+       so a leg is only opened to somebody who is actually in the call. */
+    var inCall = (S.call && (S.call.members || []).indexOf(peerUid) !== -1)
+      || (S.observeMembers || []).indexOf(peerUid) !== -1
+      || peerUid === S.peerUid;
+    if (!inCall) return Promise.resolve();
     opts = opts || {};
     var leg = legKey(myUid(), peerUid);
     var rec = newPC(leg, { uids: [myUid(), peerUid], names: [myName(), peerName], watch: !!opts.watch });
@@ -760,6 +904,7 @@
     } else {
       addLocalTracks(pc);
     }
+    preferVP9(pc);
     return pc.createOffer().then(function (offer) {
       return pc.setLocalDescription(offer);
     }).then(function () {
@@ -781,8 +926,31 @@
 
   function answerOffer(leg, sig) {
     if (S.role === 'observer' || !S.stream) return Promise.resolve();
+    /* a second offer on a leg that is already running (somebody turned their
+       camera on) is answered on the same connection: closing it here would
+       drop the sound and, worse, look like a lost connection to both sides */
+    var live = S.pcs[leg];
+    var rec;
+    if (live && live.pc && live.pc.signalingState !== 'closed' && live.pc.remoteDescription) {
+      rec = live;
+      rec.remoteSet = true;
+      var pcLive = rec.pc;
+      return pcLive.setRemoteDescription(new RTCSessionDescription({ type: sig.type, sdp: sig.sdp }))
+        .then(function () { addLocalTracks(pcLive, !!sig.watch); return pcLive.createAnswer(); })
+        .then(function (answer) { return pcLive.setLocalDescription(answer); })
+        .then(function () { return waitGather(pcLive); })
+        .then(function () {
+          var sdp = pcLive.localDescription;
+          if (!sdp) return;
+          return backend().addSignal(S.callId, {
+            leg: leg, kind: 'answer', replyTo: sig.id, uids: sig.uids, names: sig.names,
+            type: sdp.type, sdp: sdp.sdp
+          });
+        })
+        .catch(function (err) { console.warn('[nokveth] renegotiation failed', err); });
+    }
     closePC(leg);
-    var rec = newPC(leg, { uids: sig.uids, names: sig.names, watch: !!sig.watch });
+    rec = newPC(leg, { uids: sig.uids, names: sig.names, watch: !!sig.watch });
     var pc = rec.pc;
     return pc.setRemoteDescription(new RTCSessionDescription({ type: sig.type, sdp: sig.sdp }))
       .then(function () {
@@ -838,7 +1006,19 @@
         return;
       }
 
-      if (sig.kind === 'bye' && sig.from !== myUid()) closePC(leg);
+      if (sig.kind === 'restart' && sig.from !== myUid()) {
+        closePC(leg);
+        setStatus('Adding the picture…');
+        return;
+      }
+
+      if (sig.kind === 'bye' && sig.from !== myUid()) {
+        closePC(leg);
+        /* one to one: the person on the other side has hung up, so the call is
+           over here too instead of a black screen with a running timer */
+        if (S.kind === 'direct' && S.role !== 'observer') teardown('The call ended.');
+        return;
+      }
     });
   }
 
@@ -851,6 +1031,7 @@
     if (!tile) return;
     if (ev.track.kind === 'video') {
       try {
+        ev.track.onunmute = function () { tile.video.classList.add('on'); };
         tile.video.srcObject = new MediaStream([ev.track]);
         tile.video.classList.add('on');
         var p = tile.video.play();
@@ -915,8 +1096,10 @@
     $('callSelf').hidden = true;
     S.tiles = {};
 
-    $('callKind').textContent = opts.kind || (S.mode === 'video' ? 'Video call' : 'Voice call');
-    $('callTitle').textContent = opts.title || S.peerName || 'Call';
+    screen.setAttribute('data-call-state', 'live');
+    $('callKind').textContent = opts.kind || say(S.mode === 'video' ? 'Video call' : 'Voice call');
+    $('callTitle').textContent = opts.title || S.peerName || say('Call');
+    resetPip();
     S.connected = false;
     S.startedAt = 0;
     clearInterval(S.clock);
@@ -925,24 +1108,41 @@
     if (!opts.observer) tileFor(S.peerUid, S.peerName);
     paintBar();
     paintStatus();
+    holdWake();
+    if (!opts.observer) startStats();
     if (API && API.onCallUI) API.onCallUI(true);
   }
 
   function paintBar() {
     var ringing = !!(S.incoming && !S.isAnswered);
     var observer = S.role === 'observer';
+    var screen = $('callScreen');
+    if (screen) screen.setAttribute('data-call-state', ringing ? 'incoming' : 'live');
     $('callAccept').hidden = !ringing;
     $('callDecline').hidden = !ringing;
     $('callMute').hidden = ringing || observer;
-    $('callCam').hidden = ringing || observer || S.mode !== 'video';
+    /* the camera stays reachable in a voice call: turning it on there is the
+       normal way to move from sound to picture without starting again */
+    $('callCam').hidden = ringing || observer;
     $('callHang').hidden = ringing;
-    $('callHang').textContent = (observer || S.kind === 'room') ? 'Leave' : '';
+    var hangLabel = $('callHangLabel');
+    if (hangLabel) hangLabel.textContent = say((observer || S.kind === 'room') ? 'Leave' : 'End');
     $('callVideoToggle').hidden = !observer;
-    if (observer) $('callVideoToggle').textContent = S.watchVideo ? 'Audio only' : 'Watch video';
+    var watchLabel = $('callVideoToggleLabel');
+    if (observer && watchLabel) watchLabel.textContent = say(S.watchVideo ? 'Audio only' : 'Watch video');
     /* adding a person only makes sense in a call that is already running, and
        never in the room call, where anybody can walk in anyway */
     var add = $('callAdd');
     if (add) add.hidden = observer || ringing || S.kind !== 'direct' || !S.isAnswered;
+    /* sharing a screen only makes sense where a picture is already going out */
+    var share = $('callShare');
+    if (share) {
+      /* reachable in any live call: a call that started on sound can still
+         share a screen once the camera is on, and saying that beats a button
+         that is not there at all */
+      share.hidden = observer || ringing;
+      paintShareLabel();
+    }
     paintSpeaker();
     paintToggles();
   }
@@ -959,14 +1159,22 @@
     var mute = $('callMute');
     if (mute) {
       mute.classList.toggle('off', !!S.muted);
-      mute.setAttribute('aria-label', S.muted ? 'Unmute' : 'Mute');
-      mute.title = S.muted ? 'Unmute' : 'Mute';
+      var muteWord = say(S.muted ? 'Unmute' : 'Mute');
+      mute.setAttribute('aria-label', muteWord);
+      mute.setAttribute('aria-pressed', S.muted ? 'true' : 'false');
+      mute.title = muteWord;
+      var muteLabel = $('callMuteLabel');
+      if (muteLabel) muteLabel.textContent = muteWord;
     }
     var cam = $('callCam');
     if (cam) {
       cam.classList.toggle('off', !!S.camOff);
-      cam.setAttribute('aria-label', S.camOff ? 'Turn the camera on' : 'Turn the camera off');
-      cam.title = S.camOff ? 'Turn the camera on' : 'Turn the camera off';
+      var camTip = say(S.camOff ? 'Turn the camera on' : 'Turn the camera off');
+      cam.setAttribute('aria-label', camTip);
+      cam.setAttribute('aria-pressed', S.camOff ? 'true' : 'false');
+      cam.title = camTip;
+      var camLabel = $('callCamLabel');
+      if (camLabel) camLabel.textContent = say(S.camOff ? 'Camera on' : 'Camera off');
     }
     var badge = $('callSelfBadge');
     if (badge) {
@@ -982,6 +1190,8 @@
   function paintStatus() {
     var el = $('callStatus');
     if (!el) return;
+    var screen = $('callScreen');
+    if (screen) screen.setAttribute('data-connected', (S.connected && S.startedAt) ? 'true' : 'false');
     if (S.connected && S.startedAt) {
       el.textContent = (S.role === 'observer' ? 'Listening · ' : 'Connected · ') + clockText();
     } else {
@@ -1010,7 +1220,8 @@
     root.innerHTML =
       '<video class="call-remote-video" playsinline autoplay></video>' +
       '<audio class="call-remote-audio" autoplay></audio>' +
-      '<div class="call-tile-face"><span class="call-avatar">' + esc(initials(name)) + '</span></div>' +
+      '<div class="call-tile-face"><span class="call-avatar">' + esc(initials(name)) + '</span>' +
+      '<span class="call-tile-hint">' + esc(name || 'Someone') + '</span></div>' +
       '<div class="call-tile-bar"><span class="call-tile-name">' + esc(name || 'Someone') + '</span>' +
       '<span class="call-flags"></span></div>';
     stage.appendChild(root);
@@ -1035,16 +1246,95 @@
     if (!tile || !tile.flags) return;
     var row = S.media[tile.uid] || {};
     var html = '';
-    if (row.muted) html += '<span class="call-flag">mic off</span>';
-    if (row.hasCam && row.camOff) html += '<span class="call-flag">cam off</span>';
+    if (row.muted) html += '<span class="call-flag" title="Microphone off" aria-label="Microphone off">' + MARK.micOff + '</span>';
+    if (row.hasCam && row.camOff) html += '<span class="call-flag" title="Camera off" aria-label="Camera off">' + MARK.camOff + '</span>';
     if (tile.flags.innerHTML !== html) tile.flags.innerHTML = html;
+    /* a tile whose camera is off shows the face again, so the screen is never
+       an unexplained black rectangle */
+    if (tile.root) tile.root.classList.toggle('no-video', !!(row.hasCam && row.camOff));
+  }
+
+  /* ---- my own picture, movable ------------------------------------------
+     In a video call the small tile of me sits in a corner; dragging it moves
+     it anywhere that stays on the screen, and the corner is remembered for
+     the rest of the call. */
+  var PIP = { dragged: false };
+
+  function resetPip() {
+    PIP.dragged = false;
+    var el = $('callSelf');
+    if (!el) return;
+    el.style.removeProperty('left');
+    el.style.removeProperty('top');
+    el.style.removeProperty('right');
+    el.style.removeProperty('bottom');
+    el.classList.remove('dragging');
+  }
+
+  function clampPip(el, x, y) {
+    var r = el.getBoundingClientRect();
+    var pad = 12;
+    var bar = $('callBar');
+    var barH = bar ? bar.getBoundingClientRect().height : 96;
+    var maxX = window.innerWidth - r.width - pad;
+    var maxY = window.innerHeight - r.height - pad - barH;
+    return {
+      x: Math.min(Math.max(pad, x), Math.max(pad, maxX)),
+      y: Math.min(Math.max(pad, y), Math.max(pad, maxY))
+    };
+  }
+
+  function wirePip() {
+    var el = $('callSelf');
+    if (!el || el.__pipWired) return;
+    el.__pipWired = true;
+    var start = null;
+    el.addEventListener('pointerdown', function (ev) {
+      if (!S.open || el.hidden) return;
+      var r = el.getBoundingClientRect();
+      start = { id: ev.pointerId, px: ev.clientX, py: ev.clientY, x: r.left, y: r.top, moved: false };
+      try { el.setPointerCapture(ev.pointerId); } catch (e) {}
+      el.classList.add('dragging');
+      ev.preventDefault();
+    });
+    el.addEventListener('pointermove', function (ev) {
+      if (!start) return;
+      var dx = ev.clientX - start.px;
+      var dy = ev.clientY - start.py;
+      if (!start.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      start.moved = true;
+      var p = clampPip(el, start.x + dx, start.y + dy);
+      el.style.left = p.x + 'px';
+      el.style.top = p.y + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      PIP.dragged = true;
+    });
+    var end = function (ev) {
+      if (!start) return;
+      start = null;
+      el.classList.remove('dragging');
+      try { el.releasePointerCapture(ev.pointerId); } catch (e) {}
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    window.addEventListener('resize', function () {
+      if (!PIP.dragged || !S.open) return;
+      var r = el.getBoundingClientRect();
+      var p = clampPip(el, r.left, r.top);
+      el.style.left = p.x + 'px';
+      el.style.top = p.y + 'px';
+    });
   }
 
   function localPreview(stream) {
     var wrap = $('callSelf');
     var video = $('callSelfVideo');
     if (!wrap || !video) return;
-    wrap.hidden = false;
+    /* a voice call has no picture of me to show: the small tile belongs to a
+       video call, and in a voice call it was a black square labelled
+       "camera off" for no reason */
+    wrap.hidden = S.mode !== 'video';
     try {
       video.srcObject = stream;
       var p = video.play();
@@ -1097,13 +1387,18 @@
 
   function toggleCam() {
     if (!S.stream) return;
+    /* no picture track yet: this call started on sound, so one is asked for
+       now and the offer carries it to the other side */
+    if (!S.stream.getVideoTracks().length) return turnCameraOn();
     if (S.kind === 'room' && S.camOff) {
       var members = (S.call && S.call.members) || [];
       if (members.length > AUDIO_ONLY_ABOVE) {
-        return toast('Sound only - ' + members.length + ' people is too many for video here.');
+        return toast(ar() ? 'صوت بس — ' + members.length + ' واحد كتير على الفيديو هنا.'
+          : 'Sound only - ' + members.length + ' people is too many for video here.');
       }
       if (videoPublishers() >= MAX_VIDEO) {
-        return toast('Video is full - ' + MAX_VIDEO + ' cameras at a time. You are on sound.');
+        return toast(ar() ? 'الفيديو كامل — ' + MAX_VIDEO + ' كاميرات في نفس الوقت. إنت على الصوت.'
+          : 'Video is full - ' + MAX_VIDEO + ' cameras at a time. You are on sound.');
       }
     }
     S.camOff = !S.camOff;
@@ -1112,6 +1407,59 @@
     if (video) video.classList.toggle('off', !!S.camOff);
     paintToggles();
     publishState();
+  }
+
+  /* the same connection, a new offer: the picture joins a call that is
+     already carrying the sound */
+  function renegotiate(rec, peerUid) {
+    var leg = legKey(myUid(), peerUid);
+    var uids = (rec.uids || []).slice();
+    var names = (rec.names || []).slice();
+    /* The leg is rebuilt rather than renegotiated: a fresh connection is the
+       path every call already proves works, and renegotiating in place is
+       where glare eats the picture. Both sides drop the old leg on the same
+       signal, so nobody sees a lost connection. */
+    closePC(leg);
+    try {
+      backend().addSignal(S.callId, { leg: leg, kind: 'restart', uids: uids, names: names });
+    } catch (e) {}
+    return createOffer(peerUid, S.peerName, {}).catch(function (err) {
+      console.warn('[nokveth] could not add the picture', err);
+      toast('The camera could not be added to this call.');
+    });
+  }
+
+  function turnCameraOn() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return toast('This browser cannot open a camera.');
+    }
+    setStatus('Starting the camera…');
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+      .then(function (stream) {
+        var track = stream.getVideoTracks()[0];
+        if (!track) throw new Error('no camera');
+        try { S.stream.addTrack(track); } catch (e) {}
+        S.camOff = false;
+        S.mode = 'video';
+        localPreview(S.stream);
+        paintToggles();
+        publishState();
+        /* a fresh offer on the same conversation: the picture joins the call
+           that is already running instead of starting a new one */
+        var peers = Object.keys(S.pcs).map(function (leg) { return S.pcs[leg]; })
+          .filter(function (rec) { return rec && !rec.watch; });
+        if (!peers.length) return;
+        var other = otherUid(peers[0]);
+        if (!other) return;
+        setStatus('Adding the picture…');
+        return renegotiate(peers[0], other);
+      })
+      .catch(function (err) {
+        S.camOff = true;
+        paintToggles();
+        toast(mediaError(err));
+        setStatus('');
+      });
   }
 
   function toggleSpeaker() {
@@ -1156,6 +1504,12 @@
     });
   }
 
+  /* my own legs go with me, so a finished call leaves nothing behind */
+  function cleanMySignals() {
+    if (!S.callId || !backend().clearSignals) return;
+    try { backend().clearSignals(S.callId); } catch (e) {}
+  }
+
   function hangup() {
     if (S.incoming && !S.isAnswered) { declineIncoming(); return; }
     var callId = S.callId;
@@ -1171,6 +1525,7 @@
     if (callId && role !== 'observer') {
       try { backend().updateCall(callId, { state: 'ended', endedAt: Date.now(), endedBy: myName() }); } catch (e) {}
     }
+    cleanMySignals();
     teardown('');
   }
 
@@ -1194,14 +1549,249 @@
 
   /* ---------------------------------------------------------------- teardown */
 
+  /* ---- what the call is actually doing ---------------------------------
+   * getStats is the only honest answer to "is this a good picture": it
+   * reports the bitrate the encoder really sent and the size the decoder
+   * really got, so the chip on screen shows measured numbers.
+   */
+  function startStats() {
+    if (S.statsTimer) return;
+    S.statsTimer = setInterval(function () {
+      var leg = Object.keys(S.pcs)[0];
+      var rec = leg && S.pcs[leg];
+      if (!rec || !rec.pc || !rec.pc.getStats) return;
+      rec.pc.getStats(null).then(function (report) {
+        var out = { kbps: 0, w: 0, h: 0, rtt: 0, codec: '' };
+        report.forEach(function (st) {
+          if (st.type === 'outbound-rtp' && st.kind === 'video') {
+            if (st.frameWidth) { out.w = st.frameWidth; out.h = st.frameHeight; }
+            if (st.codecId && report.get) {
+              var c = report.get(st.codecId);
+              if (c && c.mimeType) out.codec = String(c.mimeType).replace('video/', '');
+            }
+            out._bytes = st.bytesSent;
+            out._ts = st.timestamp;
+          }
+          if (st.type === 'inbound-rtp' && st.kind === 'video' && !out.w && st.frameWidth) {
+            out.w = st.frameWidth; out.h = st.frameHeight;
+            out._bytes = st.bytesReceived; out._ts = st.timestamp;
+          }
+          if (st.type === 'candidate-pair' && st.state === 'succeeded' && st.currentRoundTripTime) {
+            out.rtt = Math.round(st.currentRoundTripTime * 1000);
+          }
+        });
+        var prev = S.net || {};
+        if (out._bytes !== undefined && prev.bytes !== undefined && prev.ts) {
+          var dt = (out._ts - prev.ts) / 1000;
+          if (dt > 0.2) out.kbps = Math.max(0, Math.round(((out._bytes - prev.bytes) * 8) / dt / 1000));
+        }
+        S.net = { bytes: out._bytes, ts: out._ts, kbps: out.kbps || prev.kbps || 0,
+          w: out.w || prev.w || 0, h: out.h || prev.h || 0, rtt: out.rtt || prev.rtt || 0,
+          codec: out.codec || prev.codec || '' };
+        paintQuality();
+      }).catch(function () {});
+    }, 2000);
+  }
+
+  function stopStats() {
+    clearInterval(S.statsTimer);
+    S.statsTimer = null;
+    S.net = null;
+    var chip = $('callQuality');
+    if (chip) chip.remove();
+  }
+
+  function paintQuality() {
+    var stage = $('callStage');
+    if (!stage || !S.open || S.role === 'observer') return;
+    var n = S.net;
+    if (!n || !n.w) return;
+    var chip = $('callQuality');
+    if (!chip) {
+      chip = document.createElement('div');
+      chip.id = 'callQuality';
+      chip.className = 'call-quality';
+      stage.appendChild(chip);
+    }
+    var parts = [n.h + 'p'];
+    if (n.kbps) parts.push((n.kbps / 1000).toFixed(1) + ' Mbps');
+    if (n.codec) parts.push(n.codec.toUpperCase());
+    chip.textContent = parts.join(' · ');
+    chip.setAttribute('data-net', n.kbps >= 800 ? 'good' : n.kbps >= 300 ? 'ok' : 'weak');
+  }
+
+  /* ---- the screen staying awake ----------------------------------------
+   * A call on a phone dies when the screen sleeps, and the wake lock is the
+   * only way a page may ask for it. It is released by the browser whenever
+   * the tab goes to the background, so it is asked for again on return.
+   */
+  function holdWake() {
+    if (!navigator.wakeLock || S.wake) return;
+    navigator.wakeLock.request('screen').then(function (lock) {
+      S.wake = lock;
+      lock.addEventListener('release', function () { S.wake = null; });
+    }).catch(function () {});
+  }
+
+  function releaseWake() {
+    if (S.wake) { try { S.wake.release(); } catch (e) {} S.wake = null; }
+  }
+
+  /* ---- front and back camera -------------------------------------------
+   * Replacing the track keeps the call up: no new offer, no renegotiation,
+   * the other side simply starts receiving the other lens.
+   */
+  function flipCamera() {
+    if (!S.open || !S.stream || S.role === 'observer') return Promise.resolve(false);
+    var next = (S.facing || 'user') === 'user' ? 'environment' : 'user';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
+    return navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { exact: next }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+      audio: false
+    }).then(function (stream) {
+      var track = stream.getVideoTracks()[0];
+      if (!track) return false;
+      S.facing = next;
+      S.stream.getVideoTracks().forEach(function (old) { try { old.stop(); } catch (e) {} S.stream.removeTrack(old); });
+      S.stream.addTrack(track);
+      Object.keys(S.pcs).forEach(function (leg) {
+        var rec = S.pcs[leg];
+        try {
+          rec.pc.getSenders().forEach(function (sender) {
+            if (sender.track && sender.track.kind === 'video') {
+              sender.replaceTrack(track);
+              tuneSender(sender);
+            }
+          });
+        } catch (e) {}
+      });
+      var self = $('callSelfVideo');
+      if (self) { self.srcObject = S.stream; self.play && self.play().catch(function () {}); }
+      return true;
+    }).catch(function (err) {
+      toast(mediaError(err));
+      return false;
+    });
+  }
+
+  /* ---- the screen instead of the camera --------------------------------
+   * The screen goes into the same video slot the camera was using, so the
+   * other side keeps one picture and nothing is renegotiated. The camera is
+   * asked for again the moment sharing stops, and a share the person ends
+   * from the browser's own bar brings the camera back by itself.
+   */
+  function shareScreen() {
+    if (!S.open || S.role === 'observer') return Promise.resolve(false);
+    if (S.share) return stopShare();
+    var md = navigator.mediaDevices;
+    if (!md || !md.getDisplayMedia) {
+      toast('This browser cannot share the screen.');
+      return Promise.resolve(false);
+    }
+    var videoSlot = false;
+    try {
+      Object.keys(S.pcs).forEach(function (leg) {
+        (S.pcs[leg].pc.getSenders() || []).forEach(function (sender) {
+          if (sender.track && sender.track.kind === 'video') videoSlot = true;
+        });
+      });
+    } catch (e) {}
+    if (!videoSlot && !(S.stream && S.stream.getVideoTracks().length)) {
+      toast('Turn the camera on first, then share the screen.');
+      return Promise.resolve(false);
+    }
+    return md.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 20 } }, audio: false })
+      .then(function (stream) {
+        var track = stream.getVideoTracks()[0];
+        if (!track) return false;
+        S.share = stream;
+        if (S.stream) {
+          S.stream.getVideoTracks().forEach(function (t) {
+            try { t.stop(); } catch (e) {}
+            try { S.stream.removeTrack(t); } catch (e) {}
+          });
+          S.stream.addTrack(track);
+        }
+        swapVideoTrack(track);
+        track.addEventListener('ended', function () { if (S.share) stopShare(); });
+        paintShareLabel();
+        toast('Your screen is on the call now.');
+        return true;
+      })
+      .catch(function (err) {
+        /* the person closing the picker is not a failure worth a sentence */
+        if (err && err.name === 'NotAllowedError') return false;
+        toast(mediaError(err));
+        return false;
+      });
+  }
+
+  function stopShare() {
+    if (!S.share) return Promise.resolve(false);
+    S.share.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+    S.share = null;
+    var md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) { paintShareLabel(); return Promise.resolve(false); }
+    return md.getUserMedia({
+      video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 }, facingMode: S.facing || 'user' },
+      audio: false
+    }).then(function (stream) {
+      var track = stream.getVideoTracks()[0];
+      if (!track) { paintShareLabel(); return false; }
+      if (S.stream) {
+        S.stream.getVideoTracks().forEach(function (t) {
+          try { t.stop(); } catch (e) {}
+          try { S.stream.removeTrack(t); } catch (e) {}
+        });
+        S.stream.addTrack(track);
+      }
+      swapVideoTrack(track);
+      paintShareLabel();
+      return true;
+    }).catch(function (err) {
+      paintShareLabel();
+      toast(mediaError(err));
+      return false;
+    });
+  }
+
+  function swapVideoTrack(track) {
+    Object.keys(S.pcs).forEach(function (leg) {
+      var rec = S.pcs[leg];
+      try {
+        rec.pc.getSenders().forEach(function (sender) {
+          if (sender.track && sender.track.kind === 'video') {
+            sender.replaceTrack(track);
+            tuneSender(sender);
+          }
+        });
+      } catch (e) {}
+    });
+    var self = $('callSelfVideo');
+    if (self && S.stream) { self.srcObject = S.stream; if (self.play) self.play().catch(function () {}); }
+  }
+
+  function paintShareLabel() {
+    var btn = $('callShare');
+    var label = $('callShareLabel');
+    if (label) label.textContent = say(S.share ? 'Stop sharing' : 'Share');
+    if (btn) btn.setAttribute('aria-pressed', S.share ? 'true' : 'false');
+  }
+
   function teardown(message) {
     if (S.ended) return;
     S.ended = true;
     stopRing();
+    stopStats();
+    releaseWake();
     clearInterval(S.clock);
     S.clock = null;
 
     closeAllPCs();
+    if (S.share) {
+      S.share.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      S.share = null;
+    }
     if (S.stream) {
       S.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
     }
@@ -1268,10 +1858,15 @@
     bind('callDecline', declineIncoming);
     bind('callSound', playEverything);
     bind('callVideoToggle', toggleWatchVideo);
+    bind('callShare', function () { if (S.share) stopShare(); else shareScreen(); });
+    wirePip();
   }
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible' || !S.open) return;
+    /* the browser drops a wake lock the moment the tab is hidden, so it is
+       asked for again on the way back instead of being assumed */
+    holdWake();
     paintStatus();
     paintToggles();
   });
@@ -1283,6 +1878,10 @@
     joinRoom: joinRoom,
     maxVideo: MAX_VIDEO,
     audioOnlyAbove: AUDIO_ONLY_ABOVE,
+    flipCamera: flipCamera,
+    shareScreen: shareScreen,
+    stopShare: stopShare,
+    quality: function () { return S.net ? Object.assign({}, S.net) : null; },
     observe: observe,
     addPerson: addPerson,
     members: function () { return (S.call && S.call.members) || []; },
@@ -1295,7 +1894,13 @@
         pcs: Object.keys(S.pcs).map(function (k) {
           return k + ':' + S.pcs[k].pc.connectionState + ':rs=' + S.pcs[k].remoteSet;
         }),
-        seen: Object.keys(S.answered).length, stream: !!S.stream
+        seen: Object.keys(S.answered).length, stream: !!S.stream,
+        muted: S.muted, camOff: S.camOff, status: S.status,
+        facing: S.facing, net: S.net, wake: !!S.wake, share: !!S.share,
+        video: (function () {
+          try { var t = S.stream && S.stream.getVideoTracks()[0]; return t ? t.getSettings() : null; }
+          catch (e) { return null; }
+        })()
       };
     },
     supported: supported

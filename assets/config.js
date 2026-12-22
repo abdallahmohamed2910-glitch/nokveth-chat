@@ -46,9 +46,32 @@ window.NOKVETH_CONFIG = {
     //
     //   { urls: "turn:turn.example.com:3478", username: "user", credential: "pass" }
     //
+    /* STUN finds the address; TURN carries the media when two networks
+       cannot reach each other (a mobile network, a strict router). Without a
+       TURN relay a call stays on "Connecting" for ever. No iceTransportPolicy
+       is set on purpose: "relay" would force every call through the relay and
+       waste it, and the direct path is better when it works. */
+    /* Two STUN servers, nothing else: a relay that is listed and dead costs
+       seconds on every call while the browser waits for it, so a TURN line is
+       only ever added here when it is a relay that actually answers.
+
+       TURN is what makes a call work when the two networks cannot reach each
+       other (mobile data, a strict router, a school network). Without it those
+       calls stay on "Connecting" and then fail. No relay is written here on
+       purpose: a credential belongs to the person running the site, and a
+       made-up one only makes every call slower.
+
+       To turn it on, add your own relay inside this array:
+
+         { urls: "turn:turn.example.com:3478", username: "USER", credential: "PASS" },
+         { urls: "turns:turn.example.com:5349", username: "USER", credential: "PASS" },
+
+       A TURN relay can be as small as a cheap VPS running coturn. */
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" }
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" }
+      /* your TURN line goes here, with a comma after the line above */
     ]
   },
 };

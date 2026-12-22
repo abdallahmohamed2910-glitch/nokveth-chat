@@ -1,0 +1,280 @@
+/* ==========================================================================
+   Nokveth Chat — the games library
+   Twelve games: eight you play alone and four you play with somebody in the
+   room. An online game keeps its whole state in one Firestore document
+   (games/{id}), so closing the tab loses nothing: you come back and carry on.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var GAMES = [
+    { id: 'tictactoe', name: 'Tic-tac-toe',      icon: '⭕', mode: 'online', tier: 'pro' },
+    { id: 'connect4',  name: 'Connect 4',        icon: '🔴', mode: 'online', tier: 'pro' },
+    { id: 'memory',    name: 'Memory match',     icon: '🧠', mode: 'online', tier: 'pro' },
+    { id: 'rps',       name: 'Rock paper scissors', icon: '✌️', mode: 'online', tier: 'pro' },
+    { id: 'g2048',     name: '2048',             icon: '🔢', mode: 'solo',   tier: 'free' },
+    { id: 'snake',     name: 'Snake',            icon: '🐍', mode: 'solo',   tier: 'free' },
+    { id: 'hangman',   name: 'Hangman',          icon: '🪢', mode: 'solo',   tier: 'free' },
+    { id: 'guess',     name: 'Guess the number', icon: '🎯', mode: 'solo',   tier: 'free' },
+    { id: 'wordle',    name: 'Five-letter word', icon: '🅰️', mode: 'solo',   tier: 'free' },
+    { id: 'reaction',  name: 'Reaction speed',   icon: '⚡', mode: 'solo',   tier: 'free' },
+    { id: 'order',     name: 'Number order',     icon: '🔀', mode: 'solo',   tier: 'free' },
+    { id: 'slide',     name: 'Sliding puzzle',   icon: '🧩', mode: 'solo',   tier: 'free' }
+  ];
+
+
+  /* a small line-icon per game: emoji fonts are not on every phone, and a
+     missing glyph would leave a blank square where the game should be */
+  var SVG = {
+    tictactoe: '<path d="M4 9h16M4 15h16M9 4v16M15 4v16"/>',
+    connect4: '<circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/><circle cx="16" cy="16" r="3"/>',
+    memory: '<rect x="4" y="4" width="7" height="10" rx="1.5"/><rect x="13" y="10" width="7" height="10" rx="1.5"/>',
+    rps: '<path d="M8 13V6a1.6 1.6 0 0 1 3.2 0v5"/><path d="M11.2 11V5a1.6 1.6 0 0 1 3.2 0v6"/><path d="M14.4 11V7a1.6 1.6 0 0 1 3.2 0v7a5 5 0 0 1-5 5h-1.2a5 5 0 0 1-4-2l-2.3-3.2a1.6 1.6 0 0 1 2.4-2.1L9 14"/>',
+    g2048: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    snake: '<path d="M5 17h8a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h6"/><circle cx="18" cy="18" r="2"/>',
+    hangman: '<path d="M5 20h14M8 20V5h8v3"/><circle cx="16" cy="11" r="2.5"/><path d="M16 13.5V17M13.8 15h4.4"/>',
+    guess: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.4"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>',
+    wordle: '<rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/><rect x="14" y="14" width="6" height="6" rx="1.2"/>',
+    reaction: '<path d="M13 3 6 13h5l-1 8 8-11h-5z"/>',
+    order: '<path d="M4 7h7M4 12h5M4 17h7"/><path d="M17 6v12M14 15l3 3 3-3"/>',
+    slide: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/>'
+  };
+  function icon(name) {
+    var d = SVG[name] || '';
+    return '<svg class="g-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  }
+
+  /* the shelf the owner picks from: the twelve that are built, and twelve more
+     that are listed here so the owner can see what is coming and what is off */
+  var CATALOG = [
+    { id: 'tictactoe', name: 'Tic-tac-toe', mode: 'online', tier: 'pro', ready: true },
+    { id: 'connect4', name: 'Connect 4', mode: 'online', tier: 'pro', ready: true },
+    { id: 'memory', name: 'Memory match', mode: 'online', tier: 'pro', ready: true },
+    { id: 'rps', name: 'Rock paper scissors', mode: 'online', tier: 'pro', ready: true },
+    { id: 'g2048', name: '2048', mode: 'solo', tier: 'free', ready: true },
+    { id: 'snake', name: 'Snake', mode: 'solo', tier: 'free', ready: true },
+    { id: 'hangman', name: 'Hangman', mode: 'solo', tier: 'free', ready: true },
+    { id: 'guess', name: 'Guess the number', mode: 'solo', tier: 'free', ready: true },
+    { id: 'wordle', name: 'Five-letter word', mode: 'solo', tier: 'free', ready: true },
+    { id: 'reaction', name: 'Reaction speed', mode: 'solo', tier: 'free', ready: true },
+    { id: 'order', name: 'Number order', mode: 'solo', tier: 'free', ready: true },
+    { id: 'slide', name: 'Sliding puzzle', mode: 'solo', tier: 'free', ready: true },
+    { id: 'domino', name: 'Dominoes', mode: 'solo', tier: 'free', ready: false },
+    { id: 'chess', name: 'Small chess', mode: 'solo', tier: 'pro', ready: false },
+    { id: 'sudoku', name: 'Mini sudoku', mode: 'solo', tier: 'free', ready: false },
+    { id: 'crossword', name: 'Crossword', mode: 'solo', tier: 'pro', ready: false },
+    { id: 'picword', name: 'Guess the picture', mode: 'solo', tier: 'free', ready: false },
+    { id: 'jigsaw', name: 'Jigsaw', mode: 'solo', tier: 'free', ready: false },
+    { id: 'cards', name: 'Cards', mode: 'solo', tier: 'pro', ready: false },
+    { id: 'rpslive', name: 'Live rock paper scissors', mode: 'online', tier: 'pro', ready: false },
+    { id: 'numrace', name: 'Number race', mode: 'solo', tier: 'free', ready: false },
+    { id: 'song', name: 'Guess the song', mode: 'solo', tier: 'free', ready: false },
+    { id: 'sentence', name: 'Order the sentence', mode: 'solo', tier: 'free', ready: false },
+    { id: 'math', name: 'Quick maths', mode: 'solo', tier: 'free', ready: false }
+  ];
+
+  function bridge() { return window.NokvethGamesBridge || {}; }
+  function t(k) { return window.NokvethI18n ? window.NokvethI18n.t(k) : k; }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function me() { return (bridge().me && bridge().me()) || null; }
+  function isOwner() { return !!(bridge().isOwner && bridge().isOwner()); }
+  function toast(msg) { if (bridge().toast) bridge().toast(esc(msg)); }
+
+  /* ---------- the little document store ---------------------------------
+     The real site talks to Firestore through the backend object it already
+     holds; the local harness has no Firestore, so the same calls fall back to
+     storage on this device. One shape for both, so the games never care. */
+  var listeners = {};
+
+  function fsHandles() {
+    var b = bridge().backend && bridge().backend();
+    if (!b || !b._fs || !b.db) return null;
+    return { fs: b._fs, db: b.db };
+  }
+  function lsKey(parts) { return 'nokveth.games.' + parts.join('.'); }
+
+  function watch(parts, cb) {
+    var h = fsHandles();
+    if (h) {
+      try {
+        var ref = h.fs.doc.apply(null, [h.db].concat(parts));
+        return h.fs.onSnapshot(ref, function (snap) { cb(snap.exists() ? snap.data() : null); },
+          function () { cb(null); });
+      } catch (e) { /* fall through to local */ }
+    }
+    var key = lsKey(parts);
+    var read = function () {
+      var raw = null;
+      try { raw = localStorage.getItem(key); } catch (e) {}
+      cb(raw ? JSON.parse(raw) : null);
+    };
+    read();
+    listeners[key] = listeners[key] || [];
+    listeners[key].push(read);
+    var onStorage = function (ev) { if (ev.key === key) read(); };
+    window.addEventListener('storage', onStorage);
+    return function () {
+      window.removeEventListener('storage', onStorage);
+      listeners[key] = (listeners[key] || []).filter(function (f) { return f !== read; });
+    };
+  }
+
+  function save(parts, data, merge) {
+    var h = fsHandles();
+    if (h) {
+      var ref = h.fs.doc.apply(null, [h.db].concat(parts));
+      return h.fs.setDoc(ref, data, merge ? { merge: true } : undefined).catch(function (err) {
+        toast('Could not save that game: ' + (err && err.message ? err.message : 'unknown error'));
+        throw err;
+      });
+    }
+    var key = lsKey(parts);
+    var cur = {};
+    try { cur = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) {}
+    var next = merge ? Object.assign({}, cur, data) : data;
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) {}
+    (listeners[key] || []).forEach(function (f) { try { f(); } catch (e) {} });
+    return Promise.resolve();
+  }
+
+  /* ---------- the shell -------------------------------------------------- */
+  var root = null;
+  function host() {
+    if (root && document.body.contains(root)) return root;
+    root = document.createElement('div');
+    root.id = 'gameRoot';
+    document.body.appendChild(root);
+    return root;
+  }
+  function close() {
+    var h = host();
+    h.innerHTML = '';
+    h.classList.remove('on');
+    if (state.onClose) { try { state.onClose(); } catch (e) {} state.onClose = null; }
+  }
+  var state = { onClose: null };
+
+  function shell(title, bodyHtml, footHtml) {
+    var h = host();
+    h.classList.add('on');
+    h.innerHTML =
+      '<div class="g-scrim" id="gScrim"></div>' +
+      '<div class="g-modal" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
+        '<div class="g-head"><h3>' + esc(title) + '</h3>' +
+        '<button type="button" class="g-x" id="gClose" aria-label="' + esc(t('Close')) + '">✕</button></div>' +
+        '<div class="g-body">' + bodyHtml + '</div>' +
+        (footHtml ? '<div class="g-foot">' + footHtml + '</div>' : '') +
+      '</div>';
+    var x = h.querySelector('#gClose');
+    if (x) x.addEventListener('click', close);
+    var scrim = h.querySelector('#gScrim');
+    if (scrim) scrim.addEventListener('click', close);
+    document.addEventListener('keydown', escClose, true);
+    state.onClose = function () { document.removeEventListener('keydown', escClose, true); };
+    return h;
+  }
+  function escClose(ev) { if (ev.key === 'Escape') { close(); } }
+
+  /* ---------- the library ------------------------------------------------ */
+  function tierOf(id, cfg) {
+    var item = cfg && cfg.items && cfg.items.filter(function (i) { return i.id === id; })[0];
+    var def = GAMES.filter(function (g) { return g.id === id; })[0];
+    if (!item) return def ? def.tier : 'free';
+    if (item.enabled === false) return 'off';
+    return item.tier === 'pro' ? 'pro' : 'free';
+  }
+
+  var cfgCache = { items: [] };
+  var cfgReady = false;
+  var cfgSubs = [];
+
+  function startConfigWatch() {
+    if (cfgSubs.length) return;
+    cfgSubs.push(watch(['config', 'games'], function (data) {
+      cfgCache = data && Array.isArray(data.items) ? data : { items: [] };
+      cfgReady = true;
+      (window.NokvethGames.onConfig || []).forEach(function (fn) { try { fn(cfgCache); } catch (e) {} });
+    }));
+  }
+
+  function myTier() {
+    var m = me();
+    if (!m) return 'free';
+    if (m.admin) return 'max';
+    return m.tier === 'pro' || m.tier === 'max' ? m.tier : 'free';
+  }
+  function canPlay(game) {
+    var tier = tierOf(game.id, cfgCache);
+    if (tier === 'off') return false;
+    if (tier === 'free') return true;
+    return myTier() === 'pro' || myTier() === 'max';
+  }
+
+  function openLibrary() {
+    startConfigWatch();
+    var cards = GAMES.map(function (g) {
+      var tier = tierOf(g.id, cfgCache);
+      if (tier === 'off') return '';
+      var locked = !canPlay(g);
+      return '<button type="button" class="g-card' + (locked ? ' locked' : '') + '" data-game="' + g.id + '">' +
+        '<span class="g-ico" aria-hidden="true">' + icon(g.id) + '</span>' +
+        '<span class="g-name">' + esc(t(g.name)) + '</span>' +
+        '<span class="g-meta">' + (g.mode === 'online' ? esc(t('Two players')) : esc(t('Play alone'))) + '</span>' +
+        (tier === 'pro' ? '<span class="g-tag">Pro</span>' : '') +
+        '</button>';
+    }).join('');
+    var h = shell(t('Games'), '<div class="g-grid">' + cards + '</div>' +
+      (isOwner() ? '<button type="button" class="g-owner-link" id="gOwner">' + esc(t('Games panel for the owner')) + '</button>' : ''));
+    h.querySelectorAll('.g-card').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var g = GAMES.filter(function (x) { return x.id === btn.getAttribute('data-game'); })[0];
+        if (!g) return;
+        if (!canPlay(g)) {
+          close();
+          toast(t('This game comes with Pro.'));
+          if (bridge().upgrade) bridge().upgrade('pro');
+          return;
+        }
+        openGame(g);
+      });
+    });
+    var own = h.querySelector('#gOwner');
+    if (own) own.addEventListener('click', openOwnerPanel);
+  }
+
+  function openGame(g) {
+    if (g.mode === 'online') return window.NokvethGames._internal.openOnline(g);
+    return SOLO[g.id](g);
+  }
+
+  window.NokvethGames = {
+    games: GAMES,
+    catalog: CATALOG,
+    open: openLibrary,
+    openOwner: function () { openOwnerPanel(); },
+    icon: icon,
+    onConfig: [],
+    config: function () { return cfgCache; },
+    tierOf: function (id) { return tierOf(id, cfgCache); },
+    startConfigWatch: startConfigWatch,
+    close: close
+  };
+  var SOLO = {};
+
+  /* filled in by the parts below */
+  window.NokvethGames._internal = {
+    shell: shell, close: close, esc: esc, t: t, save: save, watch: watch, me: me,
+    isOwner: isOwner, toast: toast, SOLO: SOLO,
+    openOnline: function () { return null; }
+  };
+
+  function openOwnerPanel() {
+    if (!isOwner()) return;
+    if (window.NokvethGamesOwner) return window.NokvethGamesOwner();
+  }
+})();

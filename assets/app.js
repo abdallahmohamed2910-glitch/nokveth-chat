@@ -8,6 +8,12 @@
   var PAGE = (cfg.room && cfg.room.pageSize) || 30;
   var EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
+  /* a line with a number or a name inside it cannot go through the literal
+     table, so the two versions live here side by side */
+  function ar() {
+    return !(window.NokvethI18n && window.NokvethI18n.lang && window.NokvethI18n.lang() === 'en');
+  }
+
   function svgIcon(inner, size) {
     return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
@@ -28,7 +34,12 @@
     file: svgIcon('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
     pin: svgIcon('<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/>'),
     pencil: svgIcon('<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
-    sticker: svgIcon('<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/>')
+    sticker: svgIcon('<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/>'),
+    expand: svgIcon('<path d="M9 4H4v5"/><path d="M15 20h5v-5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/>'),
+    block: svgIcon('<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>'),
+    unblock: svgIcon('<path d="M9 10l-5 4 5 4"/><path d="M4 14h9a7 7 0 0 0 7-7"/>'),
+    pinSmall: svgIcon('<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/>'),
+    lock: svgIcon('<rect x="4" y="10" width="16" height="10" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>')
   };
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -155,25 +166,88 @@
 
   /* ------------------------------------------------------------------ theme */
 
+  /* four looks. red is the house colour and comes with every plan; the other
+     three are part of Pro, so the picker names that instead of hiding them. */
+  var THEMES = [
+    { id: 'red',   base: 'dark',  name: 'Red on black',  free: true },
+    { id: 'black', base: 'dark',  name: 'Graphite',      free: false },
+    { id: 'blue',  base: 'dark',  name: 'Midnight blue', free: false },
+    { id: 'white', base: 'light', name: 'White',         free: false }
+  ];
+  function themeById(id) {
+    for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return THEMES[i];
+    return THEMES[0];
+  }
+  /* older saved values still work: dark was the red-on-black look, light the white one */
+  function normaliseTheme(v) {
+    if (v === 'dark') return 'red';
+    if (v === 'light') return 'white';
+    return themeById(v).id;
+  }
+  function currentTheme() {
+    return normaliseTheme(document.documentElement.getAttribute('data-theme'));
+  }
   function systemTheme() {
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'white' : 'red';
   }
   function applyTheme(theme, remember) {
-    document.documentElement.setAttribute('data-theme', theme);
-    if (remember !== false) localStorage.setItem('nokveth.theme', theme);
-    var dark = theme === 'dark';
-    var glyph = dark ? ICON.moon : ICON.sun;
+    var t = themeById(normaliseTheme(theme));
+    document.documentElement.setAttribute('data-theme', t.id);
+    if (remember !== false) localStorage.setItem('nokveth.theme', t.id);
+    var glyph = t.base === 'light' ? ICON.sun : ICON.moon;
     var ico = $('#themeIco'), ico2 = $('#themeIco2'), label2 = $('#themeLabel2');
     if (ico) ico.innerHTML = glyph;
     if (ico2) ico2.innerHTML = glyph;
-    if (label2) label2.textContent = dark ? 'Dark theme' : 'Light theme';
+    if (label2) label2.textContent = window.NokvethI18n.t(t.name);
   }
   function initTheme() {
-    applyTheme(localStorage.getItem('nokveth.theme') || systemTheme(), false);
+    var saved = localStorage.getItem('nokveth.theme');
+    var t = themeById(normaliseTheme(saved || systemTheme()));
+    /* a plan that no longer covers a theme falls back to the house colour */
+    if (!t.free && !tierAtLeast('pro')) t = THEMES[0];
+    applyTheme(t.id, false);
   }
-  function toggleTheme() {
-    applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  function pickTheme(id) {
+    var t = themeById(id);
+    if (!t.free && !tierAtLeast('pro')) {
+      toast('The other themes come with Pro.');
+      openUpgrade('pro');
+      return false;
+    }
+    applyTheme(t.id);
+    return true;
   }
+  function openThemePicker() {
+    var root = $('#modalRoot');
+    if (!root) return;
+    var mine = currentTheme();
+    var pro = tierAtLeast('pro');
+    root.innerHTML =
+      '<div class="modal-scrim" id="thScrim"><div class="modal theme-modal">' +
+      '<div class="modal-head"><h3>Site theme</h3>' +
+      '<button class="icon-btn" id="thClose" aria-label="Close">\u2715</button></div>' +
+      '<div class="modal-body"><div class="theme-grid">' +
+      THEMES.map(function (t) {
+        var locked = !t.free && !pro;
+        return '<button type="button" class="theme-card' + (t.id === mine ? ' on' : '') + '" data-theme-id="' + t.id + '"' +
+          ' aria-pressed="' + (t.id === mine) + '">' +
+          '<span class="theme-swatch sw-' + t.id + '" aria-hidden="true"></span>' +
+          '<span class="theme-name">' + esc(window.NokvethI18n.t(t.name)) + '</span>' +
+          (t.free ? '' : '<span class="theme-tag">Pro</span>') +
+          '</button>';
+      }).join('') +
+      '</div><p class="hint">Red comes with every plan. The other three are part of Pro.</p></div></div></div>';
+    var close = function () { root.innerHTML = ''; };
+    var c = $('#thClose'); if (c) c.addEventListener('click', close);
+    var scrim = $('#thScrim');
+    if (scrim) scrim.addEventListener('click', function (ev) { if (ev.target.id === 'thScrim') close(); });
+    Array.prototype.forEach.call(root.querySelectorAll('.theme-card'), function (btn) {
+      btn.addEventListener('click', function () {
+        if (pickTheme(btn.getAttribute('data-theme-id'))) close();
+      });
+    });
+  }
+  function toggleTheme() { openThemePicker(); }
 
   /* ------------------------------------------------------------------ notify */
 
@@ -261,7 +335,68 @@
     }, 2600);
   }
 
+  /* a message leaves by folding up over 220ms, so the room closes the gap
+     smoothly instead of jumping. Reduced motion skips straight to the work. */
+  function collapseThen(el, work) {
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!el || reduced) return work();
+    var height = el.getBoundingClientRect().height;
+    el.style.height = height + 'px';
+    el.style.overflow = 'hidden';
+    requestAnimationFrame(function () {
+      el.classList.add('msg-out');
+      el.style.height = '0px';
+      el.style.marginTop = '0px';
+      el.style.marginBottom = '0px';
+      el.style.paddingTop = '0px';
+      el.style.paddingBottom = '0px';
+    });
+    setTimeout(work, 220);
+  }
+
+  /* the collapse is a promise the backend has to keep: a delete that comes
+     back failed brings the row back instead of leaving a gap that lies */
+  function restoreRow(el) {
+    if (!el) return;
+    el.classList.remove('msg-out');
+    ['height', 'overflow', 'marginTop', 'marginBottom', 'paddingTop', 'paddingBottom']
+      .forEach(function (k) { el.style[k] = ''; });
+  }
+
+  function deleteFailed(row, err) {
+    restoreRow(row);
+    /* a code we know gets its own sentence; anything else gets the one that
+       says what happened, never the developer text the backend returned */
+    var said = friendlyError(err);
+    var raw = String((err && err.message) || '');
+    toast(esc(!said || said === raw ? window.NokvethI18n.t('msg.deleteFailed') : said));
+  }
+
+  /* one place that puts words on the clipboard and says so */
+  function copyText(text) {
+    if (!text) return toast(window.NokvethI18n.t('Nothing to copy here.'));
+    var done = function () {
+      if (window.NokvethSound) window.NokvethSound.copy();
+      toast(window.NokvethI18n.lang() === 'ar' ? 'اتنسخ' : 'Copied');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else fallback();
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { toast('Could not copy.'); }
+      document.body.removeChild(ta);
+    }
+  }
+
   function toast(html, actionLabel, action) {
+    if (window.NokvethSound && /could not|failed|مش قادر|تعذر/i.test(String(html))) window.NokvethSound.error();
     var host = $('#toasts');
     var el = document.createElement('div');
     el.className = 'toast';
@@ -292,6 +427,11 @@
     if (/wrong-password|invalid-credential|invalid-login/i.test(both)) return 'That password is not right.';
     if (/email-already-in-use/i.test(both)) return 'That name is already taken.';
     if (/weak-password/i.test(both)) return 'That password is too short.';
+    /* Cloudinary and Storage answer with codes of their own: an upload that
+       failed is one sentence, never "storage/unauthorized" on the screen */
+    if (/storage\/|upload|payload|too large|content-type|cloudinary|invalid image|file size/i.test(both)) {
+      return 'That file could not be uploaded. Try again.';
+    }
     return msg;
   }
   window.friendlyError = friendlyError;
@@ -324,9 +464,8 @@
       window.NokvethI18n.setLang(savedLang);
       window.NokvethI18n.paint();
     } catch (e) {}
-    document.addEventListener('click', function () {
-      if (window.NokvethI18n) window.NokvethI18n.paint();
-    }, true);
+    /* the dictionary pass already follows the page through its observer; a
+       full repaint on every click was pure work on a busy screen */
 
     var params = new URLSearchParams(location.search);
     if (params.get('theme') === 'light' || params.get('theme') === 'dark') {
@@ -366,7 +505,7 @@
 
   /* The opening screen: three seconds, no button, and a tap anywhere skips
      the wait. Where it lands depends on whether an account is already saved. */
-  var HERO_MS = 3000;
+  var HERO_MS = 800;
   var heroTimer = null;
   var heroDone = false;
   var heroSession = null;
@@ -475,6 +614,9 @@
       }
     }, 1200);
     state.me = state.backend.session;
+    /* a guest has one screen: the thread with the owner */
+    var guest = !!(state.me && state.me.guest);
+    document.body.classList.toggle('is-guest', guest);
     /* the account's language wins over the device's */
     if (state.me && (state.me.lang === 'ar' || state.me.lang === 'en')) {
       window.NokvethI18n.setLang(state.me.lang);
@@ -483,7 +625,10 @@
     }
     /* the admin panel belongs to the account named Nokveth, whatever the
        backend says — the rules enforce the same thing server-side */
-    state.me.admin = same(state.me.name, OWNER);
+    /* the owner is the account the backend resolved by id. The name is only a
+       label: reading it here would hand the panel to anybody who typed
+       "Nokveth" if the id in the rules ever went stale. */
+    state.me.admin = !!(state.backend && state.backend.session && state.backend.session.admin);
     $('#authScreen').hidden = true;
     var heroEl = $('#heroScreen');
     if (heroEl) heroEl.hidden = true;
@@ -492,13 +637,26 @@
     $('#meName').textContent = state.me.name;
     var meChipAvatar = $('#meAvatar');
     if (meChipAvatar) meChipAvatar.outerHTML = avatarTag(state.me.name).replace('<span class="avatar', '<span id="meAvatar" class="avatar');
-    $('#meRole').textContent = state.me.admin ? 'Owner · admin' : 'Member';
+    $('#meRole').textContent = state.me.admin ? 'Owner · admin' : (guest ? 'Guest' : 'Member');
     try { state.welcomed = localStorage.getItem('nokveth.welcomed.' + state.me.uid) === '1'; } catch (e) { state.welcomed = false; }
     paintPerms();
     $('#adminBtn').hidden = !state.me.admin;
     /* the owner never sees the delete button at all */
     $('#deleteAccountBtn').hidden = !!state.me.admin;
+    /* the owner account is above the plans, and a guest has no plan of his own */
+    var upBtn = $('#upgradeBtn');
+    if (upBtn) upBtn.hidden = !!state.me.admin || !!state.me.guest;
 
+    if (guest) {
+      /* A guest reads nothing of the public site: no directory, no presence,
+         no stickers, no pinned message, no room. The rules refuse those reads
+         for a guest, so asking would only fill the console with refusals and
+         leave empty boxes on the screen. One thread, and the way out. */
+      var ownerUid = state.backend.ownerUid || '';
+      var ownerName = state.backend.ownerName || 'Nokveth';
+      setTimeout(function () { openDM(ownerUid, ownerName); }, 60);
+      return Promise.resolve();
+    }
     refreshAccounts().then(function () { return state.backend.ensureColour(); }).then(refreshAccounts);
     loadBlocks();
     renderPresence([]);
@@ -536,15 +694,233 @@
     burn: false, contactOwner: true, pro: false
   };
 
+  /* the owner is the owner by identity: config.room.ownerUid is the one thing
+     that cannot lag behind, so a stale session flag never locks the owner out
+     of their own site */
+  function isOwnerIdentity() {
+    var ownerUid = (state.backend && state.backend.ownerUid) || (cfg.room && cfg.room.ownerUid) || '';
+    return !!(state.me && ownerUid && state.me.uid === ownerUid);
+  }
+
   function can(name) {
     if (!state.me) return false;
-    if (state.me.admin) return true;
+    if (state.me.admin || isOwnerIdentity()) return true;
     var p = state.me.perms || {};
     return typeof p[name] === 'boolean' ? p[name] : !!PERM_DEFAULTS[name];
   }
 
   function permRefused(what) {
-    toast(what + ' is not available for your account.');
+    /* one sentence per thing, so the dictionary can translate the whole line
+       instead of leaving an English sentence with an Arabic word in it */
+    var lines = {
+      'Chat': 'Chat is not available for your account.',
+      'Pictures': 'Pictures are not available for your account.',
+      'Video': 'Video is not available for your account.',
+      'Files': 'Files are not available for your account.',
+      'Voice notes': 'Voice notes are not available for your account.',
+      'Stickers': 'Stickers are not available for your account.',
+      'Replies': 'Replies are not available for your account.',
+      'Reactions': 'Reactions are not available for your account.',
+      'Whispers': 'Whispers are not available for your account.',
+      'Burning messages': 'Burning messages are not available for your account.',
+      'Contacting the owner': 'Writing to the owner is not available for your account.'
+    };
+    toast(lines[what] || (what + ' is not available for your account.'));
+  }
+
+  /* ---- plans ------------------------------------------------------------
+     Free, Pro and Pro Max. The switches say what a person may do; the plan
+     says what the switches were set from, and it is what the interface uses
+     to show a lock instead of hiding a thing. */
+  function myTier() {
+    if (!state.me) return 'free';
+    /* the owner is Pro Max by identity, not by a flag: session.admin comes from
+       config.room.ownerUid and a slow or stale document must never make the
+       owner look free to their own panel */
+    if (state.me.admin || isOwnerIdentity()) return 'max';
+    return state.me.tier === 'pro' || state.me.tier === 'max' ? state.me.tier : 'free';
+  }
+
+  function tierAtLeast(t) {
+    var order = { free: 0, pro: 1, max: 2 };
+    return order[myTier()] >= order[t];
+  }
+
+  /* a locked thing opens the plans, so the way forward is one tap away */
+  function lockToast(t) {
+    toast(t === 'max' ? 'This one is in the Pro Max plan.' : 'This one is in the Pro plan.');
+    openUpgrade(t);
+  }
+
+  /* ---- the plans screen -------------------------------------------------
+     Three cards, the price in Egyptian pounds, and a button that opens a
+     private chat with the owner with the request already written. Nothing is
+     paid on the site: the owner flips the plan himself. */
+  var PLANS = [
+    { id: 'free', name: 'Free', price: '0', per: 'forever',
+      tagline: 'The basics you need to talk.',
+      features: [
+        'The public room, open to everyone',
+        'Private chats between any two people',
+        'Sending pictures and videos',
+        'Sending files',
+        'Stickers',
+        'Voice notes',
+        'Replying to messages',
+        'Reactions',
+        'Mentions',
+        'Notifications',
+        'Arabic and English',
+        'LTR and RTL writing',
+        'Blocking the sender',
+        'App lock with a PIN or a fingerprint'
+      ] },
+    { id: 'pro', name: 'Pro', price: '100', per: 'a year',
+      tagline: 'Everything in Free, plus:',
+      lead: 'Everything in Free, plus:',
+      features: [
+        'Creating and managing private rooms',
+        'Managing the members of a room',
+        'Whispers',
+        'Burning messages',
+        'Scheduling messages',
+        'Formatting a message',
+        'A backup of your data',
+        'A quick command palette (Ctrl+K)',
+        'Themes and colours for the site',
+        'A picture for your profile',
+        'A colour for your profile'
+      ] },
+    { id: 'max', name: 'Pro Max', price: '200', per: 'a year', best: true,
+      tagline: 'Everything in Pro, plus:',
+      lead: 'Everything in Pro, plus:',
+      features: [
+        'Voice calls',
+        'Video calls'
+      ] }
+  ];
+
+  /* the games the owner has put in a plan. Read from config/games, so the
+     cards never hard-code a list that drifts away from the switch panel. */
+  function gameFeatures(which) {
+    var ng = window.NokvethGames;
+    if (!ng) return [];
+    var cfg = ng.config ? ng.config() : null;
+    var list = (cfg && cfg.items) || [];
+    return ng.games.filter(function (g) {
+      var it = list.filter(function (i) { return i.id === g.id; })[0];
+      var tier = it ? it.tier : g.tier;
+      var on = it ? it.enabled !== false : true;
+      return on && tier === which;
+    }).map(function (g) { return g.name; });
+  }
+
+  function openUpgrade(focusTier) {
+    if (window.NokvethGames) {
+      window.NokvethGames.startConfigWatch();
+      if (!state.plansCfgHook) {
+        state.plansCfgHook = true;
+        window.NokvethGames.onConfig.push(function () {
+          if ($('#upScrim')) openUpgrade(focusTier);
+        });
+      }
+    }
+    var root = $('#modalRoot');
+    var mine = myTier();
+    root.innerHTML =
+      '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal">' +
+      '<div class="modal-head"><h3>Upgrade your plan</h3>' +
+      '<button class="icon-btn" id="upClose" aria-label="Close">\u2715</button></div>' +
+      '<div class="modal-body"><p class="plans-lead">Pick the plan that fits. The owner turns it on for your account; nothing is paid here.</p>' +
+      '<div class="plans">' +
+      PLANS.map(function (p) {
+        var current = p.id === mine;
+        return '<div class="plan' + (p.best ? ' best' : '') + (current ? ' current' : '') + '">' +
+          (p.best ? '<span class="plan-badge">Best</span>' : '') +
+          /* Pro and Pro Max are brand names and stay as they are; Free is a
+             word, and an Arabic page says مجاني */
+          '<h4' + (p.id === 'free' ? '' : ' data-no-i18n') + '>' + esc(p.name) + '</h4>' +
+          '<p class="plan-tag">' + esc(p.tagline) + '</p>' +
+          /* each word in its own element, so the dictionary can translate
+             "EGP" and "a year" without swallowing the whole line */
+          '<div class="plan-price"><strong>' + esc(p.price) + '</strong> <span>EGP</span>' +
+          '<span class="per"> <span>/</span> ' + esc(p.per) + '</span></div>' +
+          '<ul class="plan-feats">' + p.features.concat(
+            p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []
+          ).map(function (f) {
+            var label = typeof f === 'string' ? f : f[0];
+            var on = typeof f === 'string' ? true : !!f[1];
+            /* the mark sits in its own element, so the words next to it are
+               a whole sentence the dictionary can translate */
+            return '<li class="' + (on ? 'yes' : 'no') + '"><span class="plan-mark">' +
+              (on ? '\u2713' : ICON.lock) + '</span> ' + esc(label) + '</li>';
+          }).join('') + '</ul>' +
+          (current
+            ? '<button type="button" class="btn ghost plan-btn" disabled>Your current plan</button>'
+            : '<button type="button" class="btn primary plan-btn" data-plan="' + p.id + '">Ask for this plan</button>') +
+          '</div>';
+      }).join('') +
+      '</div></div></div></div>';
+
+    $('#upClose').addEventListener('click', closeModal);
+    $('#upScrim').addEventListener('click', function (ev) { if (ev.target.id === 'upScrim') closeModal(); });
+    root.querySelectorAll('[data-plan]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var plan = btn.getAttribute('data-plan');
+        closeModal();
+        askOwnerForPlan(plan);
+      });
+    });
+    if (focusTier === 'max') {
+      var best = root.querySelector('.plan.best');
+      if (best) best.classList.add('focus');
+    }
+  }
+
+  /* the request is written for them, and they send it themselves */
+  function askOwnerForPlan(plan) {
+    var uid = state.backend.ownerUid || '';
+    if (!uid) return toast('The owner is not reachable right now.');
+    openDM(uid, state.backend.ownerName || OWNER);
+    var arabic = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
+    var text = arabic
+      ? (plan === 'max' ? '\u0639\u0627\u064a\u0632 \u0623\u0631\u0642\u0651\u064a \u062e\u0637\u062a\u064a \u0644\u0640 Pro Max'
+                        : '\u0639\u0627\u064a\u0632 \u0623\u0631\u0642\u0651\u064a \u062e\u0637\u062a\u064a \u0644\u0640 Pro')
+      : (plan === 'max' ? "I'd like to upgrade my plan to Pro Max" : "I'd like to upgrade my plan to Pro");
+    /* the request goes out on its own: the person asked for the plan, not for
+       a draft they then have to send by hand */
+    var tries = 0;
+    var send = function () {
+      if (!state.dm.open) return;
+      if (!state.dm.convId) {
+        if (tries++ < 40) return setTimeout(send, 150);
+        return toast('Could not open the chat with the owner. Try again.');
+      }
+      state.backend.sendDirect(state.dm.convId, uid, { text: text }).then(function () {
+        toast('Your plan request went to the owner.');
+        var box = $('#dmInput');
+        if (box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
+      }).catch(function (err) {
+        /* the words stay in the box, so nothing is lost and one tap sends it */
+        var box = $('#dmInput');
+        if (box) {
+          box.value = text;
+          box.dispatchEvent(new Event('input', { bubbles: true }));
+          box.focus();
+        }
+        toast(esc(friendlyError(err) || 'Could not send the request. Try again.'));
+      });
+    };
+    setTimeout(send, 250);
+  }
+
+  /* the small lock on a control, so a person sees there is something above */
+  function markLock(el, t) {
+    if (!el) return;
+    var locked = !tierAtLeast(t);
+    el.classList.toggle('locked', locked);
+    if (locked) el.setAttribute('data-lock', t === 'max' ? 'Max' : 'Pro');
+    else el.removeAttribute('data-lock');
   }
 
   /* buttons that are not allowed stay visible, just faded */
@@ -560,20 +936,17 @@
     Object.keys(map).forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.classList.toggle('off', !map[id]);
+      /* whisper and burning are Pro things: the lock says why they are faded */
+      /* the plan badge belongs on a control that is out of reach. When the
+         owner has opened whispers or burning for a Free account, the button
+         works and a "Pro" badge on it would be a lie. */
+      if (el && (id === 'whisperBtn' || id === 'burnBtn' || id === 'dmBurnBtn') && !map[id]) markLock(el, 'pro');
     });
     var send = document.getElementById('sendBtn');
     if (send) send.classList.toggle('off', !can('chat'));
-  }
-
-  /* the owner account cannot take part in a call. WebRTC is mutual: to hear
-     the others he would have to connect, and a connection is visible on the
-     other side as an extra participant. So the owner account stays out. */
-  function ownerCallBlocked() {
-    if (state.me && state.me.admin) {
-      toast('The owner account does not join calls.');
-      return true;
-    }
-    return false;
+    /* scheduling is Pro, and the picture and the colour are Pro */
+    markLock(document.getElementById('scheduleBtn'), 'pro');
+    markLock(document.getElementById('dmScheduleBtn'), 'pro');
   }
 
   function canCall() {
@@ -636,7 +1009,21 @@
      between the two people it always was; only the call grows. */
   function personCanCall(uid) {
     var acc = (state.accounts || []).filter(function (x) { return x.uid === uid; })[0];
-    return !acc || acc.admin === true || acc.callsEnabled === true;
+    if (!acc) return true;
+    if (acc.admin === true) return true;
+    /* A member's row comes from the public directory, which does not carry the
+       switches: the old check read a default of "off" and refused every call
+       between two members whose calls the owner had opened. When the switches
+       are not known, the attempt is made and the rules answer. */
+    /* A row that carries the real switches answers from them: perms.calls
+       first, and callsEnabled for anything written by an older build. A row
+       from the public directory carries no switches at all, so it cannot say
+       no: the attempt is made and the rules answer. */
+    if (acc.permsKnown === true) {
+      if (acc.perms && typeof acc.perms.calls === 'boolean') return acc.perms.calls;
+      return acc.callsEnabled === true;
+    }
+    return true;
   }
 
   function openAddToCall() {
@@ -692,9 +1079,12 @@
      from the background if the streams were dropped. */
   function wireLive() {
     if (state.live) return;
+    /* a guest has nothing of the public site to listen to */
+    if (state.me && state.me.guest) return;
     state.live = true;
 
-    if (state.backend.onAccounts) {
+    var guest = !!(state.me && state.me.guest);
+    if (!guest && state.backend.onAccounts) {
       state.backend.onAccounts(function (list) {
         state.accounts = list || [];
         renderPresence(state.online);
@@ -703,10 +1093,12 @@
         paintAdminPanel();
       });
     }
-    state.backend.startPresence();
-    state.backend.onPresence(renderPresence);
-    state.backend.onTyping(renderTyping);
-    if (state.backend.onConversations) state.backend.onConversations(renderThreads);
+    if (!guest) {
+      state.backend.startPresence();
+      state.backend.onPresence(renderPresence);
+      state.backend.onTyping(renderTyping);
+      if (state.backend.onConversations) state.backend.onConversations(renderThreads);
+    }
     if (state.backend.onStickers) {
       state.backend.onStickers(function (list) {
         state.stickers = builtinStickers().concat((list || []).filter(function (s) {
@@ -714,9 +1106,6 @@
         }));
         renderStickerPanel();
       });
-    }
-    if (state.backend.onMyRequest) {
-      state.backend.onMyRequest(function (data) { paintOwnerBadge((data && data.messages) || []); });
     }
     if (state.backend.onWelcome) {
       state.backend.onWelcome(function (text) {
@@ -816,40 +1205,78 @@
 
   /* ---------------- presence + typing ---------------- */
 
+  /* a live row of the people who are here right now, so the room never looks
+     empty even before anyone types */
+  function paintPresenceBar(onlineSorted) {
+    var bar = $('#presenceBar'), faces = $('#presenceFaces'), label = $('#presenceLabel');
+    if (!bar || !faces || !label) return;
+    var others = onlineSorted.filter(function (n) { return !same(n, state.me && state.me.name); });
+    if (!others.length) {
+      bar.hidden = true;
+      faces.innerHTML = '';
+      label.textContent = '';
+      return;
+    }
+    var shown = others.slice(0, 5);
+    faces.innerHTML = shown.map(function (name) {
+      var acct = state.accounts.filter(function (x) { return same(x.name, name); })[0] || {};
+      return '<span class="pf" title="' + esc(name) + '" aria-hidden="true">' + esc(initials(name)) + '</span>';
+    }).join('') + (others.length > 5
+      ? '<span class="pf more" aria-hidden="true">+' + (others.length - 5) + '</span>' : '');
+    var names = others.slice(0, 2).join(', ');
+    label.textContent = (others.length <= 2 ? names : names + ' +' + (others.length - 2)) +
+      ' ' + window.NokvethI18n.t(others.length === 1 ? 'presence.one' : 'presence.many');
+    bar.hidden = false;
+  }
+
   function renderPresence(online) {
     state.online = online || [];
     var onlineEl = $('#onlineList'), memberEl = $('#memberList');
-    if (!onlineEl) return;
+    if (!memberEl) return;
 
     var onlineSorted = state.online.filter(function (n) {
       if (isOwnerName(n)) return false;
       /* a leftover presence document must never invent a member */
       return state.accounts.some(function (acc) { return same(acc.name, n); });
     }).sort();
-    onlineEl.innerHTML = onlineSorted.map(function (name) {
-      var acct = state.accounts.filter(function (x) { return same(x.name, name); })[0] || {};
-      return '<li data-dm-uid="' + esc(acct.uid || '') + '" data-dm-name="' + esc(name) + '"><span class="dot"></span>' +
-        '<span class="pname">' +
-          (same(name, state.me && state.me.name) ? '<strong>' + esc(name) + ' (you)</strong>' : esc(name)) +
-        '</span>' + unreadBadge(acct.uid) + '</li>';
-    }).join('') || '<li class="empty-row">Nobody else yet</li>';
+    /* one list only: who is here shows as a green dot beside the name, so a
+       person never appears twice in the sidebar */
+    if (onlineEl) onlineEl.innerHTML = '';
+
+    paintPresenceBar(onlineSorted);
 
     var others = state.accounts
       .filter(function (a) { return !isOwnerName(a.name); })
       .sort(function (a, b) { return a.name.localeCompare(b.name); });
 
     memberEl.innerHTML = others.map(function (a) {
+      var here = onlineSorted.some(function (n) { return same(n, a.name); });
       return '<li data-dm-uid="' + esc(a.uid || '') + '" data-dm-name="' + esc(a.name) + '">' + avatarTag(a.name) +
+        (here ? '<span class="dot here" aria-label="' + esc(window.NokvethI18n.t('online')) + '"></span>' : '') +
         '<span class="pname">' +
           (same(a.name, state.me && state.me.name) ? '<strong>' + esc(a.name) + ' (you)</strong>' : esc(a.name)) +
         '</span>' + unreadBadge(a.uid) + '</li>';
     }).join('') || '<li class="empty-row">No accounts yet</li>';
 
-    $('#onlineCount').textContent = onlineSorted.length;
+    var onlineCount = $('#onlineCount');
+    if (onlineCount) onlineCount.textContent = onlineSorted.length;
     $('#memberCount').textContent = others.length;
     /* the same filtered number everywhere: one list, one count, no gap that
        would tell somebody a hidden account is online */
     $('#headSub').textContent = onlineSorted.length + ' ' + window.NokvethI18n.t('head.online');
+    /* on a phone the title line carries the room, because the sidebar that
+       used to hold the room name is a drawer there */
+    var titleEl = $('#headTitle');
+    if (titleEl) {
+      /* the room the person is actually in: a named room, the private chat
+         they opened, or the public room they started in */
+      var where = 'Nokveth Chat';
+      if (state.room && state.room.open && state.room.data) where = roomLabel(state.room.data) || where;
+      else if (state.dm && state.dm.open) where = state.dm.otherName || window.NokvethI18n.t('Private chat');
+      else if (state.me) where = window.NokvethI18n.t('Public room');
+      titleEl.textContent = where;
+      titleEl.setAttribute('title', where);
+    }
   }
 
   function renderTyping(names) {
@@ -859,7 +1286,14 @@
     });
     var row = $('#typingRow');
     if (!row) return;
-    if (!state.typing.length) { row.hidden = true; row.innerHTML = ''; return; }
+    var pbar = $('#presenceBar');
+    if (!state.typing.length) {
+      row.hidden = true; row.innerHTML = '';
+      if (pbar) pbar.hidden = !state.online.length;
+      return;
+    }
+    /* while somebody is typing their name is already on screen: one row, not two */
+    if (pbar) pbar.hidden = true;
     var who = state.typing.length === 1
       ? '<strong>' + esc(state.typing[0]) + '</strong> is typing'
       : '<strong>' + state.typing.slice(0, 2).map(esc).join('</strong> and <strong>') + '</strong> are typing';
@@ -1085,7 +1519,10 @@
   function showJump(count) {
     var btn = $('#jumpLatest');
     if (!btn) return;
-    btn.textContent = count > 1 ? count + ' new messages ↓' : 'New message ↓';
+    /* the words come from the dictionary, with the number in front */
+    var many = window.NokvethI18n.t('msg.newMessages');
+    var one = window.NokvethI18n.t('msg.newMessage');
+    btn.textContent = count > 1 ? (count + ' ' + many) : one;
     btn.hidden = false;
   }
   function hideJump() {
@@ -1094,8 +1531,18 @@
     state.unread = 0;
   }
 
+  /* **bold**, _italic_ and `code`, applied after the text is escaped, so no
+     HTML from a message can ever reach the page */
+  function formatText(text) {
+    var html = String(text == null ? '' : text);
+    html = html.replace(/`([^`\n]{1,200})`/g, function (m, code) { return '<code>' + code + '</code>'; });
+    html = html.replace(/\*\*([^*\n]{1,400})\*\*/g, function (m, bold) { return '<strong>' + bold + '</strong>'; });
+    html = html.replace(/(^|[^\w_])_([^_\n]{1,400})_(?![\w_])/g, function (m, pre, ital) { return pre + '<em>' + ital + '</em>'; });
+    return html;
+  }
+
   function highlightMentions(text) {
-    var html = esc(text);
+    var html = formatText(esc(text));
     var names = state.accounts.map(function (a) { return a.name; });
     if (state.me) names.push(state.me.name);
     Array.from(new Set(names)).forEach(function (name) {
@@ -1215,15 +1662,36 @@
     return url;
   }
 
-  function openLightbox(url, alt) {
+  function openLightbox(url, alt, kind) {
     var box = $('#lightbox');
     if (!box) return;
     var img = $('#lightboxImg');
-    img.src = url;
-    img.alt = alt || 'Image';
-    img.style.transform = 'scale(1) translate(0px, 0px)';
+    var video = $('#lightboxVideo');
+    var isVideo = kind === 'video' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(String(url || ''));
+    if (isVideo) {
+      img.hidden = true;
+      img.removeAttribute('src');
+      if (video) {
+        video.hidden = false;
+        video.src = url;
+        var p = video.play();
+        if (p && p.catch) p.catch(function () {});
+      }
+      box.classList.add('is-video');
+    } else {
+      if (video) {
+        video.hidden = true;
+        try { video.pause(); } catch (e) {}
+        video.removeAttribute('src');
+      }
+      img.hidden = false;
+      img.src = url;
+      img.alt = alt || 'Image';
+      img.style.transform = 'scale(1) translate(0px, 0px)';
+      box.classList.remove('is-video');
+    }
     $('#lightboxSave').href = url;
-    $('#lightboxSave').setAttribute('download', (alt || 'image').slice(0, 60));
+    $('#lightboxSave').setAttribute('download', (alt || 'file').slice(0, 60));
     box.hidden = false;
     document.body.classList.add('lightbox-open');
   }
@@ -1233,6 +1701,13 @@
     if (!box) return;
     box.hidden = true;
     $('#lightboxImg').removeAttribute('src');
+    var video = $('#lightboxVideo');
+    if (video) {
+      try { video.pause(); } catch (e) {}
+      video.removeAttribute('src');
+      video.hidden = true;
+    }
+    box.classList.remove('is-video');
     document.body.classList.remove('lightbox-open');
   }
 
@@ -1253,7 +1728,9 @@
     }
     if (media.kind === 'image') {
       return '<div class="msg-media">' + (url
-        ? '<img class="chat-img" src="' + esc(imageThumbUrl(url)) + '" data-full="' + esc(url) + '" alt="' + esc(media.name || 'image') + '" loading="lazy">'
+        ? '<div class="media-frame" data-full="' + esc(url) + '" data-kind="image">' +
+          '<img class="chat-img" src="' + esc(imageThumbUrl(url)) + '" data-full="' + esc(url) + '" alt="' + esc(media.name || 'image') + '" loading="lazy">' +
+          '<span class="media-open" aria-hidden="true">' + ICON.expand + '</span></div>'
         : '<div class="file-card"><span class="fi">' + ICON.image + '</span><div><div class="fname">' + esc(media.name || 'image') + '</div><div class="fsize">Image unavailable</div></div></div>') + '</div>';
     }
     if (media.kind === 'video') {
@@ -1261,9 +1738,15 @@
       var play = M ? M.playUrl(url) : url;
       var poster = M ? M.posterUrl(url) : '';
       return '<div class="msg-media">' + (url
-        ? '<div class="video-card"><video controls preload="metadata" playsinline' +
+        ? '<div class="video-card"><div class="video-frame">' +
+          /* the card carries a still and a play mark; the real controls are
+             ours, and they live in the player that opens on a tap */
+          '<video class="chat-video" preload="metadata" playsinline' +
           (poster ? ' poster="' + esc(poster) + '"' : '') +
+          ' data-name="' + esc(media.name || 'video') + '" data-original="' + esc(url || '') + '"' +
           ' src="' + esc(play) + '"></video>' +
+          '<span class="video-play" aria-hidden="true">' + ICON.play + '</span>' +
+          '<button type="button" class="media-open video-open" data-full="' + esc(url) + '" data-kind="video" aria-label="Open the video full screen" title="Full screen">' + ICON.expand + '</button></div>' +
           '<a class="video-original" href="' + esc(url) + '" target="_blank" rel="noopener">Original</a></div>'
         : '<div class="file-card"><span class="fi">' + ICON.video + '</span><div><div class="fname">' + esc(media.name || 'video') + '</div><div class="fsize">Video unavailable</div></div></div>') + '</div>';
     }
@@ -1275,10 +1758,15 @@
         var h = 5 + Math.round((seedNum / 233280) * 15);
         bars += '<i style="height:' + h + 'px"></i>';
       }
+      var transcript = media.transcript
+        ? '<div class="voice-text"><button type="button" class="voice-text-btn" data-transcript="1">' +
+            esc(window.NokvethI18n.t('rec.transcript')) + '</button>' +
+            '<p class="voice-text-body" hidden dir="auto">' + esc(media.transcript) + '</p></div>'
+        : '';
       return '<div class="msg-media"><div class="voice-card" data-audio="' + esc(playableAudioUrl(url) || '') + '" data-original="' + esc(url || '') + '">' +
         '<button type="button" class="voice-play" aria-label="Play voice note">' + ICON.play + '</button>' +
         '<span class="wave">' + bars + '</span>' +
-        '<span class="voice-dur">' + formatDur(media.duration || 0) + '</span></div></div>';
+        '<span class="voice-dur">' + formatDur(media.duration || 0) + '</span></div>' + transcript + '</div>';
     }
     var inner = '<span class="fi">' + ICON.file + '</span><div><div class="fname">' + esc(media.name || 'file') + '</div>' +
       '<div class="fsize">' + esc(formatBytes(media.size)) + '</div></div>';
@@ -1288,6 +1776,17 @@
   }
 
   function isOwnerName(name) { return same(name, OWNER); }
+
+  /* a message that is only a picture or a video gets more room than a line of
+     text: nothing is shrunk to a thumbnail, and nothing is cropped */
+  function mediaOnly(msg) {
+    var media = msg && msg.media;
+    if (!media) return '';
+    if (media.kind !== 'image' && media.kind !== 'video') return '';
+    if (msg.text && String(msg.text).trim()) return '';
+    if (msg.replyTo) return '';
+    return ' media-only';
+  }
 
   function hexToRgba(hex, alpha) {
     var h = String(hex || '').replace('#', '');
@@ -1300,7 +1799,9 @@
   /* the colour an account picked; the owner is always red */
   function colourOf(name) {
     var found = state.accounts.filter(function (a) { return same(a.name, name); })[0];
-    if (found && found.colour) return found.colour;
+    /* the colour ends up inside a style attribute, so only a plain hex value
+       is ever let through; anything else falls back to the palette below */
+    if (found && found.colour && /^#[0-9a-fA-F]{6}$/.test(found.colour)) return found.colour;
     if (isOwnerName(name)) return (state.backend && state.backend.ownerColour) || '#e11d2e';
     return '';
   }
@@ -1394,9 +1895,10 @@
 
     return Promise.all(jobs).then(function (items) {
       var lastDay = null;
-      var html = items.filter(function (item) {
-        return !blockedName(item.msg.author);
-      }).map(function (item) {
+      /* A block is about private messages only. What a person says in the
+         public room stays visible to everybody, blocked or not: hiding it
+         would let one member silence another. */
+      var html = items.map(function (item) {
         var msg = item.msg;
         var mine = state.me && same(msg.author, state.me.name);
         var owner = isOwnerName(msg.author);
@@ -1421,15 +1923,10 @@
             '</div></div></article>';
         }
 
-        if (msg.deleted) {
-          return divider + '<article class="msg deleted' + (mine ? ' mine' : '') + '" data-id="' + esc(msg.id) + '" data-author="' + esc(msg.author) + '">' +
-            avatarTag(msg.author) +
-            '<div class="msg-body">' +
-            '<div class="msg-head"><span class="name">' + esc(authorLabel(msg.author)) + '</span>' +
-            '<time>' + esc(formatTime(msg.createdAt)) + '</time></div>' +
-            '<div class="bubble"><div class="msg-text deleted-note">This message was deleted</div></div>' +
-            '</div></article>';
-        }
+        /* a deleted message is gone: no tombstone, no line saying it was
+           deleted. The reply that pointed at it keeps its words and loses
+           only the quote. */
+        if (msg.deleted) return '';
 
         if (msg.whisper && !whisperContent(msg)) {
           /* the message no longer says who it was for, so the words are asked
@@ -1457,7 +1954,7 @@
         }).join('');
 
         var replyHtml = '';
-        if (msg.replyTo) {
+        if (msg.replyTo && !msg.replyTo.missing) {
           var missing = !msg.replyTo.text && !msg.replyTo.author;
           replyHtml = '<div class="reply-quote' + (missing ? ' missing' : '') + '">' +
             (missing ? '<span>original message was deleted</span>'
@@ -1502,11 +1999,13 @@
             ? '<button type="button" data-act="pin" data-id="' + esc(msg.id) + '" title="' + (state.pinned && state.pinned.messageId === msg.id ? 'Unpin message' : 'Pin message') + '">' + ICON.pin + '</button>' : '') +
           (mine
             ? '<button type="button" data-act="edit" data-id="' + esc(msg.id) + '" title="Edit message">' + ICON.pencil + '</button>' : '') +
+          '<button type="button" data-act="copy" data-id="' + esc(msg.id) + '" title="Copy" aria-label="نسخ الرسالة">' +
+            '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>' +
           ((state.me && (state.me.admin || same(msg.author, state.me.name)))
             ? '<button type="button" data-act="delete" data-id="' + esc(msg.id) + '" title="Delete message">' + ICON.trash + '</button>' : '') +
           '</div>';
 
-        return divider + '<article class="msg' + (mine ? ' mine' : '') + '" data-id="' + esc(msg.id) + '" data-author="' + esc(msg.author) + '" style="' + colourVars(msg.author) + '">' +
+        return divider + '<article class="msg' + (mine ? ' mine' : '') + mediaOnly(msg) + '" data-id="' + esc(msg.id) + '" data-author="' + esc(msg.author) + '" style="' + colourVars(msg.author) + '">' +
           avatarTag(msg.author) +
           '<div class="msg-body">' +
           '<div class="msg-head"><span class="name' + (owner ? ' owner' : '') + '">' + esc(authorLabel(msg.author)) + '</span>' +
@@ -1537,6 +2036,22 @@
           '</div></article>' + html;
       }
       listEl.innerHTML = html || '<div class="empty-room">No messages yet. Say something.</div>';
+      /* an invite carries the game's own address, so the message gets one
+         button that opens that game instead of a code to copy by hand */
+      Array.prototype.forEach.call(listEl.querySelectorAll('.msg'), function (el) {
+        var textEl = el.querySelector('.msg-text');
+        if (!textEl) return;
+        var m = /[?&]game=([a-z0-9]{4,})/i.exec(textEl.textContent || '');
+        if (!m) return;
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn primary play-invite';
+        btn.textContent = window.NokvethI18n.t('Play');
+        btn.addEventListener('click', function () {
+          if (window.NokvethGames) window.NokvethGames.openById(m[1]);
+        });
+        el.querySelector('.bubble').appendChild(btn);
+      });
       $('#loadOlder').hidden = !state.hasMore;
 
       if (opts.keepScroll) {
@@ -1544,7 +2059,20 @@
         scroller.scrollTop = beforeTop + delta;
       }
 
+      /* only the bubbles that were not on screen before animate in */
+      if (!state.seenMsgIds) state.seenMsgIds = {};
+      Array.prototype.forEach.call(listEl.querySelectorAll('.msg'), function (el) {
+        var id = el.getAttribute('data-id');
+        if (!id) return;
+        if (!state.seenMsgIds[id]) {
+          state.seenMsgIds[id] = true;
+          el.classList.add('msg-in');
+        }
+      });
+
       markVisibleSeen(items);
+      /* the room has something on screen, so the opening may close */
+      if (window.NokvethSplash) window.NokvethSplash.ready();
     });
   }
 
@@ -1946,8 +2474,29 @@
     el.style.height = Math.min(168, el.scrollHeight) + 'px';
   }
 
+  /* the connection, said plainly: one strip, driven by the browser's own
+     answer, so a person never has to guess why nothing is arriving */
+  function paintOffline() {
+    var bar = $('#offlineBar');
+    if (!bar) return;
+    var off = (typeof navigator !== 'undefined') && navigator.onLine === false;
+    bar.hidden = !off;
+    document.body.classList.toggle('is-offline', off);
+  }
+
+  function wireOffline() {
+    paintOffline();
+    window.addEventListener('online', function () { paintOffline(); resumeLive(); });
+    window.addEventListener('offline', paintOffline);
+    setInterval(paintOffline, 5000);
+  }
+
   function sendMessage() {
     if (!can('chat')) return permRefused('Chat');
+    if (navigator.onLine === false) {
+      toast('No connection. Send it again when the network is back.');
+      return;
+    }
     var input = $('#input');
     var text = input.value.trim().slice(0, MAX_LEN);
     var media = state.pendingMedia;
@@ -1969,6 +2518,9 @@
       whisper: whisper ? { uid: whisper.uid, name: whisper.name } : null,
       burn: burn,
       readers: Math.max(2, (state.accounts || []).length)
+    }).catch(function (err) {
+      $('#sendBtn').disabled = false;
+      toast(esc(friendlyError(err) || 'Could not send that. Try again.'));
     }).then(function () {
       if (whisper) clearWhisper();
       if (burn) setBurnRoom(false);
@@ -1984,6 +2536,7 @@
       }
       clearPendingMedia();
       scrollToBottom();
+      if (window.NokvethSound) window.NokvethSound.send();
       input.focus();
     }).catch(function (err) {
       toast(esc(friendlyError(err) || 'Could not send.'));
@@ -1992,16 +2545,68 @@
     });
   }
 
-  function showUploadStrip(name, progress, done) {
+  /* the strip above the composer carries the three numbers that matter while
+     a big file goes up: how far, how fast, how long is left. Cancelling stops
+     the request itself, not just the drawing. */
+  /* the compression switch, remembered per device */
+  function autoCompress() {
+    var v = localStorage.getItem('nokveth.autoCompress');
+    return v === null ? true : v === '1';
+  }
+  function setAutoCompress(on) {
+    localStorage.setItem('nokveth.autoCompress', on ? '1' : '0');
+  }
+
+  function showUploadStrip(name, progress, done, extra) {
     var strip = $('#uploadStrip');
+    var pct = Math.max(0, Math.min(1, progress || 0));
     strip.hidden = false;
-    strip.innerHTML = '<span>' + (done ? 'Attached' : 'Uploading') + ' <strong>' + esc(name) + '</strong></span>' +
-      (done ? '<button type="button" class="icon-btn" id="clearAttach" aria-label="Remove">✕</button>'
-        : '<span class="bar"><i style="width:' + Math.round(progress * 100) + '%"></i></span>');
+    var meta = '';
+    if (!done && extra) {
+      var bits = [];
+      if (extra.speed) bits.push(extra.speed);
+      if (extra.left) bits.push(extra.left);
+      meta = bits.length ? '<span class="up-meta">' + esc(bits.join(' · ')) + '</span>' : '';
+    }
+    strip.innerHTML =
+      '<div class="up-top"><span class="up-name">' + (done ? 'Attached' : 'Uploading') + ' <strong>' + esc(name) + '</strong></span>' +
+        '<span class="up-pct">' + (done ? '' : Math.round(pct * 100) + '%') + '</span></div>' +
+      (done ? '' : '<span class="bar"><i style="width:' + Math.round(pct * 100) + '%"></i></span>' + meta) +
+      (done
+        ? '<button type="button" class="icon-btn" id="clearAttach" aria-label="Remove">✕</button>'
+        : '<button type="button" class="up-cancel" id="cancelUpload" aria-label="إلغاء الرفع">' + window.NokvethI18n.t('Cancel') + '</button>');
     if (done) {
       var btn = $('#clearAttach');
       if (btn) btn.addEventListener('click', clearPendingMedia);
+    } else {
+      var cancel = $('#cancelUpload');
+      if (cancel) cancel.addEventListener('click', function () {
+        if (state.upload && state.upload.cancel) state.upload.cancel();
+        state.upload = null;
+        clearPendingMedia();
+        toast(window.NokvethI18n.t('Upload cancelled.'));
+      });
     }
+  }
+
+  /* one place that talks to the uploader, so the strip, the cancel button and
+     the chosen quality all agree */
+  function uploadWithProgress(blob) {
+    var M = window.NokvethMedia;
+    if (!M || !M.uploader) {
+      return state.backend.uploadMedia(blob, function (p) { showUploadStrip(blob.name || 'file', p, false); });
+    }
+    var handle = M.uploader(blob, {
+      onProgress: function (p) {
+        showUploadStrip(blob.name || 'file', p.pct, false, {
+          speed: M.speedText(p.bytesPerSecond),
+          left: p.secondsLeft ? (window.NokvethI18n.lang() === 'ar' ? 'باقي ' : '') + M.leftText(p.secondsLeft) : ''
+        });
+      }
+    });
+    state.upload = handle;
+    return handle.promise.then(function (r) { state.upload = null; return r; },
+      function (e) { state.upload = null; throw e; });
   }
   function clearPendingMedia() {
     state.pendingMedia = null;
@@ -2021,8 +2626,8 @@
     var kind = verdict.kind;
 
     function upload(blob) {
-      showUploadStrip(blob.name || file.name, 0.05, false);
-      return state.backend.uploadMedia(blob, function (p) { showUploadStrip(blob.name || file.name, p, false); })
+      showUploadStrip(blob.name || file.name, 0.02, false);
+      return uploadWithProgress(blob)
         .then(function (media) {
           /* the file follows the view that is open: a user room keeps its own */
           if (state.room.open) {
@@ -2054,7 +2659,23 @@
           return toast(esc('That video is ' + M.videoSecondsText(info.duration) +
             '. The limit is ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'));
         }
-        return upload(file);
+        /* a big clip is re-recorded at 720p first, but only when the switch is
+           on and the file is worth the wait: below the threshold it goes up
+           untouched */
+        var wantsShrink = autoCompress() && M.compressVideo && M.canCompressVideo &&
+          (file.size / (1024 * 1024)) > M.LIMITS.compressVideoOverMB;
+        if (!wantsShrink) return upload(file);
+        showUploadStrip('Compressing the video…', 0.02, false);
+        return M.compressVideo(file, {
+          onProgress: function (p) {
+            showUploadStrip('Compressing the video…', p, false, { left: Math.round((1 - p) * 100) + '%' });
+          }
+        }).then(function (out) {
+          return upload(out.file);
+        }).catch(function () {
+          /* if the browser cannot do it, the original still goes up */
+          return upload(file);
+        });
       });
     }
 
@@ -2064,6 +2685,10 @@
   /* ---------------- voice notes ---------------- */
 
   var recorder = null, recChunks = [], recTimer = null, recStart = 0, recStream = null, recStopTimer = null;
+  var recAudio = null, recAnalyser = null, recRaf = null, recCap = null;
+  var recSpeech = null, recTranscript = '';
+  var REC_MAX = 300;      /* five minutes */
+  var REC_WARN = 285;     /* the last fifteen seconds say so */
   /* which composer asked for the recording: the public room, or a user room */
   var recTarget = 'main';
 
@@ -2123,8 +2748,16 @@
       recorder.onstop = finishRecording;
       recorder.start(250);
       recStart = Date.now();
+      startMeter(stream);
+      startTranscript();
+      clearTimeout(recCap);
+      recCap = setTimeout(function () {
+        toast(window.NokvethI18n.lang() === 'ar' ? 'التسجيل وصل 5 دقايق، بيتبعت دلوقتي.' : 'Five minutes is the limit, sending now.');
+        stopRecording(true);
+      }, REC_MAX * 1000);
       $('#recording').hidden = false;
       $('#voiceBtn').classList.add('live');
+      wireRecordDrag();
       recTimer = setInterval(function () {
         $('#recTime').textContent = formatDur((Date.now() - recStart) / 1000);
       }, 250);
@@ -2133,10 +2766,133 @@
     });
   }
 
+  /* drag the bar away and the note is thrown away, the way a voice message
+     works in every messenger people already use */
+  function wireRecordDrag() {
+    var bar = $('#recording');
+    var hint = $('#recHint');
+    if (!bar) return;
+    var startX = 0, dragging = false;
+    bar.onpointerdown = function (ev) {
+      if (ev.target.closest('button')) return;
+      dragging = true;
+      startX = ev.clientX;
+      try { bar.setPointerCapture(ev.pointerId); } catch (e) {}
+    };
+    bar.onpointermove = function (ev) {
+      if (!dragging) return;
+      var dx = Math.abs(ev.clientX - startX);
+      bar.classList.toggle('dragging', dx > 40);
+      if (hint) hint.hidden = dx <= 40;
+      bar.setAttribute('data-away', dx > 90 ? 'yes' : 'no');
+    };
+    bar.onpointerup = function (ev) {
+      if (!dragging) return;
+      dragging = false;
+      var away = Math.abs(ev.clientX - startX) > 90;
+      bar.classList.remove('dragging');
+      if (hint) hint.hidden = true;
+      if (away) stopRecording(false);
+    };
+    bar.onpointercancel = function () {
+      dragging = false;
+      bar.classList.remove('dragging');
+      if (hint) hint.hidden = true;
+    };
+  }
+
   function stopRecording(send) {
     if (!recorder || recorder.state === 'inactive') return;
     recorder._send = send;
     try { recorder.stop(); } catch (e) { /* already stopping */ }
+  }
+
+  function stopMeter() {
+    if (recRaf) cancelAnimationFrame(recRaf);
+    recRaf = null;
+    if (recAudio) { try { recAudio.close(); } catch (e) {} recAudio = null; }
+    recAnalyser = null;
+  }
+
+  function stopTranscript() {
+    if (recSpeech) { try { recSpeech.stop(); } catch (e) {} recSpeech = null; }
+  }
+
+  /* a real waveform: the analyser reads the microphone and the canvas draws
+     what it hears, so the bar moves with the voice and not on a timer */
+  function startMeter(stream) {
+    var canvas = $('#recWave');
+    if (!canvas) return;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      recAudio = new Ctx();
+      var source = recAudio.createMediaStreamSource(stream);
+      recAnalyser = recAudio.createAnalyser();
+      recAnalyser.fftSize = 128;
+      recAnalyser.smoothingTimeConstant = 0.75;
+      source.connect(recAnalyser);
+    } catch (e) { recAnalyser = null; return; }
+    /* the waveform comes from the shape of the sound itself (time domain),
+       which is what a voice looks like; the frequency bins of speech sit low
+       and read as a flat line */
+    var data = new Uint8Array(recAnalyser.fftSize);
+    var ctx2 = canvas.getContext('2d');
+    var bars = 36;
+    var levels = new Array(bars).fill(0);
+    var peak = 0.02;   /* auto-gain: a quiet microphone still fills the bar */
+    function draw() {
+      recRaf = requestAnimationFrame(draw);
+      if (!recAnalyser) return;
+      recAnalyser.getByteTimeDomainData(data);
+      var w = canvas.width, h = canvas.height;
+      ctx2.clearRect(0, 0, w, h);
+      var step = w / bars;
+      var per = Math.floor(data.length / bars);
+      var colour = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff2b3d';
+      for (var i = 0; i < bars; i++) {
+        var sum = 0;
+        for (var k = 0; k < per; k++) {
+          var sample = (data[i * per + k] - 128) / 128;
+          sum += sample * sample;
+        }
+        var rms = Math.sqrt(sum / per);
+        peak = Math.max(peak * 0.995, rms, 0.02);
+        var v = Math.min(1, Math.pow(rms / peak, 0.7));
+        levels[i] = levels[i] * 0.55 + v * 0.45;
+        var bh = Math.max(2, levels[i] * h);
+        ctx2.fillStyle = colour;
+        ctx2.globalAlpha = 0.35 + levels[i] * 0.65;
+        ctx2.fillRect(i * step + 1, (h - bh) / 2, Math.max(1.5, step - 2), bh);
+      }
+    }
+    draw();
+  }
+
+  /* the browser's own recogniser writes down what is said while the note is
+     being recorded. If the browser has none, the feature is simply not there */
+  function speechSupported() {
+    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  function startTranscript() {
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) return;
+    try {
+      recSpeech = new Rec();
+      recSpeech.lang = 'ar-EG';
+      recSpeech.continuous = true;
+      recSpeech.interimResults = true;
+      recSpeech.onresult = function (ev) {
+        var finalText = '';
+        for (var i = 0; i < ev.results.length; i++) {
+          if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript + ' ';
+        }
+        if (finalText) recTranscript = finalText.trim();
+      };
+      recSpeech.onerror = function () {};
+      recSpeech.start();
+    } catch (e) { recSpeech = null; }
   }
 
   function finishRecording() {
@@ -2146,6 +2902,9 @@
     if (recStream) recStream.getTracks().forEach(function (t) { t.stop(); });
     recStream = null;
     clearInterval(recTimer);
+    clearTimeout(recCap);
+    stopMeter();
+    stopTranscript();
     $('#recording').hidden = true;
     var roomBar = $('#roomRecBar');
     if (roomBar) roomBar.hidden = true;
@@ -2169,6 +2928,8 @@
       state.backend.uploadMedia(file, function (p) { showUploadStrip('voice note', p, false); }).then(function (media) {
         media.kind = 'audio';
         media.duration = Math.round(seconds);
+        if (recTranscript) media.transcript = recTranscript;
+        recTranscript = '';
         if (recTarget === 'room' && state.room.open) {
           clearPendingMedia();
           if (!roomPerm(state.room.data, 'voiceNotes')) {
@@ -2187,10 +2948,6 @@
   }
 
   /* ---------------- direct messages ---------------- */
-
-  function blockedName(name) {
-    return state.blocks.names.some(function (n) { return same(n, name); });
-  }
 
   function blockedUid(uid) {
     return state.blocks.uids.indexOf(uid) !== -1;
@@ -2246,7 +3003,7 @@
     var btn = $('#dmBlock');
     if (!btn || !state.dm.uid) return;
     var on = blockedUid(state.dm.uid);
-    btn.textContent = on ? '↩' : '⛔';
+    btn.innerHTML = on ? ICON.unblock : ICON.block;
     btn.title = on ? 'Unblock this person' : 'Block this person';
     btn.setAttribute('aria-label', btn.title);
   }
@@ -2263,14 +3020,7 @@
         (burn === 'burned' ? 'This message burned' : 'Burning message · tap once to open') +
         '</div></div></div></article>';
     }
-    if (m.deleted) {
-      return '<article class="msg deleted' + (mine ? ' mine' : '') + '" data-id="' + esc(m.id) + '" style="' + colourVars(m.author) + '">' +
-        avatarTag(m.author) +
-        '<div class="msg-body">' +
-        '<div class="msg-head"><span class="name">' + esc(authorLabel(m.author)) + '</span><time>' + esc(formatTime(m.createdAt)) + '</time></div>' +
-        '<div class="bubble"><div class="msg-text deleted-note">This message was deleted</div></div>' +
-        '</div></article>';
-    }
+    if (m.deleted) return '';
     /* my own message shows whether the other person has opened the thread:
        one tick sent, two ticks read. Nothing is shown in the owner's view,
        because the other person's reading is not his business. */
@@ -2280,7 +3030,7 @@
       seenHtml = '<div class="seen-line' + (read ? ' has' : '') + '" title="' +
         (read ? 'Read' : 'Sent') + '">' + (read ? '✓✓' : '✓') + '</div>';
     }
-    return '<article class="msg' + (mine ? ' mine' : '') + '" data-id="' + esc(m.id) + '" style="' + colourVars(m.author) + '">' +
+    return '<article class="msg' + (mine ? ' mine' : '') + mediaOnly(m) + '" data-id="' + esc(m.id) + '" style="' + colourVars(m.author) + '">' +
       avatarTag(m.author) +
       '<div class="msg-body">' +
       '<div class="msg-head"><span class="name">' + esc(authorLabel(m.author)) + '</span><time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
@@ -2303,7 +3053,7 @@
     if (!box) return;
     var rows = mergedFeed(state.dm.messages, dueAsMessages(state.sched.dmDue)).map(dmMsgHtml).join('');
     if (blockedUid(state.dm.uid)) {
-      rows += '<div class="dm-empty dm-blocked-note">You blocked this person. Their private messages cannot reach you, and their room messages are hidden for you.</div>';
+      rows += '<div class="dm-empty dm-blocked-note">You blocked this person. Their private messages cannot reach you; what they say in the room still shows, and so does yours.</div>';
     }
     box.innerHTML = rows || '<div class="dm-empty">No private messages yet. Say hello.</div>';
     var scroller = $('#dmMessages');
@@ -2321,6 +3071,8 @@
       readOnly: !!opts.readOnly, readAt: seed ? (seed.otherReadAt || 0) : 0 };
     $('#dmName').textContent = name;
     $('#dmSub').textContent = opts.readOnly ? 'Owner view · they cannot see that you opened this' : 'Private conversation';
+    var dmAv = $('#dmAvatar');
+    if (dmAv) dmAv.textContent = initials(name);
     $('#dmComposer').hidden = !!opts.readOnly;
     /* a closed account can open and read a thread, but not write in it */
     var dmOpen = canDm();
@@ -2335,8 +3087,6 @@
     $('#dmCall').hidden = !!opts.readOnly;
     $('#dmVideo').hidden = !!opts.readOnly;
     $('#dmView').hidden = false;
-    var ownerV = $('#ownerView');
-    if (ownerV) ownerV.hidden = true;
     $('.chat').classList.add('dm-open');
     $('#sidebar').classList.remove('open');
     $('#drawerScrim').hidden = true;
@@ -2502,124 +3252,12 @@
 
   /* ---------------- talking to the owner ---------------- */
 
-  function ownerContactSeenKey() {
-    return 'nokveth.request.seen.' + (state.me ? state.me.uid : '');
-  }
-
-  function paintOwnerBadge(messages) {
-    var badge = $('#ownerContactBadge');
-    if (!badge) return;
-    var last = 0;
-    (messages || []).forEach(function (m) { if (m.from === 'owner') last = Math.max(last, m.at || 0); });
-    var seen = 0;
-    try { seen = Number(localStorage.getItem(ownerContactSeenKey()) || 0); } catch (e) {}
-    badge.hidden = !(last > seen);
-  }
-
-  /* the conversation with the owner is a chat of its own, not a panel: the
-     same bubbles, times and ticks as a private chat, in the owner's colour.
-     It is stored where it always was, so the badge and the counter keep
-     working, and only the two people in it can read it. */
-  function ownerBubble(m) {
-    var mine = m.from !== 'owner';
-    var face = mine ? '<span class="avatar">' + esc(initials(state.me && state.me.name)) + '</span>'
-      : '<span class="owner-face" aria-hidden="true">N</span>';
-    return '<article class="msg owner-msg' + (mine ? ' mine' : '') + '" data-id="' + esc(m.id || '') + '">' +
-      face +
-      '<div class="msg-body">' +
-      '<div class="msg-head"><span class="name">' + esc(mine ? (state.me && state.me.name) || '' : window.NokvethI18n.t('owner.name')) + '</span>' +
-      '<time>' + esc(formatTime(m.at)) + '</time></div>' +
-      '<div class="bubble"><div class="msg-text" dir="auto">' + esc(m.text) + '</div></div>' +
-      /* the owner reads without leaving a trace anywhere, so his reading is
-         never shown; a message of mine reads as sent */
-      (mine ? '<div class="seen-line" title="' + esc(window.NokvethI18n.t('Sent')) + '">✓</div>' : '') +
-      '</div></article>';
-  }
-
-  /* the owner's automatic message shows once per member: it is kept in
-     settings/ownerIntro with the moment it was written, and the member keeps
-     the moment they last saw, so a new text greets them once more and an old
-     one never repeats */
-  function ownerIntroKey() {
-    return 'nokveth.ownerIntro.' + (state.me ? state.me.uid : '');
-  }
-
-  function introBubble(intro) {
-    return '<article class="msg owner-msg owner-intro" data-id="intro">' +
-      '<span class="owner-face" aria-hidden="true">N</span>' +
-      '<div class="msg-body">' +
-      '<div class="msg-head"><span class="name">' + esc(window.NokvethI18n.t('owner.name')) + '</span>' +
-      '<time>' + esc(formatTime(intro.at)) + '</time></div>' +
-      '<div class="bubble"><div class="msg-text" dir="auto">' + esc(intro.text) + '</div></div>' +
-      '</div></article>';
-  }
-
-  function introSeen() {
-    try { return Number(localStorage.getItem(ownerIntroKey()) || 0); } catch (e) { return 0; }
-  }
-
-  function renderOwnerChat() {
-    var box = $('#ownerList');
-    if (!box) return;
-    var list = state.ownerMsgs || [];
-    var intro = state.ownerIntro;
-    /* decided once per opening: the marker is written when the chat opens, so
-       a second render in the same visit does not take the message away */
-    if (state.ownerIntroShow === null && intro && intro.text) {
-      state.ownerIntroShow = !!(intro && intro.text && (intro.at || 0) > introSeen());
-      if (state.ownerIntroShow) {
-        try { localStorage.setItem(ownerIntroKey(), String(intro.at || Date.now())); } catch (e) {}
-      }
-    }
-    var showIntro = !!state.ownerIntroShow && !!(intro && intro.text);
-    box.innerHTML = (showIntro ? introBubble(intro) : '') +
-      (list.length
-        ? list.map(ownerBubble).join('')
-        : (showIntro ? '' : '<div class="owner-empty">' + esc(window.NokvethI18n.t('owner.empty')) + '</div>'));
-    var scroller = $('#ownerMessages');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }
-
-  function closeOwnerChat() {
-    if (state.ownerUnsub) { try { state.ownerUnsub(); } catch (e) {} state.ownerUnsub = null; }
-    if (state.ownerIntroUnsub) { try { state.ownerIntroUnsub(); } catch (e) {} state.ownerIntroUnsub = null; }
-    $('#ownerView').hidden = true;
-    $('.chat').classList.remove('dm-open');
-  }
-
-  function openOwnerChat() {
-    if (!state.backend.onMyRequest) return;
-    if (!can('contactOwner')) return permRefused('Contacting the owner');
-    $('#dmView').hidden = true;
-    var roomView = $('#roomView');
-    if (roomView) roomView.hidden = true;
-    $('#ownerView').hidden = false;
-    $('.chat').classList.add('dm-open');
-    $('#sidebar').classList.remove('open');
-    state.ownerIntroShow = null;
-    renderOwnerChat();
-    if (state.ownerUnsub) { try { state.ownerUnsub(); } catch (e) {} }
-    if (state.ownerIntroUnsub) { try { state.ownerIntroUnsub(); } catch (e) {} }
-    if (state.backend.onOwnerIntro) {
-      state.ownerIntroUnsub = state.backend.onOwnerIntro(function (intro) {
-        state.ownerIntro = intro;
-        renderOwnerChat();
-      });
-    }
-    state.ownerUnsub = state.backend.onMyRequest(function (data) {
-      state.ownerMsgs = (data && data.messages) || [];
-      state.ownerReq = (data && data.req) || null;
-      renderOwnerChat();
-      var last = 0;
-      state.ownerMsgs.forEach(function (m) { if (m.from === 'owner') last = Math.max(last, m.at || 0); });
-      if (last) { try { localStorage.setItem(ownerContactSeenKey(), String(last)); } catch (e) {} }
-      paintOwnerBadge([]);
-    });
-    setTimeout(function () { var i = $('#ownerInput'); if (i) i.focus(); }, 120);
-  }
-
   function openOwnerContact() {
-    return openOwnerChat();
+    if (!can('contactOwner')) return permRefused('Contacting the owner');
+    var uid = state.backend.ownerUid || '';
+    var name = state.backend.ownerName || OWNER;
+    if (!uid) return toast('The owner is not reachable right now.');
+    openDM(uid, name);
   }
 
   /* ---------------- app lock + alerts ---------------- */
@@ -2729,7 +3367,9 @@
       '<div class="modal-scrim" id="lockScrim"><div class="modal">' +
       '<div class="modal-head"><h3>App lock</h3><button class="icon-btn" id="lkClose" aria-label="Close">✕</button></div>' +
       '<div class="modal-body">' +
-      '<p class="hint">The app locks itself after ' + Lock.lockAfter() + ' minutes away, and every time it is opened fresh.</p>' +
+      '<p class="hint">' + (ar()
+        ? 'التطبيق بيقفل نفسه بعد ' + Lock.lockAfter() + ' دقيقة برة، وكل مرة يتفتح من جديد.'
+        : 'The app locks itself after ' + Lock.lockAfter() + ' minutes away, and every time it is opened fresh.') + '</p>' +
       '<button type="button" class="btn" id="lkNow">Lock now</button>' +
       '<button type="button" class="btn ghost" id="lkChange">Change PIN</button>' +
       (canBio
@@ -2958,13 +3598,14 @@
       });
     });
     $('#clearRoom').addEventListener('click', function () {
-      if (!confirm('Delete every message in the room? This cannot be undone.')) return;
+      if (!confirm(window.NokvethI18n.t('room.clearConfirm'))) return;
       var btn = $('#clearRoom');
       btn.disabled = true;
       btn.textContent = 'Clearing…';
       state.backend.clearRoom().then(function (count) {
         closeModal();
-        toast('Room cleared — ' + count + ' messages deleted.');
+        toast(ar() ? 'الروم اتفضّى — ' + count + ' رسالة اتحذفت.'
+          : 'Room cleared — ' + count + ' messages deleted.');
       }).catch(function (err) {
         btn.disabled = false;
         btn.textContent = 'Delete every message';
@@ -3003,10 +3644,10 @@
       var btn = ev.target.closest('[data-rm-uid]');
       if (!btn) return;
       var nm = btn.getAttribute('data-rm-name');
-      if (!confirm('Remove ' + nm + '? Their private chats go, their room messages stay as "Deleted account", and the name stays reserved.')) return;
+      if (!confirm(window.NokvethI18n.t('owner.removeConfirm', { name: nm }))) return;
       btn.disabled = true;
       state.backend.ownerRemoveAccount(btn.getAttribute('data-rm-uid'), nm).then(function () {
-        toast(esc(nm + ' was removed.'));
+        toast(esc(ar() ? nm + ' اتشال.' : nm + ' was removed.'));
         return refreshAccounts();
       }).then(function () {
         renderMessages({ keepScroll: true });
@@ -3033,6 +3674,7 @@
 
   function openProfile() {
     if (!state.me) return;
+    if (state.me.guest) { toast('A guest account has no settings.'); return; }
     var acct = state.accounts.filter(function (a) { return same(a.name, state.me.name); })[0] || {};
     var root = $('#modalRoot');
     root.innerHTML =
@@ -3041,11 +3683,13 @@
       '<div class="modal-body">' +
       '<div class="profile-top">' + avatarTag(state.me.name) +
       '<div><strong>' + esc(state.me.name) + '</strong><span>Names cannot be changed.</span></div></div>' +
-      '<div class="field" style="margin-top:14px"><label>Profile picture</label>' +
+      '<div class="field' + (tierAtLeast('pro') ? '' : ' locked') + '" style="margin-top:14px"' +
+      (tierAtLeast('pro') ? '' : ' data-lock="Pro"') + '><label>Profile picture</label>' +
       '<div class="profile-actions"><button type="button" class="btn ghost" id="pickPhoto" style="width:auto;padding:0 14px;height:36px">Choose a picture</button>' +
       (acct.photoURL ? '<button type="button" class="btn ghost" id="clearPhoto" style="width:auto;padding:0 14px;height:36px">Remove</button>' : '') +
       '</div><p>The picture is uploaded to Cloudinary and shown next to your messages.</p></div>' +
-      '<div class="field"><label>Message colour</label>' +
+      '<div class="field' + (tierAtLeast('pro') ? '' : ' locked') + '"' +
+      (tierAtLeast('pro') ? '' : ' data-lock="Pro"') + '><label>Message colour</label>' +
       '<div class="swatches" id="swatches"></div>' +
       '<p>Your messages appear in this colour. One colour per account, and red is the owner\'s.</p></div>' +
       '<div class="field"><label>' + window.NokvethI18n.t('lang.label') + '</label>' +
@@ -3074,8 +3718,16 @@
         root.querySelectorAll('[data-lang]').forEach(function (b) {
           b.classList.toggle('on', b.getAttribute('data-lang') === pick);
         });
+        /* the switch repaints the whole page in place: no reload, so a
+           conversation being read is never interrupted */
+        document.title = 'Nokveth Chat';
+        renderMessages({ keepScroll: true });
+        if (state.dm.open) renderDM();
+        renderPresence(state.online);
+        renderThreads(state.threads);
+        renderRoomsSide();
+        paintAdminPanel();
         toast(window.NokvethI18n.t('lang.saved'));
-        setTimeout(function () { location.reload(); }, 350);
       });
     });
     $('#profClose').addEventListener('click', close);
@@ -3084,6 +3736,7 @@
 
     attachEyes(root);
     $('#pickPhoto').addEventListener('click', function () {
+      if (!tierAtLeast('pro')) return lockToast('pro');
       var picker = $('#filePicker');
       picker.value = '';
       state.pickerMode = 'photo';
@@ -3113,6 +3766,7 @@
     }
     renderSwatches();
     $('#swatches').addEventListener('click', function (ev) {
+      if (!tierAtLeast('pro')) return lockToast('pro');
       var btn = ev.target.closest('.swatch');
       if (!btn || btn.disabled) return;
       var colour = btn.getAttribute('data-colour');
@@ -3159,6 +3813,7 @@
     if (!state.me) return;
     /* the owner account is the site: no modal, no password prompt, nothing */
     if (state.me.admin) { toast('The owner account cannot be deleted from the app.'); return; }
+    if (state.me.guest) { toast('A guest account is closed by the owner, not from here.'); return; }
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="delScrim"><div class="modal">' +
@@ -3202,9 +3857,203 @@
 
   /* ---------------- wiring ---------------- */
 
+  /* the sidebar on a wide screen: one button folds it away so the room takes
+     the whole width, and the choice is remembered */
+  function paintSidebar() {
+    var folded = document.body.classList.contains('side-collapsed');
+    var btn = $('#sideToggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+      var label = folded ? 'Show the sidebar' : 'Hide the sidebar';
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    }
+  }
+
+  function wireSidebar() {
+    var btn = $('#sideToggle');
+    if (!btn) return;
+    try {
+      if (localStorage.getItem('nokveth.sidebar') === 'folded') document.body.classList.add('side-collapsed');
+    } catch (e) {}
+    paintSidebar();
+    btn.addEventListener('click', function () {
+      var folded = document.body.classList.toggle('side-collapsed');
+      try { localStorage.setItem('nokveth.sidebar', folded ? 'folded' : 'open'); } catch (e) {}
+      paintSidebar();
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === '[' && !/input|textarea/i.test((ev.target && ev.target.tagName) || '')) {
+        ev.preventDefault();
+        btn.click();
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ palette
+     Ctrl+K (or the button in the header) opens one box that searches the
+     room, the private chats, the people and the rooms at once. Everything it
+     needs is already in memory, so it answers as fast as the person types. */
+  var paletteState = { open: false, items: [], active: 0, timer: null };
+
+  function paletteUpsell() {
+    var root = $('#modalRoot');
+    if (!root) return;
+    root.innerHTML =
+      '<div class="modal-scrim" id="palScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>Quick search is in the Pro plan</h3>' +
+      '<button class="icon-btn" id="palClose" aria-label="Close">\u2715</button></div>' +
+      '<div class="modal-body"><p class="hint">One box for every message, person and room, on Ctrl+K. It comes with Pro, along with rooms, whispers and the site themes.</p></div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="palLater">Not now</button>' +
+      '<button type="button" class="btn primary" id="palAsk">Ask for Pro</button></div>' +
+      '</div></div>';
+    var close = function () { root.innerHTML = ''; };
+    var c1 = $('#palClose'); if (c1) c1.addEventListener('click', close);
+    var c2 = $('#palLater'); if (c2) c2.addEventListener('click', close);
+    var c3 = $('#palScrim'); if (c3) c3.addEventListener('click', function (ev) { if (ev.target.id === 'palScrim') close(); });
+    var ask = $('#palAsk');
+    if (ask) ask.addEventListener('click', function () { close(); askOwnerForPlan('pro'); });
+  }
+
+  function paletteOpen() {
+    var box = $('#palette');
+    if (!box) return;
+    if (!tierAtLeast('pro')) return paletteUpsell();
+    paletteState.open = true;
+    box.hidden = false;
+    var input = $('#paletteInput');
+    if (input) { input.value = ''; input.focus(); }
+    paletteRender('');
+  }
+
+  function paletteClose() {
+    var box = $('#palette');
+    if (!box) return;
+    paletteState.open = false;
+    box.hidden = true;
+    paletteState.items = [];
+    paletteState.active = 0;
+  }
+
+  function paletteResults(query) {
+    var q = String(query || '').trim().toLowerCase();
+    var out = [];
+    var seen = {};
+    var push = function (item) {
+      if (!item || seen[item.key]) return;
+      seen[item.key] = true;
+      out.push(item);
+    };
+    (state.accounts || []).forEach(function (a) {
+      if (!a || !a.name) return;
+      if (q && a.name.toLowerCase().indexOf(q) === -1) return;
+      push({ key: 'p:' + a.uid, kind: 'person', title: a.name, sub: 'Open the private chat',
+        run: function () { paletteClose(); openDM(a.uid, a.name); } });
+    });
+    (state.rooms || []).forEach(function (r) {
+      if (!r || !r.name) return;
+      if (q && r.name.toLowerCase().indexOf(q) === -1) return;
+      push({ key: 'r:' + r.id, kind: 'room', title: r.name, sub: 'Open the room',
+        run: function () { paletteClose(); openRoomView(r.id); } });
+    });
+    var scan = function (list, where) {
+      (list || []).slice(-400).reverse().forEach(function (m) {
+        if (!m || m.deleted) return;
+        var text = m.text || (m.media ? '[' + m.media.kind + ']' : '');
+        if (!text) return;
+        if (q && (m.author + ' ' + text).toLowerCase().indexOf(q) === -1) return;
+        push({ key: 'm:' + where + ':' + m.id, kind: 'message', title: text.slice(0, 90),
+          sub: m.author + ' · ' + formatTime(m.createdAt),
+          run: function () { paletteClose(); paletteGoTo(m, where); } });
+      });
+    };
+    scan(state.messages, 'room');
+    if (state.dm.open) scan(state.dm.messages, 'dm');
+    return out.slice(0, 40);
+  }
+
+  function paletteGoTo(msg, where) {
+    if (where === 'dm' && !state.dm.open) return;
+    if (where === 'room' && (state.dm.open || state.room.open)) {
+      closeDM();
+    }
+    setTimeout(function () {
+      var el = document.querySelector('article.msg[data-id="' + msg.id + '"]');
+      if (!el) return toast('That message is not on the screen right now.');
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.add('flash');
+      setTimeout(function () { el.classList.remove('flash'); }, 1800);
+    }, 180);
+  }
+
+  function paletteRender(query) {
+    var list = $('#paletteList');
+    if (!list) return;
+    paletteState.items = paletteResults(query);
+    paletteState.active = 0;
+    if (!paletteState.items.length) {
+      list.innerHTML = '<div class="palette-empty">' + esc(window.NokvethI18n.t('palette.none')) + '</div>';
+      return;
+    }
+    list.innerHTML = paletteState.items.map(function (it, i) {
+      return '<button type="button" class="palette-item' + (i === 0 ? ' active' : '') + '" data-i="' + i + '">' +
+        '<span class="palette-kind">' + (it.kind === 'person' ? 'P' : it.kind === 'room' ? 'R' : 'M') + '</span>' +
+        '<span class="palette-text"><strong>' + esc(it.title) + '</strong><span>' + esc(it.sub) + '</span></span>' +
+        '</button>';
+    }).join('');
+    list.querySelectorAll('[data-i]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var it = paletteState.items[Number(btn.getAttribute('data-i'))];
+        if (it) it.run();
+      });
+    });
+  }
+
+  function paletteMove(step) {
+    var list = $('#paletteList');
+    if (!list || !paletteState.items.length) return;
+    paletteState.active = (paletteState.active + step + paletteState.items.length) % paletteState.items.length;
+    list.querySelectorAll('.palette-item').forEach(function (el, i) {
+      el.classList.toggle('active', i === paletteState.active);
+    });
+    var active = list.querySelector('.palette-item.active');
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
+  }
+
+  function wirePalette() {
+    var btn = $('#paletteBtn');
+    if (btn) btn.addEventListener('click', paletteOpen);
+    var input = $('#paletteInput');
+    if (input) {
+      input.addEventListener('input', function () {
+        clearTimeout(paletteState.timer);
+        paletteState.timer = setTimeout(function () { paletteRender(input.value); }, 120);
+      });
+      input.addEventListener('keydown', function (ev) {
+        if (ev.key === 'ArrowDown') { ev.preventDefault(); paletteMove(1); }
+        else if (ev.key === 'ArrowUp') { ev.preventDefault(); paletteMove(-1); }
+        else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          var it = paletteState.items[paletteState.active];
+          if (it) it.run();
+        } else if (ev.key === 'Escape') { ev.preventDefault(); paletteClose(); }
+      });
+    }
+    var scrim = $('#paletteScrim');
+    if (scrim) scrim.addEventListener('click', paletteClose);
+    document.addEventListener('keydown', function (ev) {
+      var k = (ev.key || '').toLowerCase();
+      if ((ev.ctrlKey || ev.metaKey) && k === 'k') { ev.preventDefault(); paletteOpen(); }
+      else if (ev.key === 'Escape' && paletteState.open) paletteClose();
+    });
+  }
+
   function wireStaticHandlers() {
+    wireOffline();
+    wireSidebar();
+    wirePalette();
     $('#themeBtn').addEventListener('click', toggleTheme);
-    $('#themeBtn2').addEventListener('click', toggleTheme);
+    if ($('#themeBtn2')) $('#themeBtn2').addEventListener('click', toggleTheme);
 
     $('#ownerForm').addEventListener('submit', function (e) { e.preventDefault(); createOwner(); });
     $('#signinForm').addEventListener('submit', function (e) { e.preventDefault(); signIn(); });
@@ -3245,25 +4094,10 @@
     });
 
     $('#ownerContactBtn').addEventListener('click', openOwnerContact);
-    $('#ownerBack').addEventListener('click', closeOwnerChat);
-    $('#ownerComposer').addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var box = $('#ownerInput');
-      var text = (box.value || '').trim();
-      if (!text) return;
-      box.value = '';
-      state.backend.sendRequestMessage(text).catch(function (err) {
-        toast(esc(friendlyError(err) || 'Could not send that.'));
-      });
-    });
-    $('#ownerInput').addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' && !ev.shiftKey) {
-        ev.preventDefault();
-        $('#ownerComposer').dispatchEvent(new Event('submit', { cancelable: true }));
-      }
-    });
+    $('#upgradeBtn').addEventListener('click', function () { openUpgrade(''); });
     $('#lockBtn').addEventListener('click', function () { openLockModal(); });
     $('#whisperBtn').addEventListener('click', function (ev) {
+      if (!can('whisper')) { ev.preventDefault(); return permRefused('Whispers'); }
       if (state.whisperTo) { clearWhisper(); return; }
       hintOnce('whisper', window.NokvethI18n.t('hint.whisper'), ev.currentTarget);
       openWhisperPicker();
@@ -3317,6 +4151,7 @@
           setReply(msg);
         }
         if (act === 'forward' && msg) openForwardPicker(msg, 'room');
+        if (act === 'copy' && msg) return copyText(msg.text || '');
         if (act === 'react') {
         if (!can('reactions')) return permRefused('Reactions');
         openReactionPicker(actionBtn, id);
@@ -3335,9 +4170,22 @@
         }
         if (act === 'edit' && msg) openEditModal(msg, 'room');
         if (act === 'delete') {
-          if (confirm('Delete this message for everyone?')) {
-            state.backend.deleteMessage(id).catch(function (err) { toast(esc(friendlyError(err))); });
-          }
+          if (!confirm(window.NokvethI18n.t('msg.deleteConfirm'))) return;
+          var dRow = actionBtn.closest('.msg');
+          collapseThen(dRow, function () {
+            /* the row leaves the screen because this code says so, not because
+               a listener might notice later: the delete is already committed */
+            var drop = function () {
+              state.messages = (state.messages || []).filter(function (m) { return m.id !== id; });
+              if (dRow && dRow.parentNode) dRow.remove();
+              renderMessages({ keepScroll: true });
+            };
+            try {
+              var job = state.backend.deleteMessage(id);
+              if (job && job.then) job.then(drop).catch(function (err) { deleteFailed(dRow, err); });
+              else drop();
+            } catch (err) { deleteFailed(dRow, err); }
+          });
         }
         return;
       }
@@ -3354,9 +4202,23 @@
         openBurn(bmsg, state.dm.convId);
         return;
       }
+      var transcriptBtn = ev.target.closest('[data-transcript]');
+      if (transcriptBtn) {
+        var body = transcriptBtn.parentNode.querySelector('.voice-text-body');
+        if (body) {
+          body.hidden = !body.hidden;
+          transcriptBtn.textContent = window.NokvethI18n.t(body.hidden ? 'rec.transcript' : 'rec.hideTranscript');
+        }
+        return;
+      }
       var chatImg = ev.target.closest('.chat-img');
       if (chatImg) {
-        openLightbox(chatImg.getAttribute('data-full') || chatImg.getAttribute('src'), chatImg.getAttribute('alt'));
+        openLightbox(chatImg.getAttribute('data-full') || chatImg.getAttribute('src'), chatImg.getAttribute('alt'), 'image');
+        return;
+      }
+      var openMedia = ev.target.closest('[data-kind][data-full], .video-open');
+      if (openMedia) {
+        openLightbox(openMedia.getAttribute('data-full'), openMedia.getAttribute('data-name') || 'video', openMedia.getAttribute('data-kind') || 'video');
         return;
       }
       var playBtn = ev.target.closest('.voice-play');
@@ -3398,7 +4260,76 @@
 
     $('#replyCancel').addEventListener('click', clearReply);
 
-    $('#composer').addEventListener('submit', function (e) { e.preventDefault(); sendMessage(); });
+    /* the games library reads the room through this small door and nothing else */
+  window.NokvethGamesBridge = {
+    me: function () { return state.me; },
+    accounts: function () { return state.accounts; },
+    backend: function () { return state.backend; },
+    isOwner: function () {
+      return !!(state.me && (state.me.admin ||
+        (state.backend && state.backend.ownerUid && state.me.uid === state.backend.ownerUid)));
+    },
+    toast: toast,
+    upgrade: function (tier) { openUpgrade(tier || 'pro'); },
+    inviteLink: function (id) {
+      return location.origin + location.pathname + '?game=' + id;
+    },
+    invite: function (text) {
+      if (!state.backend) return;
+      state.backend.sendMessage({
+        text: text, media: null, replyTo: null,
+        readers: Math.max(2, (state.accounts || []).length)
+      }).catch(function () {});
+    }
+  };
+  /* a link shared outside the chat still lands on the game */
+  (function openGameFromLink() {
+    var m = /[?&]game=([a-z0-9]{4,})/i.exec(location.search || '');
+    if (!m) return;
+    var tries = 0;
+    var go = function () {
+      if (!window.NokvethGames || !state.me) { if (tries++ < 40) return setTimeout(go, 250); return; }
+      window.NokvethGames.openById(m[1]);
+    };
+    setTimeout(go, 600);
+  })();
+
+  var gamesBtn = $('#gamesBtn');
+  if (gamesBtn) gamesBtn.addEventListener('click', function () {
+    if (window.NokvethGames) window.NokvethGames.open();
+  });
+
+  /* one switch for shrinking big files before they go up */
+  (function compressionSwitch() {
+    var menu = $('#attachMenu');
+    if (!menu) return;
+    var row = document.createElement('button');
+    row.type = 'button';
+    row.id = 'compressToggle';
+    row.setAttribute('role', 'switch');
+    var paint = function () {
+      var on = autoCompress();
+      row.setAttribute('aria-checked', on ? 'true' : 'false');
+      /* the words are chosen here, because this switch redraws itself after
+         the dictionary has already painted the page */
+      var arabic = window.NokvethI18n.lang() === 'ar';
+      row.innerHTML = '<span class="ic" aria-hidden="true">' + (on ? '✓' : '○') + '</span> ' +
+        (arabic ? 'ضغط الملفات الكبيرة' : 'Shrink big files') +
+        (on ? '' : ' · ' + (arabic ? 'مقفول' : 'off'));
+    };
+    paint();
+    row.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      setAutoCompress(!autoCompress());
+      paint();
+      toast(window.NokvethI18n.lang() === 'ar'
+        ? (autoCompress() ? 'الملفات الكبيرة هتتضغط قبل الرفع.' : 'الملفات هترتفع زي ما هي.')
+        : (autoCompress() ? 'Big files will be shrunk first.' : 'Files go up as they are.'));
+    });
+    menu.appendChild(row);
+  })();
+
+  $('#composer').addEventListener('submit', function (e) { e.preventDefault(); sendMessage(); });
 
     var input = $('#input');
     input.addEventListener('input', function () {
@@ -3414,6 +4345,27 @@
       }
       if (e.key === 'Escape') { $('#mentionMenu').hidden = true; clearReply(); }
     });
+
+    /* the account chip opens the list of the smaller doors: theme, lock,
+       alerts, the plan, and the way to delete the account */
+    var moreBtn = $('#moreBtn');
+    var sideActions = $('#sideActions');
+    if (moreBtn && sideActions) {
+      moreBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var open = sideActions.hidden;
+        sideActions.hidden = !open;
+        moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        moreBtn.classList.toggle('on', open);
+      });
+      document.addEventListener('click', function (ev) {
+        if (!sideActions.hidden && !ev.target.closest('#sideActions') && !ev.target.closest('#moreBtn')) {
+          sideActions.hidden = true;
+          moreBtn.setAttribute('aria-expanded', 'false');
+          moreBtn.classList.remove('on');
+        }
+      });
+    }
 
     $('#attachBtn').addEventListener('click', function (e) {
       e.stopPropagation();
@@ -3437,6 +4389,21 @@
           if (!can('burn')) return permRefused('Burning messages');
           hintOnce('burn', window.NokvethI18n.t('hint.burn'), btn);
           setBurnRoom(!state.burnRoom);
+          return;
+        }
+        if (kind === 'sticker') {
+          var stickerBtn = $('#stickerBtn');
+          if (stickerBtn) stickerBtn.click();
+          return;
+        }
+        if (kind === 'voice') {
+          var voiceBtn = $('#voiceBtn');
+          if (voiceBtn) voiceBtn.click();
+          return;
+        }
+        if (kind === 'schedule') {
+          var schedBtn = $('#scheduleBtn');
+          if (schedBtn) schedBtn.click();
           return;
         }
         if (kind === 'image' && !can('images')) return permRefused('Pictures');
@@ -3487,11 +4454,14 @@
     window.addEventListener('online', resumeLive);
     window.addEventListener('focus', function () { if (document.visibilityState === 'visible') resumeLive(); });
 
-    /* a new build took over the service worker: reload once, silently */
+    /* A new build took over the service worker: reload once, silently. The
+       first visit is not an update: there the worker claims a page that was
+       never controlled, and reloading it only plays the opening twice. */
     if ('serviceWorker' in navigator) {
+      var hadController = !!navigator.serviceWorker.controller;
       var reloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (reloading) return;
+        if (reloading || !hadController) return;
         reloading = true;
         location.reload();
       });
@@ -3556,7 +4526,7 @@
       });
     }
     wireDmDoor($('#memberList'));
-    wireDmDoor($('#onlineList'));
+    if ($('#onlineList')) wireDmDoor($('#onlineList'));
     wireDmDoor($('#dmThreads'));
     (function () {
       function wireForwardGesture(list, source, find) {
@@ -3599,15 +4569,31 @@
         var act = actionBtn.getAttribute('data-act');
         if (act === 'edit' && msg) openEditModal(msg, 'dm');
         if (act === 'delete' && msg && state.dm.convId) {
-          if (confirm('Delete this message for everyone?')) {
-            state.backend.deleteDirect(state.dm.convId, msg.id).catch(function (err) { toast(esc(friendlyError(err))); });
-          }
+          if (!confirm(window.NokvethI18n.t('msg.deleteConfirm'))) return;
+          var dmRow = actionBtn.closest('.msg');
+          collapseThen(dmRow, function () {
+            var drop = function () {
+              state.dm.messages = (state.dm.messages || []).filter(function (m) { return m.id !== msg.id; });
+              if (dmRow && dmRow.parentNode) dmRow.remove();
+              renderDM();
+            };
+            try {
+              var job = state.backend.deleteDirect(state.dm.convId, msg.id);
+              if (job && job.then) job.then(drop).catch(function (err) { deleteFailed(dmRow, err); });
+              else drop();
+            } catch (err) { deleteFailed(dmRow, err); }
+          });
         }
         return;
       }
       var chatImg = ev.target.closest('.chat-img');
       if (chatImg) {
-        openLightbox(chatImg.getAttribute('data-full') || chatImg.getAttribute('src'), chatImg.getAttribute('alt'));
+        openLightbox(chatImg.getAttribute('data-full') || chatImg.getAttribute('src'), chatImg.getAttribute('alt'), 'image');
+        return;
+      }
+      var openMedia = ev.target.closest('[data-kind][data-full], .video-open');
+      if (openMedia) {
+        openLightbox(openMedia.getAttribute('data-full'), openMedia.getAttribute('data-name') || 'video', openMedia.getAttribute('data-kind') || 'video');
         return;
       }
       var playBtn = ev.target.closest('.voice-play');
@@ -3617,7 +4603,7 @@
     $('#callAdd').addEventListener('click', openAddToCall);
     $('#roomCallBtn').addEventListener('click', function () {
       if (!window.NokvethCalls) return;
-      if (ownerCallBlocked()) return;
+      if (!tierAtLeast('max')) return lockToast('max');
       if (!canCall()) return callsRefused();
       window.NokvethCalls.startRoom('audio');
     });
@@ -3628,14 +4614,14 @@
     });
     $('#dmCall').addEventListener('click', function () {
       if (!state.dm.uid || !window.NokvethCalls) return;
-      if (ownerCallBlocked()) return;
+      if (!tierAtLeast('max')) return lockToast('max');
       if (!canCall()) return callsRefused();
       if (!personCanCall(state.dm.uid)) return toast('Calls are not available for that account.');
       window.NokvethCalls.start(state.dm.uid, state.dm.name, 'audio');
     });
     $('#dmVideo').addEventListener('click', function () {
       if (!state.dm.uid || !window.NokvethCalls) return;
-      if (ownerCallBlocked()) return;
+      if (!tierAtLeast('max')) return lockToast('max');
       if (!canCall()) return callsRefused();
       if (!personCanCall(state.dm.uid)) return toast('Calls are not available for that account.');
       window.NokvethCalls.start(state.dm.uid, state.dm.name, 'video');
@@ -3800,13 +4786,25 @@
         '<span class="pname">' + esc(r.name) + (sup ? ' <em class="sup-tag">Supervisor</em>' : '') +
         (r.closed ? ' <em>(closed)</em>' : '') + '</span></li>';
     }).join('') || '<li class="empty-row">No rooms yet</li>';
-    $('#newRoomBtn').hidden = !isPro();
+    /* a room is a Pro thing: the button stays, with a lock, so a Free account
+       can see that rooms exist */
+    $('#newRoomBtn').hidden = false;
+    markLock($('#newRoomBtn'), 'pro');
+  }
+
+  /* a room the site named itself ("Public room") is shown in the reader's own
+     language; a room a person named keeps the name they typed */
+  function roomLabel(room) {
+    if (!room) return '';
+    var name = room.name || '';
+    if (window.NokvethI18n && /^public room$/i.test(name.trim())) return window.NokvethI18n.t('Public room');
+    return name;
   }
 
   function paintRoomHeader() {
     var room = state.room.data;
     if (!room) return;
-    $('#roomTitle').textContent = room.name;
+    $('#roomTitle').textContent = roomLabel(room);
     var T = window.NokvethI18n.t;
     var n = (room.members || []).length;
     var bits = [T('room.members') + ' ' + n];
@@ -3858,7 +4856,7 @@
       ((mine && !room.closed) ? '<button type="button" data-room-act="edit" data-id="' + esc(m.id) + '" title="Edit">' + ICON.pencil + '</button>' : '') +
       ((mine || roomSupervisor(room)) ? '<button type="button" data-room-act="delete" data-id="' + esc(m.id) + '" title="Delete">' + ICON.trash + '</button>' : '') +
       '</div>';
-    return '<article class="msg' + (mine ? ' mine' : '') + '" data-room-id="' + esc(m.id) + '" style="' + colourVars(m.author) + '">' +
+    return '<article class="msg' + (mine ? ' mine' : '') + mediaOnly(m) + '" data-room-id="' + esc(m.id) + '" style="' + colourVars(m.author) + '">' +
       avatarTag(m.author) +
       '<div class="msg-body">' +
       '<div class="msg-head"><span class="name' + (isSup ? ' owner' : '') + '">' + esc(authorLabel(m.author)) +
@@ -4402,10 +5400,12 @@
 
     /* the schedule buttons of the other two composers */
     $('#scheduleBtn').addEventListener('click', function (ev) {
+      if (!tierAtLeast('pro')) return lockToast('pro');
       hintOnce('schedule', window.NokvethI18n.t('hint.schedule'), ev.currentTarget);
       openScheduleDialog({ input: $('#input'), media: state.pendingMedia, clearMedia: clearPendingMedia });
     });
     $('#dmScheduleBtn').addEventListener('click', function (ev) {
+      if (!tierAtLeast('pro')) return lockToast('pro');
       hintOnce('schedule', window.NokvethI18n.t('hint.schedule'), ev.currentTarget);
       openScheduleDialog({ input: $('#dmInput') });
     });

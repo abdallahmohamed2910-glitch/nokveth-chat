@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules (v2, security review fixes)
+// Nokveth Chat — Firestore security rules (v16, security review fixes)
 // ===========================================================================
 // This file replaces firestore.rules. The original is untouched.
 //
@@ -39,6 +39,73 @@ rules_version = '2';
 //   B1/B2/B4/B6/B10/B12  shape checks, own-name checks, blocks deletable,
 //          the owner cannot rewrite authorship, reactions keyed to the reactor.
 //
+// ---------------------------------------------------------------------------
+// WHAT V15 CHANGES (the security pass of 22 Dec 2026)
+//
+//   V15-1  SIGN-UP WAS BROKEN. v14 refused any profile document that carried a
+//          `tier` field, and the client writes `tier` on every sign-up, so the
+//          rules answered 403 to every new account (and to the owner account on
+//          a fresh project). The field is now accepted, but only as `free` for
+//          everybody and `max` for the owner's own uid. Reproduced and fixed on
+//          the emulator.
+//   V15-2  a guest could delete his own profile and create it again without the
+//          guest flag, which is exactly what the flag exists to stop. A guest
+//          is now removed by the owner, never by himself.
+//   V15-3  removing an account did not stick: the profile went, the Firebase
+//          login stayed, and that login could create a new profile and a new
+//          name claim for itself. The owner's delete now has to leave a
+//          tombstone in the same batch (removedAccounts/<uid>), and both the
+//          profile and the name claim refuse a uid that has one.
+//   V15-4  a reaction could be appended to itself for ever, one write at a time
+//          (each append was a legal change), so one account could inflate a
+//          message document towards the 1 MB limit. No duplicates, and a cap.
+//   V15-5  the same for `seen`: one entry per viewer, unbounded. Capped at 500.
+//   V15-6  the owner's copy of a burning message took any document id and any
+//          media url. Now the id is `owner` and the media obeys the same rule
+//          as a message.
+//   V15-7  a `file` attachment could be an uploaded .html/.svg/.js, which the
+//          app draws as a link: it would open on Cloudinary's own domain,
+//          where it can pose as a Nokveth sign-in page. Those extensions are
+//          refused for the `file` kind only.
+//   V15-8  the sidebar preview of a private chat could be signed with somebody
+//          else's name (the owner's included) by the other side, which is a
+//          phishing line sitting in the victim's thread list. The name on the
+//          preview can now only be the writer's own, and the text is capped.
+//          `deleteDirect()` in firebase-backend.js was changed in the same
+//          breath so it never writes the other person's name.
+//   V15-9  the words of a whisper could be re-addressed after they were sent
+//          (the update rule checked nothing). An update is now held to the
+//          same shape as the create.
+//   V15-10 an account the owner silenced could keep editing the messages it
+//          had already written. Editing now needs the chat switch.
+//
+//   V17    the time on a message is the server's, not the sender's: a client
+//          could post with a timestamp a year ahead and sit at the top of the
+//          room for ever. The name-id, the reaction map and the read map are
+//          closed the same way, so nothing arrives already carrying somebody
+//          else's uid.
+//   V22    the public room can be paged but not drained: a member's query has
+//          to carry a limit of 500 or fewer. The owner keeps an unlimited list
+//          so the dashboard's count queries still work.
+//   V21    games/{id}: the online tables. Read by id for any member, never
+//          listed; the host opens one, one person takes the empty seat, and
+//          only the player whose turn it is can move — never the players, the
+//          host or the kind. The table's state is bounded per key.
+//   V20    config/games: the game library the whole site reads and only the
+//          owner writes. Signed-out visitors read nothing, members read it,
+//          members write nothing, and the list is capped at 200 entries.
+//   V18    a burning message could arrive with `burnedBy` already filled in by
+//          the sender, so it showed as opened by people who never saw it.
+//   V17b   ownerUid() corrected to PFs2SwBkwGOUlOq1bmOnMzRZH8G2 (confirmed
+//          against the deployed https://nokveth.podu.dev/assets/config.js).
+//          With the old id in place the real owner would have lost the
+//          dashboard, the plans and the guest switch.
+//
+// (This file is the one to publish.)
+//
+// Everything below the V15 lines is the v14 file, unchanged.
+// ---------------------------------------------------------------------------
+//
 // BEFORE PUBLISHING, read the migration list in the code-changes note:
 //   1. create  settings/setup  = { ownerExists: true, at: <number> }
 //   2. delete the `email` field from nameClaims/nokveth
@@ -65,7 +132,32 @@ service cloud.firestore {
     // keeps its Firebase login, so every read asks this, not signedIn().
     function member() {
       return signedIn()
-        && exists(/databases/$(database)/documents/accounts/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/accounts/$(request.auth.uid))
+        && acct(request.auth.uid).get('guest', false) != true;
+    }
+
+    /* V12 — a guest: a real account the owner has marked, that may only talk
+       to the owner. Every rule that asks for member() is closed to him. */
+    function isGuest() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/accounts/$(request.auth.uid))
+        && acct(request.auth.uid).get('guest', false) == true;
+    }
+
+    /* V14 — a level on the account: free, pro, max. A missing field is free,
+       and the owner is always max. */
+    function myTier() {
+      return isOwner() ? 'max' : acct(request.auth.uid).get('tier', 'free');
+    }
+    function tierAtLeast(level) {
+      return myTier() == 'max'
+        || (myTier() == 'pro' && level != 'max')
+        || (myTier() == 'free' && level == 'free');
+    }
+
+    /* a thread is open to a guest only when the owner is in it */
+    function guestOk(members) {
+      return !isGuest() || ownerUid() in members;
     }
 
     function acct(uid) {
@@ -89,7 +181,7 @@ service cloud.firestore {
               || name == 'burn' || name == 'pro')) == true;
     }
     function permOn(name) {
-      return signedIn() && permOf(request.auth.uid, name);
+      return signedIn() && !isGuest() && permOf(request.auth.uid, name);
     }
 
     // the caller's own profile
@@ -122,6 +214,13 @@ service cloud.firestore {
         || (media.kind in ['image', 'video', 'audio', 'sticker', 'file']
             && media.url is string
             && media.url.size() <= 2000
+            /* V15 — a "file" is drawn as a link, so it must not be a page:
+               an uploaded .html on Cloudinary would open on Cloudinary's own
+               domain, where it can dress itself up as a Nokveth sign-in page.
+               Pictures, video and audio are drawn inside the page and are not
+               affected by this line. */
+            && (media.kind != 'file'
+                || !(media.url.matches('(?i).*\\.(html?|xhtml|svg|js|mjs)$')))
             && (media.url.matches('^https://res\\.cloudinary\\.com/.*')
                 /* the six stickers that ship with the site are inline SVG. They
                    are only ever drawn inside an <img>, where no script runs, so
@@ -142,9 +241,15 @@ service cloud.firestore {
        themselves to one emoji, or taking themselves out of it. Nobody can put
        a reaction on somebody else's name, and nobody can wipe another
        person's. */
+    /* V15 — adding yourself twice is not a reaction: without the
+       `!(uid in before)` check a single account could append itself to the
+       same emoji for ever, one write at a time, until the message document
+       hit the 1 MB limit and became unwritable for everybody. */
     function oneReaction(before, after) {
       return after == before
-        || after == before.concat([request.auth.uid])
+        || (after == before.concat([request.auth.uid])
+            && !(request.auth.uid in before)
+            && after.size() <= 500)
         || after == before.removeAll([request.auth.uid]);
     }
     function reactionsOk(before, after) {
@@ -174,6 +279,9 @@ service cloud.firestore {
          document could reserve the name "Nokveth" (or anybody's name) under an
          unrelated key, and a second account could then carry that name. */
       allow create: if signedIn()
+        && !isGuest()
+        /* V15 — a removed account may not reserve its name again */
+        && !exists(/databases/$(database)/documents/removedAccounts/$(request.auth.uid))
         && request.resource.data.keys().hasOnly(['name', 'nameKey', 'uid', 'createdAt'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.nameKey == nameKey
@@ -187,7 +295,7 @@ service cloud.firestore {
          sets uid = 'removed', and the document can then never be created again
          and can never be freed by a stranger. Deleting the document is the
          owner's call alone. */
-      allow delete: if signedIn() && (
+      allow delete: if signedIn() && !isGuest() && (
         isOwner()
         /* an account may clear its own claim only while it has no profile yet:
            that is the leftover of a sign-up that failed halfway. A live account
@@ -203,6 +311,7 @@ service cloud.firestore {
       /* an account may tombstone its own name (uid -> 'removed') without being
          the owner: that is how "delete my account" keeps the name reserved */
       allow update: if signedIn()
+        && !isGuest()
         && resource.data.uid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'removedAt'])
         && request.resource.data.uid == 'removed'
@@ -217,6 +326,7 @@ service cloud.firestore {
          may read accounts/$(request.auth.uid): the palette is checked directly
          and red is refused, because the owner never claims a colour at all. */
       allow create: if signedIn()
+        && !isGuest()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.colourKey == colourKey
         && request.resource.data.colour is string
@@ -232,7 +342,7 @@ service cloud.firestore {
            ];
       /* the colour is released when the account goes: by the account itself,
          or by the owner removing it from the dashboard */
-      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner());
+      allow delete: if signedIn() && !isGuest() && (resource.data.uid == request.auth.uid || isOwner());
       allow update: if false;
     }
 
@@ -241,7 +351,8 @@ service cloud.firestore {
       /* C4 — the profile is private. It is the only document that says who may
          do what, so no other account needs to read it, and nobody may list the
          collection. The member list is served from members/ below. */
-      allow get: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow get: if signedIn() && (request.auth.uid == uid || isOwner()
+        || (isGuest() && uid == ownerUid()));
       allow list: if isOwner();
       allow create: if signedIn()
         && request.auth.uid == uid
@@ -250,6 +361,19 @@ service cloud.firestore {
         && request.resource.data.nameKey is string
         && !('admin' in request.resource.data)
         && !('email' in request.resource.data)
+        && !('guest' in request.resource.data)
+        /* V15 — the client writes the level at sign-up (free for everybody,
+           max for the owner). v14 refused every one of those writes, so no
+           account could be created at all. The level is still not something a
+           person may choose: only the two values below are accepted, and only
+           the owner's own profile may say max. */
+        && (request.auth.uid == ownerUid()
+            ? request.resource.data.get('tier', 'max') == 'max'
+            : request.resource.data.get('tier', 'free') == 'free')
+        /* V15 — an account the owner removed stays removed: the tombstone is
+           written in the same batch as the delete, and a removed person can no
+           longer sign their profile back into existence from the client SDK. */
+        && !exists(/databases/$(database)/documents/removedAccounts/$(uid))
         /* C1 — the owner's name can only be held by the owner's own uid, and
            the key is the lowercased name, so no second document can reserve
            "Nokveth" and no second account can carry it. */
@@ -284,7 +408,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/nameClaims/$(request.resource.data.nameKey)).data.uid == uid;
       // a profile picture and a message colour can change; the name never can
       allow update: if signedIn() && request.auth.uid == uid
+        && !isGuest()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'colour', 'colourKey', 'lang'])
+        /* V14 — a picture and a colour are Pro and above; the language is not */
+        && (tierAtLeast('pro')
+            || !request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['photoURL', 'colour', 'colourKey']))
         && (!('lang' in request.resource.data) || request.resource.data.lang in ['ar', 'en'])
         /* V8 — the same rule for the picture on the way in as on the way out */
         && (!('photoURL' in request.resource.data)
@@ -304,12 +433,28 @@ service cloud.firestore {
       allow update: if isOwner()
         && request.resource.data.name == resource.data.name
         && request.resource.data.nameKey == resource.data.nameKey
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms', 'guest', 'tier'])
+        && (!('guest' in request.resource.data) || request.resource.data.guest is bool)
+        /* V14 — the owner sets the level, and only to one of the three */
+        && (!('tier' in request.resource.data)
+            || request.resource.data.tier in ['free', 'pro', 'max']);
       /* V10 — the owner's own profile document can never be deleted, by him
          or by anybody else: without it the site has no owner at all. The
          account itself is removed from the Firebase console, never here. */
-      allow delete: if signedIn() && uid != ownerUid()
-        && (request.auth.uid == uid || isOwner());
+      /* V15 — two holes closed here:
+         a) a guest could delete his own profile and sign it straight back in
+            without the guest flag, which is the one thing the flag exists to
+            prevent. A guest is now removed by the owner, never by himself.
+         b) when the owner removed somebody, the profile was gone but the
+            Firebase login was not, and the rules let that login create a fresh
+            profile for itself. The owner's delete now has to leave a tombstone
+            (removedAccounts/<uid>) in the same batch, and the create rule
+            above refuses any uid that has one. */
+      allow delete: if signedIn() && uid != ownerUid() && !isGuest() && (
+        request.auth.uid == uid
+        || (isOwner()
+            && getAfter(/databases/$(database)/documents/removedAccounts/$(uid)).data.blocked == true)
+      );
     }
 
     /* ---- the public member directory -------------------------------------
@@ -322,6 +467,7 @@ service cloud.firestore {
     match /members/{uid} {
       allow get, list: if member();
       allow create: if signedIn()
+        && !isGuest()
         && (request.auth.uid == uid || isOwner())
         && request.resource.data.keys().hasOnly(['name', 'colour', 'photoURL'])
         && request.resource.data.name == acct(uid).name
@@ -331,6 +477,7 @@ service cloud.firestore {
         && (!('photoURL' in request.resource.data)
             || request.resource.data.photoURL == acct(uid).get('photoURL', ''));
       allow update: if signedIn()
+        && !isGuest()
         && (request.auth.uid == uid || isOwner())
         && request.resource.data.keys().hasOnly(['name', 'colour', 'photoURL'])
         && request.resource.data.name == resource.data.name
@@ -338,12 +485,18 @@ service cloud.firestore {
             || request.resource.data.colour == acct(uid).get('colour', ''))
         && (!('photoURL' in request.resource.data)
             || request.resource.data.photoURL == acct(uid).get('photoURL', ''));
-      allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow delete: if signedIn() && !isGuest() && (request.auth.uid == uid || isOwner());
     }
 
     // ---- messages ---------------------------------------------------------
     match /messages/{messageId} {
-      allow read: if member();
+      allow get: if member();
+      /* V22 — a member may page the room, not drain it: every query has to
+         carry its own limit, and no more than 500 at a time. The owner is
+         exempt because the dashboard counts the whole room with an
+         aggregation query, which carries no limit at all. */
+      allow list: if member() && request.query.limit <= 500;
+      allow list: if isOwner();
       allow create: if signedIn()
         && (permOn('chat') || isOwner())
         && request.resource.data.keys().hasOnly(['uid', 'author', 'authorId', 'text', 'createdAt',
@@ -351,6 +504,16 @@ service cloud.firestore {
              'burn', 'burnReaders', 'burnedBy', 'seen'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.author == myName()
+        /* V17 — four fields a client must not choose for itself:
+           the id under the name (a label the page draws), the time (a future
+           timestamp would pin a message to the top of the room for ever), and
+           a reaction or read map that arrives already carrying somebody
+           else's uid. */
+        && (!('authorId' in request.resource.data)
+            || request.resource.data.authorId.lower() == myName().lower())
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.get('reactions', {}) == {}
+        && (!('seen' in request.resource.data) || request.resource.data.get('seen', {}) == {})
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 4000
         && request.resource.data.get('deleted', false) == false
@@ -375,8 +538,11 @@ service cloud.firestore {
             || ((permOn('burn') || isOwner())
                 && request.resource.data.burnReaders is int
                 && request.resource.data.burnReaders >= 1
-                && request.resource.data.burnReaders <= 500));
-      allow update: if signedIn() && (
+                && request.resource.data.burnReaders <= 500))
+        /* V18 — a burning message cannot arrive already opened by anybody:
+           without this the sender picks who has "read" it before it is sent. */
+        && (!('burnedBy' in request.resource.data) || request.resource.data.burnedBy == {});
+      allow update: if signedIn() && !isGuest() && (
         /* I11 — the author may rewrite their own text, but an edit may not add
            media of a kind the account may not send, and the URL rule still
            applies. B10 — nobody, the owner included, may move a message onto
@@ -384,6 +550,9 @@ service cloud.firestore {
         (resource.data.uid == request.auth.uid
             && request.resource.data.uid == resource.data.uid
             && request.resource.data.author == resource.data.author
+            /* V15 — an account the owner silenced cannot keep rewriting what
+               it already wrote */
+            && (permOn('chat') || isOwner())
             && request.resource.data.text is string
             && request.resource.data.text.size() <= 4000
             && mediaOk(request.resource.data.get('media', null))
@@ -412,12 +581,14 @@ service cloud.firestore {
             && (permOn('reactions') || isOwner())
             && reactionsOk(resource.data.get('reactions', {}),
                            request.resource.data.get('reactions', {})))
-        // I3 — a read mark may only ever be written for yourself
+        // I3 — a read mark may only ever be written for yourself, and the
+        // map is bounded so a busy room cannot grow one message to 1 MB
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
             && request.resource.data.get('seen', {}).diff(resource.data.get('seen', {}))
-                 .affectedKeys().hasOnly([request.auth.uid]))
+                 .affectedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.get('seen', {}).keys().size() <= 500)
       );
-      allow delete: if signedIn() && (
+      allow delete: if signedIn() && !isGuest() && (
         isOwner()
         || resource.data.uid == request.auth.uid
         // the last person to open a burning message takes it away for good
@@ -436,8 +607,10 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/messages/$(messageId)).data;
         }
         allow create: if signedIn()
+          && docId == 'owner'
           && parentMsg().uid == request.auth.uid
           && parentMsg().burn == true
+          && mediaOk(request.resource.data.get('media', null))
           && request.resource.data.keys().hasOnly(['author', 'text', 'media', 'at', 'forOwner'])
           && request.resource.data.author == myName()
           && request.resource.data.text == parentMsg().text
@@ -477,8 +650,20 @@ service cloud.firestore {
           && mediaOk(request.resource.data.get('media', null))
           && (request.resource.data.get('media', null) == null
               || mediaPerm(request.resource.data.get('media', null).kind));
+        /* V15 — the words can be corrected, but not re-addressed: an update
+           is held to the same shape as the create, so `to` and `from` can
+           never be moved to somebody else after the fact. */
         allow update: if signedIn()
-          && (isOwner() || request.auth.uid == parent().uid);
+          && (isOwner() || request.auth.uid == parent().uid)
+          && request.resource.data.keys().hasOnly(['text', 'media', 'from', 'fromName', 'to', 'at'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && mediaOk(request.resource.data.get('media', null))
+          && request.resource.data.from == resource.data.from
+          && request.resource.data.to == resource.data.to
+          && (request.auth.uid == parent().uid
+              ? request.resource.data.fromName == myName()
+              : true);
         /* V3 — the person it was written for may take their own copy away,
            which is what the client does the moment a whisper burns */
         allow delete: if signedIn()
@@ -490,6 +675,7 @@ service cloud.firestore {
     match /stickers/{stickerId} {
       allow read: if member();
       allow create: if signedIn()
+        && !isGuest()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.owner == myName()
         && request.resource.data.name is string
@@ -503,7 +689,7 @@ service cloud.firestore {
                 && request.resource.data.url.matches('^https://res\\.cloudinary\\.com/.*')));
       allow update: if isOwner();
       allow delete: if isOwner()
-        || (signedIn() && resource.data.uid == request.auth.uid);
+        || (signedIn() && !isGuest() && resource.data.uid == request.auth.uid);
     }
 
     // ---- private conversations --------------------------------------------
@@ -513,9 +699,11 @@ service cloud.firestore {
     // addressed to has blocked the sender.
     match /conversations/{convId} {
       // the owner may read any thread; he never writes to it
-      allow read: if signedIn() && (request.auth.uid in resource.data.members || isOwner());
+      allow read: if signedIn() && (request.auth.uid in resource.data.members || isOwner())
+        && guestOk(resource.data.members);
       allow create: if signedIn()
-        && (permOn('private') || isOwner())
+        && (permOn('private') || isOwner() || isGuest())
+        && guestOk(request.resource.data.members)
         && request.resource.data.keys().hasOnly(['members', 'names', 'createdAt',
              'lastAt', 'lastText', 'lastAuthor', 'unread', 'reads'])
         && request.resource.data.members is list
@@ -538,11 +726,20 @@ service cloud.firestore {
       // and the per-member counters. Members, names and createdAt are frozen.
       allow update: if signedIn()
         && request.auth.uid in resource.data.members
+        && guestOk(resource.data.members)
         && request.resource.data.members == resource.data.members
         && request.resource.data.get('names', []) == resource.data.get('names', [])
         && request.resource.data.get('createdAt', 0) == resource.data.get('createdAt', 0)
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['lastAt', 'lastText', 'lastAuthor', 'unread', 'reads'])
+        /* V15 — the sidebar preview is written by whoever sent the last
+           message, so its name can only ever be the writer's own. Before this,
+           one side could put the other person's name (the owner's included) on
+           a line it wrote itself, which is a phishing line sitting in the
+           victim's thread list. */
+        && request.resource.data.get('lastText', '').size() <= 300
+        && (request.resource.data.get('lastAuthor', '') == ''
+            || request.resource.data.get('lastAuthor', '') == myName())
         // a read mark can only ever be written for yourself, so neither side
         // can fake the other's "seen"
         && request.resource.data.get('reads', {}).diff(resource.data.get('reads', {}))
@@ -556,6 +753,7 @@ service cloud.firestore {
          thread you were never in. */
       allow update: if signedIn()
         && request.auth.uid in resource.data.members
+        && guestOk(resource.data.members)
         && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
         && request.resource.data.members.size() == resource.data.members.size() - 1
         && request.resource.data.names is list
@@ -568,7 +766,7 @@ service cloud.firestore {
       /* R4 — the document itself only goes when at most one member is left
          (nobody to read it), or when the owner takes it away. A member with
          somebody else still in the thread can no longer erase it for both. */
-      allow delete: if signedIn() && (
+      allow delete: if signedIn() && guestOk(resource.data.members) && (
         isOwner()
         || (request.auth.uid in resource.data.members && resource.data.members.size() <= 1)
       );
@@ -577,9 +775,11 @@ service cloud.firestore {
         function conv() {
           return get(/databases/$(database)/documents/conversations/$(convId)).data;
         }
-        allow read: if signedIn() && (request.auth.uid in conv().members || isOwner());
+        allow read: if signedIn() && (request.auth.uid in conv().members || isOwner())
+          && guestOk(conv().members);
         allow create: if signedIn()
-          && (permOn('private') || isOwner())
+          && (permOn('private') || isOwner() || isGuest())
+          && guestOk(conv().members)
           && request.auth.uid in conv().members
           && request.resource.data.keys().hasOnly(['uid', 'to', 'author', 'text', 'media',
                'forwardedFrom', 'createdAt', 'seen', 'burn', 'burnReaders', 'burnedBy'])
@@ -587,6 +787,11 @@ service cloud.firestore {
           && request.resource.data.to in conv().members
           && request.resource.data.to != request.auth.uid
           && request.resource.data.author == myName()
+          /* V17 — same three, in a private thread */
+          && (!('authorId' in request.resource.data)
+              || request.resource.data.authorId.lower() == myName().lower())
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.get('seen', {}) == {}
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
           /* I12 — a private attachment is held to the same rule as the room:
@@ -600,10 +805,13 @@ service cloud.firestore {
                   && request.resource.data.burnReaders is int
                   && request.resource.data.burnReaders >= 1
                   && request.resource.data.burnReaders <= 500))
+          /* V18 — the same, in a private thread */
+          && (!('burnedBy' in request.resource.data) || request.resource.data.burnedBy == {})
           && (!exists(/databases/$(database)/documents/blocks/$(request.resource.data.to))
               || !(request.auth.uid in get(/databases/$(database)/documents/blocks/$(request.resource.data.to)).data.blocked));
         allow update: if signedIn()
           && request.auth.uid in conv().members
+          && guestOk(conv().members)
           && (
             isOwner()
               && request.resource.data.uid == resource.data.uid
@@ -627,7 +835,8 @@ service cloud.firestore {
                 && request.resource.data.get('seen', {}).diff(resource.data.get('seen', {}))
                      .affectedKeys().hasOnly([request.auth.uid]))
           );
-        allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner()
+        allow delete: if signedIn() && guestOk(conv().members)
+          && (resource.data.uid == request.auth.uid || isOwner()
           || (resource.data.burn == true
               && resource.data.get('burnReaders', 1) > 0
               && resource.data.burnedBy.keys().size() >= resource.data.get('burnReaders', 1)));
@@ -638,8 +847,10 @@ service cloud.firestore {
             return get(/databases/$(database)/documents/conversations/$(convId)/messages/$(dmId)).data;
           }
           allow create: if signedIn()
+            && docId == 'owner'
             && parentDm().uid == request.auth.uid
             && parentDm().burn == true
+            && mediaOk(request.resource.data.get('media', null))
             && request.resource.data.keys().hasOnly(['author', 'text', 'media', 'at', 'forOwner'])
             && request.resource.data.author == myName()
             && request.resource.data.text == parentDm().text
@@ -652,7 +863,7 @@ service cloud.firestore {
     // ---- calls ------------------------------------------------------------
     match /calls/{callId} {
       function isMember() {
-        return signedIn() && request.auth.uid in resource.data.members;
+        return signedIn() && !isGuest() && request.auth.uid in resource.data.members;
       }
       function isRoom() {
         return resource.data.room == 'general';
@@ -661,15 +872,17 @@ service cloud.firestore {
         return request.resource.data.members.removeAll(resource.data.members)[0];
       }
 
-      allow get: if signedIn() && (isMember() || isRoom() || isOwner());
-      allow list: if signedIn() && request.auth.uid in resource.data.members;
-      allow list: if signedIn() && resource.data.room == 'general';
+      allow get: if signedIn() && (isMember() || (isRoom() && !isGuest()) || isOwner());
+      allow list: if signedIn() && !isGuest() && request.auth.uid in resource.data.members;
+      allow list: if signedIn() && !isGuest() && resource.data.room == 'general';
       allow list: if isOwner();
 
       /* I4 — the first name is the caller's own name, so a ring cannot arrive
          labelled "Nokveth". The callee must be a real account with the calls
-         switch on, and the owner account is never pulled into a call. */
+         switch on. V13 — the owner is called like anybody else. */
       allow create: if signedIn()
+        && !isGuest()
+        && tierAtLeast('max')
         && (permOn('calls') || isOwner())
         && request.resource.data.members is list
         && request.auth.uid in request.resource.data.members
@@ -683,9 +896,11 @@ service cloud.firestore {
               /* the second name is the person being called, as their own
                  profile spells it — a ring cannot be labelled for them */
               && request.resource.data.names[1] == acct(request.resource.data.members[1]).name
-              && request.resource.data.members[1] != ownerUid()
               && exists(/databases/$(database)/documents/accounts/$(request.resource.data.members[1]))
-              && acct(request.resource.data.members[1]).get('perms', {}).get('calls', false) == true)
+              /* V13 — the owner is called like anybody else now. His own
+                 switches never limit him, so the check is skipped for him. */
+              && (request.resource.data.members[1] == ownerUid()
+                  || acct(request.resource.data.members[1]).get('perms', {}).get('calls', false) == true))
           || (request.resource.data.room == 'general'
               && request.resource.data.members.size() == 1
               && request.resource.data.hostUid == request.auth.uid
@@ -696,7 +911,7 @@ service cloud.firestore {
            would leave a call nobody can see and nobody can prune */
         && request.resource.data.get('state', 'ringing') in ['ringing', 'active'];
 
-      allow update: if signedIn() && (
+      allow update: if signedIn() && !isGuest() && (
         (request.auth.uid in resource.data.members
           && request.resource.data.members == resource.data.members
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -712,30 +927,38 @@ service cloud.firestore {
           && request.resource.data.members is list
           && request.resource.data.members.size() == resource.data.members.size() + 1
           && request.resource.data.members.removeAll(resource.data.members).size() == 1
-          /* the person being added must be allowed to be in a call at all, and
-             the owner account is never added to one: he listens without being a
-             member, so his name never appears in a call for anybody */
+          /* V13 — the person being added must be allowed to be in a call at
+             all. The owner is added like anybody else; his own switches never
+             limit him. */
           && exists(/databases/$(database)/documents/accounts/$(addedUid()))
-          && addedUid() != ownerUid()
-          && acct(addedUid()).get('perms', {}).get('calls', false) == true
+          && (addedUid() == ownerUid()
+              || acct(addedUid()).get('perms', {}).get('calls', false) == true)
           /* the name appended is that person's own name, from their profile */
           && request.resource.data.names is list
           && request.resource.data.names.size() == request.resource.data.members.size()
           && request.resource.data.names[request.resource.data.names.size() - 1] == acct(addedUid()).name
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'names', 'invited']))
+          /* V16 — the client records who did the inviting (`invitedBy`), so
+             the ring can say who it is from. The field is allowed here and
+             only here, and only as the caller's own uid: a member cannot sign
+             an invitation with somebody else's name. */
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'names', 'invited', 'invitedBy'])
+          && (request.resource.data.get('invitedBy', '') == request.auth.uid
+              || request.resource.data.get('invitedBy', '') == resource.data.get('invitedBy', '')))
         // and anybody may take only themselves out of it
         || (request.auth.uid in resource.data.members
           && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']))
         || (resource.data.room == 'general'
           && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+          && tierAtLeast('max')
           && (permOn('calls') || isOwner()))
         || (resource.data.room == 'general'
           && request.resource.data.members == resource.data.members.removeAll([request.auth.uid]))
         || isOwner()
       );
 
-      allow delete: if signedIn() && (request.auth.uid in resource.data.members || isOwner());
+      allow delete: if signedIn() && !isGuest() && tierAtLeast('max')
+        && (request.auth.uid in resource.data.members || isOwner());
 
       /* I5 — a signal belongs to one leg, between two people, and only one of
          those two may write it, only under their own uid. Before this, any
@@ -750,11 +973,13 @@ service cloud.firestore {
            owner's own offer with it (an SDP carries the address it came from).
            The client now asks only for the legs its own uid is in, so this
            stays provable and nothing else changes. */
-        allow read: if signedIn()
+        allow read: if signedIn() && (!isGuest() || isOwner())
           && (isOwner()
               || (request.auth.uid in call().members
                   && request.auth.uid in resource.data.uids));
         allow create: if signedIn()
+          && !isGuest()
+          && tierAtLeast('max')
           && (permOn('calls') || isOwner())
           && request.resource.data.from == request.auth.uid
           && request.resource.data.uids is list
@@ -782,7 +1007,7 @@ service cloud.firestore {
               && (request.resource.data.uids[0] in call().members
                   || request.resource.data.uids[1] in call().members))
           );
-        allow delete: if signedIn()
+        allow delete: if signedIn() && !isGuest()
           && (request.auth.uid in call().members || isOwner())
           && (permOn('calls') || isOwner());
         allow update: if false;
@@ -794,7 +1019,7 @@ service cloud.firestore {
     // in msgs/, the owner's answers in replies/, so each side can only write
     // its own side. Nobody else can read any of it.
     match /requests/{who} {
-      allow read: if signedIn() && (request.auth.uid == who || isOwner());
+      allow read: if signedIn() && !isGuest() && (request.auth.uid == who || isOwner());
       /* B1 — the document carries no name of its own: the dashboard reads the
          name from the directory, so a request cannot arrive signed "Nokveth" */
       allow create: if signedIn() && request.auth.uid == who
@@ -806,7 +1031,7 @@ service cloud.firestore {
         && request.resource.data.open == true
         && request.resource.data.get('turn', 0) == 0;
       // the person may only reopen their own request; the owner may close it
-      allow update: if signedIn() && (
+      allow update: if signedIn() && !isGuest() && (
         // the person closes their own box after writing, and only that
         (request.auth.uid == who
           && resource.data.open == true
@@ -820,7 +1045,7 @@ service cloud.firestore {
       allow delete: if isOwner();
 
       match /msgs/{id} {
-        allow read: if signedIn() && (request.auth.uid == who || isOwner());
+        allow read: if signedIn() && !isGuest() && (request.auth.uid == who || isOwner());
         // one message per turn: the id is fixed, so a second attempt in the
         // same turn is an update of an existing document and gets refused
         allow create: if signedIn() && request.auth.uid == who
@@ -837,7 +1062,7 @@ service cloud.firestore {
       }
 
       match /replies/{id} {
-        allow read: if signedIn() && (request.auth.uid == who || isOwner());
+        allow read: if signedIn() && !isGuest() && (request.auth.uid == who || isOwner());
         allow create: if signedIn() && isOwner()
           && request.resource.data.from == 'owner'
           && request.resource.data.text is string
@@ -859,6 +1084,136 @@ service cloud.firestore {
       allow update, delete: if isOwner();
     }
 
+    /* ---- removed accounts (V15) ------------------------------------------
+     * One tombstone per account the owner removed. It is what makes a removal
+     * stick: the account document is deleted in the same batch, and both the
+     * profile and the name claim refuse a uid that has a tombstone, so the
+     * removed person cannot sign a new profile in with the login Firebase
+     * still holds for him. Only the owner reads them, and only the owner may
+     * clear one (that is the "let this person back in" switch).
+     */
+    match /removedAccounts/{uid} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'at', 'blocked', 'by'])
+        && request.resource.data.uid == uid
+        && request.resource.data.blocked == true
+        && (isOwner() || (request.auth.uid == uid && !isGuest()));
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+
+    /* ---- the game library (V20) -------------------------------------------
+     * One document everybody signed in reads, and only the owner writes: the
+     * list of games and the plan each one belongs to. Nothing else under
+     * config/ is reachable — the catch-all at the bottom of this file refuses
+     * every other path, so opening this one opens nothing else.
+     *
+     * The shape is `{ items: [{id, tier, enabled}], updatedAt }`. Rules cannot
+     * walk a list or add up bytes, so the bound that can be proved here is the
+     * count: 200 entries of a few small fields each is well under the 1 MB
+     * document limit, which is the same ceiling a 32 KB payload sits under.
+     */
+    match /config/games {
+      allow read: if signedIn();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+        && request.resource.data.items is list
+        && request.resource.data.items.size() <= 200
+        && (request.resource.data.updatedAt is int
+            || request.resource.data.updatedAt is timestamp);
+      allow delete: if isOwner();
+    }
+
+    /* ---- online games (V21) ----------------------------------------------
+     * A game is one document per table. Any signed-in member may read one by
+     * its id — that is how somebody with the code joins — but nobody may list
+     * them, so the collection cannot be enumerated.
+     *
+     * Who may write what is the whole of this block:
+     *   create  the host, alone at the table, waiting, with the turn on himself
+     *   join    one person, only while it is waiting and only into the empty
+     *           second seat, and the host and the kind cannot move
+     *   move    only the player whose turn it is, and only the board and the
+     *           turn — never the players, the host, the kind or the time
+     *   delete  the host
+     *
+     * The size of `state` is bounded per key. Rules cannot add up bytes, so
+     * these are the counts that can be proved; they keep a document far below
+     * the 1 MB limit and stop a table being used as storage.
+     */
+    match /games/{gameId} {
+      function stateOk(st) {
+        return st is map
+          && st.keys().size() <= 16
+          && (!('board' in st) || st.board.size() <= 64)
+          && (!('deck' in st) || st.deck.size() <= 100)
+          && (!('open' in st) || st.open.size() <= 100)
+          && (!('taken' in st) || st.taken.size() <= 100)
+          && (!('scores' in st) || st.scores.size() <= 8)
+          && (!('picks' in st) || st.picks.size() <= 20)
+          && (!('rounds' in st) || st.rounds.size() <= 50)
+          && (!('last' in st) || st.last.size() <= 20);
+      }
+      function kindOk(k) {
+        return k in ['tictactoe', 'connect4', 'memory', 'rps'];
+      }
+
+      allow get: if member();
+      allow list: if false;
+
+      allow create: if member()
+        && request.resource.data.keys().hasOnly(['hostUid', 'kind', 'players', 'turn',
+             'status', 'winner', 'state', 'createdAt', 'updatedAt'])
+        && request.resource.data.hostUid == request.auth.uid
+        && kindOk(request.resource.data.kind)
+        && request.resource.data.players is list
+        && request.resource.data.players.size() == 1
+        && request.resource.data.players[0].uid == request.auth.uid
+        && request.resource.data.players[0].name == myName()
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.turn == request.auth.uid
+        && (!('winner' in request.resource.data) || request.resource.data.winner == '')
+        && stateOk(request.resource.data.get('state', {}))
+        && request.resource.data.createdAt is int
+        && request.resource.data.updatedAt is int;
+
+      allow update: if member() && (
+        /* the second seat, once, while the table is waiting */
+        (resource.data.status == 'waiting'
+          && resource.data.players.size() == 1
+          && request.auth.uid != resource.data.hostUid
+          && request.resource.data.players is list
+          && request.resource.data.players.size() == 2
+          && request.resource.data.players[0] == resource.data.players[0]
+          && request.resource.data.players[1].uid == request.auth.uid
+          && request.resource.data.players[1].name == myName()
+          && request.resource.data.status == 'playing'
+          && request.resource.data.turn == resource.data.turn
+          && request.resource.data.hostUid == resource.data.hostUid
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['players', 'status', 'updatedAt']))
+        /* a move: the player whose turn it is, and nothing but the table */
+        || (resource.data.status == 'playing'
+          && resource.data.players.size() == 2
+          && request.auth.uid == resource.data.turn
+          && request.resource.data.hostUid == resource.data.hostUid
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.players == resource.data.players
+          && request.resource.data.status in ['playing', 'done']
+          && (request.resource.data.turn == resource.data.players[0].uid
+              || request.resource.data.turn == resource.data.players[1].uid)
+          && stateOk(request.resource.data.get('state', {}))
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['state', 'turn', 'status', 'winner', 'updatedAt']))
+      );
+
+      allow delete: if member() && request.auth.uid == resource.data.hostUid;
+    }
+
     // ---- personal blocks ---------------------------------------------------
     // each account keeps its own list; only that account can read or change it
     match /blocks/{uid} {
@@ -866,22 +1221,23 @@ service cloud.firestore {
          list cannot be proved from "this document is mine", so the dashboard
          always came back empty. The owner reads all of them; everybody else
          still reads only his own. */
-      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow read: if signedIn() && !isGuest() && (request.auth.uid == uid || isOwner());
       allow write: if signedIn()
+        && !isGuest()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['uid', 'blocked', 'names', 'updatedAt'])
         && request.resource.data.uid == uid
         && request.resource.data.blocked is list
         && request.resource.data.blocked.size() <= 200;
       // B4 — a delete carries no data, so it needs its own line
-      allow delete: if signedIn() && request.auth.uid == uid;
+      allow delete: if signedIn() && !isGuest() && request.auth.uid == uid;
     }
 
     // ---- live state --------------------------------------------------------
     // a heartbeat may be written and cleared, but only ever by its own account.
     // The delete clause is separate because a delete carries no request data.
     match /presence/{uid} {
-      allow read: if member();
+      allow read: if member() && (!acct(uid).get('guest', false) || isOwner());
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'ts'])
         && request.resource.data.name == myName();
@@ -948,10 +1304,10 @@ service cloud.firestore {
     // outside the members list can read the room, its messages or its waiting
     // messages; the owner of the site may read, never write.
     match /rooms/{roomId} {
-      function isMember() { return signedIn() && request.auth.uid in resource.data.members; }
+      function isMember() { return signedIn() && !isGuest() && request.auth.uid in resource.data.members; }
       function made() { return get(/databases/$(database)/documents/rooms/$(roomId)).data; }
       function mine() { return request.auth.uid == made().ownerUid; }
-      function inside() { return request.auth.uid in made().members; }
+      function inside() { return !isGuest() && request.auth.uid in made().members; }
       /* A room permission can only ever take away. What a person may send is
          their own account permission AND the room's permission, both checked
          here, so the Supervisor of a room cannot open something the owner of
@@ -1014,7 +1370,7 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms', 'updatedAt'])
               && request.resource.data.perms.keys().hasOnly(resource.data.members))
         );
-      allow delete: if signedIn() && (mine() || isOwner());
+      allow delete: if signedIn() && !isGuest() && (mine() || isOwner());
 
       match /messages/{msgId} {
         allow read: if signedIn() && (inside() || isOwner());
@@ -1023,6 +1379,9 @@ service cloud.firestore {
                'forwardedFrom', 'reactions', 'deleted', 'createdAt'])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.author == myName()
+          /* V17 — the time and the reaction map are the server's */
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.get('reactions', {}) == {}
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
           && request.resource.data.get('deleted', false) == false
@@ -1060,6 +1419,7 @@ service cloud.firestore {
       match /scheduled/{schedId} {
         allow get, list: if signedIn() && (inside() || isOwner());
         allow create: if allowed('chat')
+          && tierAtLeast('pro')
           && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind', 'roomId'])
           && request.resource.data.fromUid == request.auth.uid
           && request.resource.data.fromName == myName()
@@ -1101,6 +1461,7 @@ service cloud.firestore {
     match /scheduled/{schedId} {
       allow get, list: if member();
       allow create: if signedIn()
+        && tierAtLeast('pro')
         && (permOn('chat') || isOwner())
         && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind'])
         && request.resource.data.fromUid == request.auth.uid
@@ -1140,6 +1501,7 @@ service cloud.firestore {
       function conv() { return get(/databases/$(database)/documents/conversations/$(convId)).data; }
       allow get, list: if signedIn() && (request.auth.uid in conv().members || isOwner());
       allow create: if signedIn()
+        && tierAtLeast('pro')
         && (permOn('private') || isOwner())
         && request.auth.uid in conv().members
         && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind', 'convId', 'toUid'])

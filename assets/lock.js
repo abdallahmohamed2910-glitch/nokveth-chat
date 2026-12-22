@@ -18,7 +18,11 @@
   'use strict';
 
   var LS = 'nokveth.lock.v1';
-  var ITER = 120000;
+  /* V15 — 120k was the 2017 figure. 300k is still fast on a phone (about a
+     third of a second) and makes an offline guess at the stored hash cost
+     2.5x more. The iteration count is stored with each PIN, so an existing
+     one keeps working and only new PINs use the higher number. */
+  var ITER = 300000;
   var DEFAULT_AFTER = 5; /* minutes away before it locks again */
 
   function b64(bytes) {
@@ -52,6 +56,17 @@
   }
   function write(cfg) {
     try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  /* V15 — compare the two hashes without returning on the first different
+     character */
+  function sameHash(a, b) {
+    a = String(a == null ? '' : a);
+    b = String(b == null ? '' : b);
+    if (a.length !== b.length) return false;
+    var out = 0;
+    for (var i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return out === 0;
   }
 
   function hashPin(pin, saltB64, iter) {
@@ -158,8 +173,25 @@
       var self = this;
       var cfg = read();
       if (!cfg) return Promise.resolve(true);
+      /* V15 — a wrong PIN now costs time. Without this the lock screen took
+         guesses as fast as the device could hash them, and a four-digit PIN is
+         10,000 guesses: an hour of tapping, or a minute for a script. The wait
+         is stored with the lock, so reloading the page does not clear it. */
+      if (cfg.nextAt && Date.now() < cfg.nextAt) {
+        var left = Math.ceil((cfg.nextAt - Date.now()) / 1000);
+        return Promise.reject(new Error('Too many tries. Wait ' + left + 's.'));
+      }
       return hashPin(String(pin || ''), cfg.salt, cfg.iter).then(function (hash) {
-        if (hash !== cfg.hash) throw new Error('Wrong PIN.');
+        if (!sameHash(hash, cfg.hash)) {
+          cfg.fails = (cfg.fails || 0) + 1;
+          /* 5 free tries, then 5s, 10s, 20s, and 30s from there on */
+          if (cfg.fails > 5) cfg.nextAt = Date.now() + Math.min(30000, 5000 * Math.pow(2, cfg.fails - 6));
+          write(cfg);
+          throw new Error(cfg.nextAt && Date.now() < cfg.nextAt ? 'Too many tries. Wait a moment.' : 'Wrong PIN.');
+        }
+        cfg.fails = 0;
+        cfg.nextAt = 0;
+        write(cfg);
         self._unlocked();
         return true;
       });

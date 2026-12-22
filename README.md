@@ -65,7 +65,7 @@ service-account JSON, an API secret, or a Cloudinary API secret anywhere in this
 5. Open `firestore.rules` from this folder and paste it into **Firestore → Rules**,
    then Publish. One line holds the owner's account id, and that id is the only thing
    that makes anybody the owner:
-   `request.auth.uid == 'c05ViW902TO6fS2DjCWcbebBHWc2'`. If you build this site on a
+   `request.auth.uid == 'PFs2SwBkwGOUlOq1bmOnMzRZH8G2'`. If you build this site on a
    new Firebase project, copy the new owner's uid from **Authentication → Users** into
    that line, and into `room.ownerUid` in `assets/config.js`. No name, no field in a
    document and no client flag can make an account the owner.
@@ -77,7 +77,19 @@ service-account JSON, an API secret, or a Cloudinary API secret anywhere in this
 3. **Settings (⚙) → Upload → Upload presets → Add upload preset**:
    - Signing mode: **Unsigned**
    - Folder: `nokveth`
+   - **Allowed formats**: `jpg,png,webp,gif,avif,mp4,webm,mov,ogg,mp3,wav,pdf`
+   - **Max file size**: `10 MB` for images, `100 MB` for video (set the stricter one your plan allows)
    - Save, then copy the preset name into `uploadPreset`.
+
+**Lock the preset down, or anybody can upload on your account.** An unsigned preset is
+usable from the browser by design, which means anyone who reads `config.js` can post files
+to your Cloudinary account without ever opening your site. The two settings above are the
+cheap fix and take a minute: with them a stranger can only upload the listed formats, under
+the listed sizes, into the `nokveth` folder, and you can see and delete everything from the
+Cloudinary media library. The complete fix is signed uploads through a small server-side
+signer (a Cloudflare Worker on its free tier is enough) that hands out a short-lived
+signature per upload, so the browser never holds a usable credential. Until that exists,
+treat the preset settings as the lock on the door.
 
 Free plan limits used by this app: 25 credits/month (1 credit = 1 GB stored or 1 GB delivered),
 max image 10 MB, max video 100 MB. The app refuses anything larger.
@@ -142,24 +154,47 @@ max image 10 MB · max video 100 MB.
 
 ## Known limits of this build
 
+- **Calls need a TURN server to work everywhere.** `assets/config.js` ships with STUN only,
+  so a call connects on ordinary home and mobile networks but fails on strict ones (many
+  offices, some mobile carriers, symmetric NAT). Add a TURN entry to `iceServers` in
+  `assets/config.js` to fix that. Use short-lived credentials minted by a small server,
+  never a static username and password in a file anybody can read.
+
 - **IP blocking** is only real on Firebase with a Cloud Function (Blaze plan). On the free
   Spark plan the browser cannot see another visitor's IP, so the admin panel blocks the
   *device id* instead. The panel says so.
 - **Search** covers the newest 300 messages (Firestore has no full-text search).
 - **Passwords** are handled by Firebase Authentication; they are never stored by this app.
-- Deleting a message hides it for everyone but the document stays in Firestore (as a
-  tombstone) so replies to it do not break.
+- Deleting a message removes the document from Firestore outright: nothing is left in its
+  place, so no "this message was deleted" row stays in anybody's view.
 - The owner account name is reserved: nobody else can register `Nokveth`.
 
 ## Files
 
 ```
-index.html            the whole UI
-assets/app.css        themes and layout
-assets/app.js         UI controller (messages, composer, stickers, admin)
-assets/config.js      ← the one block you fill in
-assets/firebase-backend.js Firestore + Cloudinary
-assets/stickers.js    six built-in vector stickers
+index.html                  the page shell
+sw.js                       service worker (offline shell, cache version)
+manifest.json               installable app metadata
+firestore.rules             paste into Firebase console → Rules
+assets/config.js            ← the one block you fill in
+assets/firebase-backend.js  Firestore + Cloudinary, size and type checks before upload
+assets/app.js               UI controller (messages, composer, calls wiring, admin)
+assets/app.css              themes and layout
+assets/i18n.js              every interface word, Arabic first
+assets/i18n-literals.js     the Arabic for text the code writes at runtime
+assets/lock.js              app lock (PIN, loaded before the app)
+assets/media.js             photo, video, voice note, file handling
+assets/player.js            the video player
+assets/gallery.js           image viewer
+assets/sound.js             interface sounds
+assets/splash.js            the opening screen
+assets/calls.js             voice and video calls (WebRTC)
+assets/games.js             the games library
+assets/games-solo.js        the single-player games
+assets/games-online.js      the turn-based online games
+assets/games-owner.js       owner control over which games are free
+assets/dash.js              admin panel
+assets/notify.js            notifications
+assets/stickers.js          six built-in vector stickers
 assets/favicon.svg
-firestore.rules       paste into Firebase console
 ```
