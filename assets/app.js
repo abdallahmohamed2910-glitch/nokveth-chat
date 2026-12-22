@@ -869,6 +869,9 @@
     var mine = myTier();
     var ar = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
     function L(en, arabic) { return ar ? arabic : en; }
+    /* the tagline under a plan name is an English literal in PLANS; the
+       dictionary knows it, so an Arabic page says it in Arabic */
+    function taglineOf(text) { var LIT = window.NOKVETH_LITERALS || {}; return ar && LIT[text] ? LIT[text] : text; }
     var cards = PLANS.map(function (p) {
       var current = p.id === mine;
       var own = (window.NokvethPlans && window.NokvethPlans.planFor) ? window.NokvethPlans.planFor(p.id) : null;
@@ -884,7 +887,7 @@
       return '<article class="pcard' + (p.best ? ' best' : '') + (current ? ' current' : '') + '">' +
         (p.best ? '<span class="pcard-badge">' + L('Recommended', 'موصى به') + '</span>' : '') +
         '<h4 class="pcard-name"' + (p.id === 'free' ? '' : ' data-no-i18n') + '>' + esc(p.name) + '</h4>' +
-        '<p class="pcard-tag">' + esc(p.tagline) + '</p>' +
+        '<p class="pcard-tag">' + esc(taglineOf(p.tagline))+ '</p>' +
         '<div class="pcard-price"><strong>' + esc(price) + '</strong>' +
           '<span class="pcard-cur">' + L('EGP', 'جنيه') + '</span>' +
           '<span class="pcard-per">' + esc(per) + '</span></div>' +
