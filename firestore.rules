@@ -188,12 +188,63 @@ service cloud.firestore {
        on unless the owner turned them off; calls, private chats, whispers,
        burning messages and Pro rooms are off unless the owner turned them on.
        A missing map means the defaults. The owner account is never limited. */
+    /* V46 — THE PLANS TABLE IS THE TRUTH.
+       settings/plans.flags is one map: feature key -> {free, pro, max}, one
+       boolean per plan, written by the owner's Plans page. A feature is on for
+       a plan when its own column is ticked; the page ticks a feature for every
+       plan above the one that introduces it, so a single lookup is enough.
+       A key that is not in the map is off — the page always writes the whole
+       map, so a missing key means "not in any plan", never "unknown".
+       The document is read once per request (rules cache gets inside a
+       request), so this costs one read, not one per feature. */
+    function planFlags() {
+      return exists(/databases/$(database)/documents/settings/plans)
+        ? get(/databases/$(database)/documents/settings/plans).data.get('flags', {})
+        : {};
+    }
+    function tierOf(uid) {
+      return acct(uid).get('tier', 'free');
+    }
+    /* has the owner saved a table with keys in it yet? Before that, every
+       rule below answers exactly what it answered before V46, so publishing
+       this file can never lock a single person out of a site whose plans
+       document is still empty. */
+    function planKnown() {
+      return planFlags().size() > 0;
+    }
+    /* what the table says for this account's own plan */
+    function planOnFor(uid, name) {
+      return planFlags().get(name, {}).get(tierOf(uid), false) == true;
+    }
+    /* the shipped default for a switch, used only while no table exists */
+    function shippedDefault(name) {
+      return !(name == 'calls' || name == 'private' || name == 'whisper'
+               || name == 'burn' || name == 'pro');
+    }
+    function planDefault(uid, name) {
+      return planKnown() ? planOnFor(uid, name) : shippedDefault(name);
+    }
+    /* a feature that used to need a level: the table when it speaks, the old
+       level when it does not */
+    function planOr(name, level) {
+      return planKnown() ? planOn(name) : tierAtLeast(level);
+    }
+    /* calls were Pro Max; with a table they are whatever its row says */
+    function callsOrTier() {
+      return planKnown() ? false : tierAtLeast('max');
+    }
+    /* the caller's own plan, for the places that ask about themselves */
+    function planOn(name) {
+      return planOnFor(request.auth.uid, name);
+    }
+
+    /* A switch the owner set by hand on one account wins over the table; when
+       there is none, the plan decides. That is what makes the table real
+       without wiping the one-off changes he made in Accounts. */
     function permOf(uid, name) {
-      return isOwner()
+      return (isOwner() || isGuest())
         ? true
-        : acct(uid).get('perms', {}).get(name,
-            !(name == 'calls' || name == 'private' || name == 'whisper'
-              || name == 'burn' || name == 'pro')) == true;
+        : acct(uid).get('perms', {}).get(name, planDefault(uid, name)) == true;
     }
     function permOn(name) {
       return signedIn() && !isGuest() && permOf(request.auth.uid, name);
@@ -428,8 +479,9 @@ service cloud.firestore {
       allow update: if signedIn() && request.auth.uid == uid
         && !isGuest()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'colour', 'colourKey', 'lang'])
-        /* V14 — a picture and a colour are Pro and above; the language is not */
-        && (tierAtLeast('pro')
+        /* V14 — a picture and a colour are Pro and above; the language is not.
+           V46 — "Pro and above" is now whatever the plans table says. */
+        && (planOr('profile', 'pro')
             || !request.resource.data.diff(resource.data).affectedKeys()
                  .hasAny(['photoURL', 'colour', 'colourKey']))
         && (!('lang' in request.resource.data) || request.resource.data.lang in ['ar', 'en'])
@@ -451,7 +503,7 @@ service cloud.firestore {
       allow update: if isOwner()
         && request.resource.data.name == resource.data.name
         && request.resource.data.nameKey == resource.data.nameKey
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms', 'guest', 'tier'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['perms', 'guest', 'tier', 'permOverrides'])
         && (!('guest' in request.resource.data) || request.resource.data.guest is bool)
         /* V14 — the owner sets the level, and only to one of the three */
         && (!('tier' in request.resource.data)
@@ -926,9 +978,11 @@ service cloud.firestore {
       /* I4 — the first name is the caller's own name, so a ring cannot arrive
          labelled "Nokveth". The callee must be a real account with the calls
          switch on. V13 — the owner is called like anybody else. */
+      /* V46 — who may call is the plans table's "calls" row, through
+         permOn('calls'); the fixed Pro Max gate is gone so the owner can move
+         calls to any plan he likes. */
       allow create: if signedIn()
-        && (tierAtLeast('max') || isGuest())
-        && (permOn('calls') || isOwner() || isGuest())
+        && (permOn('calls') || callsOrTier() || isOwner() || isGuest())
         && request.resource.data.members is list
         && request.auth.uid in request.resource.data.members
         && request.resource.data.names is list
@@ -1000,15 +1054,14 @@ service cloud.firestore {
         || (!isGuest()
           && resource.data.room == 'general'
           && request.resource.data.members == resource.data.members.concat([request.auth.uid])
-          && tierAtLeast('max')
-          && (permOn('calls') || isOwner()))
+          && (permOn('calls') || callsOrTier() || isOwner()))
         || (!isGuest()
           && resource.data.room == 'general'
           && request.resource.data.members == resource.data.members.removeAll([request.auth.uid]))
         || isOwner()
       );
 
-      allow delete: if signedIn() && (tierAtLeast('max') || isGuest())
+      allow delete: if signedIn() && (permOn('calls') || callsOrTier() || isOwner() || isGuest())
         && (request.auth.uid in resource.data.members || isOwner());
 
       /* I5 — a signal belongs to one leg, between two people, and only one of
@@ -1029,8 +1082,7 @@ service cloud.firestore {
               || (request.auth.uid in call().members
                   && request.auth.uid in resource.data.uids));
         allow create: if signedIn()
-          && (tierAtLeast('max') || isGuest())
-          && (permOn('calls') || isOwner() || isGuest())
+          && (permOn('calls') || callsOrTier() || isOwner() || isGuest())
           && request.resource.data.from == request.auth.uid
           && request.resource.data.uids is list
           && request.resource.data.uids.size() == 2
@@ -1496,7 +1548,7 @@ service cloud.firestore {
       match /scheduled/{schedId} {
         allow get, list: if signedIn() && (inside() || isOwner());
         allow create: if allowed('chat')
-          && tierAtLeast('pro')
+          && planOr('schedule', 'pro')
           && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind', 'roomId'])
           && request.resource.data.fromUid == request.auth.uid
           && request.resource.data.fromName == myName()
@@ -1538,7 +1590,7 @@ service cloud.firestore {
     match /scheduled/{schedId} {
       allow get, list: if member();
       allow create: if signedIn()
-        && tierAtLeast('pro')
+        && planOr('schedule', 'pro')
         && (permOn('chat') || isOwner())
         && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind'])
         && request.resource.data.fromUid == request.auth.uid
@@ -1578,7 +1630,7 @@ service cloud.firestore {
       function conv() { return get(/databases/$(database)/documents/conversations/$(convId)).data; }
       allow get, list: if signedIn() && (request.auth.uid in conv().members || isOwner());
       allow create: if signedIn()
-        && tierAtLeast('pro')
+        && planOr('schedule', 'pro')
         && (permOn('private') || isOwner())
         && request.auth.uid in conv().members
         && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind', 'convId', 'toUid'])
