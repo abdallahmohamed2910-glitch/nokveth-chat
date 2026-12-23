@@ -826,11 +826,40 @@ ul { list-style: none; margin: 0; padding: 0; }
   max-width: calc(var(--col) + 40px);
   margin: 0 auto;
   display: flex;
-  align-items: flex-end;
+  /* one line, one level: every control keeps its centre level with the words
+     even when the field grows to three lines, and the field itself is a flex
+     box so its words sit on that same centre instead of 3px above it */
+  align-items: center;
+  --ctl: 40px;
   gap: 8px;
   padding: 10px 20px 18px;
   border-top: 1px solid transparent;
   background: var(--bg);
+}
+.composer .input-wrap { display: flex; align-items: center; }
+/* one height for every control in the row. It was three: the attach, mic,
+   sticker, burn, whisper and schedule buttons were 40, the emoji and the other
+   icon buttons 38, and send 42 - so the row stepped by 4px. One number now
+   drives all of them, and the 420px breakpoint moves that number instead of
+   patching each button separately. */
+.composer .icon-btn,
+.composer .attach-btn,
+.composer .sticker-btn,
+.composer .mic-btn,
+.composer .burn-btn,
+.composer .whisper-btn,
+.composer #scheduleBtn,
+.composer #dmScheduleBtn,
+.composer .send-btn {
+  width: var(--ctl);
+  min-width: var(--ctl);
+  height: var(--ctl);
+  border-radius: var(--r-md);
+}
+.composer .send-btn { width: auto; padding: 0 18px; }
+@media (max-width: 420px) {
+  .composer { --ctl: 36px; }
+  .composer .send-btn { padding: 0 14px; }
 }
 .reply-bar:not([hidden]) + .composer { border-top-color: transparent; padding-top: 8px; }
 
@@ -3216,6 +3245,7 @@ html[data-theme="light"] .media-frame .chat-img { background: var(--panel); }
 
 .composer {
   gap: 8px;
+  align-items: center;
   padding: 10px 20px calc(16px + env(safe-area-inset-bottom));
   background: linear-gradient(to top, var(--bg) 62%, transparent);
   max-width: calc(var(--col) + 40px);
