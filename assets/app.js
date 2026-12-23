@@ -3230,11 +3230,17 @@
     /* the strip's claim has to match the picture: "playing" only while the
        thing in the stage is actually running */
     var running = !!watchState.actuallyPlaying;
+    /* the name and the title are two separate runs of text, and a Latin title
+       inside an Arabic sentence let the bidi algorithm interleave them: the line
+       read «قانight2 بيشغّل» with the name cut into the middle of the words.
+       Isolating each run keeps them in their own order. */
+    var iso = function (v) { return '\u2068' + v + '\u2069'; };
+    var whoIso = iso(who), labelIso = iso(label);
     $('#watchStripText').textContent = running
-      ? (who ? (ar() ? who + ' بيشغّل: ' + label : who + ' is playing: ' + label)
-             : (ar() ? 'شغال: ' + label : 'Playing: ' + label))
-      : (who ? (ar() ? who + ' فاتح: ' + label : who + ' opened: ' + label)
-             : (ar() ? 'فاتح: ' + label : 'Opened: ' + label));
+      ? (who ? (ar() ? whoIso + ' بيشغّل: ' + labelIso : whoIso + ' is playing: ' + labelIso)
+             : (ar() ? 'شغال: ' + labelIso : 'Playing: ' + labelIso))
+      : (who ? (ar() ? whoIso + ' فاتح: ' + labelIso : whoIso + ' opened: ' + labelIso)
+             : (ar() ? 'فاتح: ' + labelIso : 'Opened: ' + labelIso));
     strip.hidden = false;
   }
 

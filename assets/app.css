@@ -82,3 +82,9 @@
 .dash .dash-orphans:not(#dashLeftovers){display:none!important}
 /* the reason line above the title on a player that could not start */
 .embed-quiet-why{font-size:12.5px;line-height:1.55;color:var(--text);max-width:34ch}
+/* the games modal on a short screen: wordle and crossword were clipped */
+@media (max-height: 780px){
+  .g-modal{max-height:96vh}
+  .g-wordle{max-width:264px}
+  .g-cw{max-width:300px;margin-inline:auto}
+}
