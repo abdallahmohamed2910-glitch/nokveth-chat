@@ -2823,7 +2823,9 @@
     if (bar) bar.classList.toggle('music', isMusicEntry(entry));
     var host = document.getElementById('watchPlayer');
     if (!host) return Promise.resolve();
-    if (watchState.entry && watchState.entry.src === entry.src) return Promise.resolve();
+    /* only skip when the same picture is really up: a remembered entry with an
+       empty stage is a mount that failed, not a mount that happened */
+    if (watchState.entry && watchState.entry.src === entry.src && host.firstElementChild) return Promise.resolve();
     clearStage();
     watchState.entry = entry;
 
@@ -3204,13 +3206,17 @@
       return added;
     }
     var wrote = writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue });
-    /* the person who pressed play sees the picture now, not when a snapshot
-       comes back: the room's own document follows and corrects the rest */
-    applyWatch({
+    /* the person who pressed play sees the picture now, whatever the snapshot
+       does: the player is mounted here and the room's document follows */
+    watchState.doc = {
       src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
       id: entry.id || '', at: 0, playing: true, queue: queue,
       by: state.me && state.me.uid, byName: state.me && state.me.name
-    });
+    };
+    watchState.mine = true;
+    watchState.receivedAt = Date.now();
+    mountPlayer({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '' }, 0, true);
+    paintWatchStrip();
     return wrote;
   }
 
