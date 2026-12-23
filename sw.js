@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v139';
+var CACHE = 'nokveth-shell-v140';
 /* the build number is written once, here: index.html asks for its assets with
    the same ?v= and this list precaches those same URLs, so the page and the
    precache can never drift apart, and a new build is a URL no cache answers */
@@ -85,19 +85,50 @@ self.addEventListener('activate', function (event) {
   );
 });
 
-/* a navigation is the one thing that must never be stale: the page is fetched
-   from the network first, so a new build is live on the next load, and the
-   cache is the fallback for offline and for slow connections */
+/* a navigation is the one thing that must never be stale. It is asked for from
+   the network with the browser's own HTTP cache stepped over: the host serves
+   index.html with a ten-minute max-age, and a plain fetch hands that stale copy
+   back without ever asking the network, which is how a refresh could miss a
+   whole deploy. The answer is raced against four seconds: a slow connection
+   opens the copy already on the device instead of waiting on a blank screen,
+   and the network answer still finishes and replaces that copy, so the open
+   after it is the new build. Offline is unchanged: no network, the cache
+   answers at once. */
+var SHELL_WAIT = 4000;
+
+function cachedShell(request) {
+  return caches.match(request).then(function (hit) {
+    return hit || caches.match('./index.html');
+  });
+}
+
 function networkFirst(event) {
-  return fetch(event.request).then(function (response) {
+  var request = event.request;
+  var network = fetch(request, { cache: 'no-store' }).then(function (response) {
     if (response && response.status === 200) {
       var copy = response.clone();
-      caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
+      caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
     }
     return response;
-  }).catch(function () {
-    return caches.match(event.request).then(function (hit) {
-      return hit || caches.match('./index.html');
+  });
+  return new Promise(function (resolve) {
+    var settled = false;
+    var timer = null;
+    function done(value) {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    }
+    timer = setTimeout(function () {
+      cachedShell(request).then(function (hit) {
+        if (!hit) return;            /* nothing on the device: wait for the network */
+        try { event.waitUntil(network.catch(function () {})); } catch (e) {}
+        done(hit);
+      });
+    }, SHELL_WAIT);
+    network.then(done, function () {
+      cachedShell(request).then(function (hit) { done(hit || Response.error()); });
     });
   });
 }
