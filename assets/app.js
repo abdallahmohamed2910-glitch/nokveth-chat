@@ -1095,8 +1095,12 @@
       if (PER[per]) per = ar ? PER[per][0] : PER[per][1];
       /* Pro and Pro Max are built on the plan below them, so the card says so
          once instead of repeating the whole list */
-      if (p.id === 'pro') feats.unshift(L('Everything in Free', 'كل اللي في Free'));
-      if (p.id === 'max') feats.unshift(L('Everything in Pro', 'كل اللي في Pro'));
+      /* the table's own tagline already says "everything in Free, plus"; the
+         row is only for the list in the code, where nothing else says it */
+      if (!fromCfg) {
+        if (p.id === 'pro') feats.unshift(L('Everything in Free', 'كل اللي في Free'));
+        if (p.id === 'max') feats.unshift(L('Everything in Pro', 'كل اللي في Pro'));
+      }
       return '<article class="pcard' + (p.best ? ' best' : '') + (current ? ' current' : '') + '">' +
         (p.best ? '<span class="pcard-badge">' + L('Recommended', 'موصى به') + '</span>' : '') +
         '<h4 class="pcard-name"' + (p.id === 'free' ? '' : ' data-no-i18n') + '>' + esc(p.name) + '</h4>' +
@@ -3760,7 +3764,7 @@
           var missing = !msg.replyTo.text && !msg.replyTo.author;
           replyHtml = '<div class="reply-quote' + (missing ? ' missing' : '') + '">' +
             (missing ? '<span>original message was deleted</span>'
-              : '<strong>' + esc(msg.replyTo.author || 'unknown') + '</strong><span>' + esc(snippet(msg.replyTo.text, 110)) + '</span>') +
+              : '<strong>' + esc(msg.replyTo.author || T('مش معروف', 'unknown')) + ':</strong><span>' + esc(snippet(msg.replyTo.text, 110)) + '</span>') +
             '</div>';
         }
 
@@ -4159,12 +4163,22 @@
     var html = state.stickers.map(function (s) {
       var canDelete = !s.builtin && state.me && (state.me.admin || same(s.owner, state.me.name));
       return '<button type="button" class="sticker-tile" data-sticker="' + esc(s.id) + '" title="' + esc(s.name) + '">' +
-        '<img src="' + esc(s.url) + '" alt="' + esc(s.name) + '">' +
-        (s.builtin ? '' : '<span class="sticker-badge">' + (s.shared ? 'shared' : 'mine') + '</span>') +
+        '<img src="' + esc(s.url) + '" alt="' + esc(s.name) + '" data-stk="' + esc(s.id) + '">' +
+        (s.builtin ? '' : '<span class="sticker-badge">' + (s.shared ? T('مشترك', 'shared') : T('لي', 'mine')) + '</span>') +
         (canDelete ? '<span class="sticker-del" data-del="' + esc(s.id) + '">✕</span>' : '') +
         '</button>';
     }).join('');
-    grid.innerHTML = html + '<button type="button" class="sticker-tile add" id="stickerAdd" title="Upload a sticker">＋</button>';
+    grid.innerHTML = html + '<button type="button" class="sticker-tile add" id="stickerAdd" title="' + T('ارفع ستيكر', 'Upload a sticker') + '">＋</button>';
+    /* a sticker whose file is gone leaves no torn cell behind: the picture
+       reports itself and the tile goes, the same way the emoji sheet does it */
+    grid.querySelectorAll('img[data-stk]').forEach(function (img) {
+      function drop() {
+        var tile = img.closest('.sticker-tile');
+        if (tile) tile.remove();
+      }
+      img.addEventListener('error', drop);
+      if (img.complete && img.naturalWidth === 0) drop();
+    });
     /* the maker is the plans table's cutout row: a badge on the two ways in */
     markPlanLock(grid.querySelector('#stickerAdd'), 'cutout', 'free');
     markPlanLock(document.getElementById('stickerUpload'), 'cutout', 'free');
@@ -6928,7 +6942,7 @@
     var btn = $('#paletteBtn');
     if (btn) {
       btn.setAttribute('title', 'Summarise');
-      btn.setAttribute('aria-label', 'Summarise the room');
+      btn.setAttribute('aria-label', T('لخّص اللي اتقال', 'Summarise the room'));
       btn.setAttribute('data-i18n-title', 'ui.summarise');
       btn.addEventListener('click', function () { openSummaryModal(); });
     }
@@ -8029,7 +8043,7 @@
     var actions = '<div class="msg-actions">' +
       (roomPerm(room, 'reactions') ? '<button type="button" data-room-act="react" data-id="' + esc(m.id) + '" title="React">' + ICON.smile + '</button>' : '') +
       (roomPerm(room, 'reply') ? '<button type="button" data-room-act="reply" data-id="' + esc(m.id) + '" title="Reply">' + ICON.reply + '</button>' : '') +
-      ((mine && !room.closed) ? '<button type="button" data-room-act="edit" data-id="' + esc(m.id) + '" title="Edit">' + ICON.pencil + '</button>' : '') +
+      ((mine && !room.closed) ? '<button type="button" data-room-act="edit" data-id="' + esc(m.id) + '" title="' + T('تعديل', 'Edit') + '">' + ICON.pencil + '</button>' : '') +
       ((mine || roomSupervisor(room)) ? '<button type="button" data-room-act="delete" data-id="' + esc(m.id) + '" title="Delete">' + ICON.trash + '</button>' : '') +
       '</div>';
     return '<article class="msg' + (mine ? ' mine' : '') + mediaOnly(m) + '" data-room-id="' + esc(m.id) + '" style="' + colourVars(m.author) + '">' +
@@ -8215,11 +8229,11 @@
       '<div class="modal-body">' +
       '<p class="hint">' + window.NokvethI18n.t('room.permsNotePre') + ' <strong>' + window.NokvethI18n.t('room.permsAnd') + '</strong> ' + window.NokvethI18n.t('room.permsNotePost') + '</p>' +
       '<div class="room-members">' + rows + '</div>' +
-      (sup ? '<div class="field"><label for="rmAdd">Add somebody</label><select id="rmAdd"><option value="">Pick a person…</option>' +
+      (sup ? '<div class="field"><label for="rmAdd">' + T('ضيف حد', 'Add somebody') + '</label><select id="rmAdd"><option value="">' + T('اختار شخص…', 'Pick a person…') + '</option>' +
         addable.map(function (acc) { return '<option value="' + esc(acc.uid) + '">' + esc(acc.name) + '</option>'; }).join('') +
         '</select></div>' : '') +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" id="rmDone">Done</button></div></div></div>';
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="rmDone">' + T('تم', 'Done') + '</button></div></div></div>';
 
     function close() { root.innerHTML = ''; }
     $('#rmClose').addEventListener('click', close);
@@ -8259,16 +8273,19 @@
     if (!room || !roomSupervisor(room)) return;
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="rsScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Room settings</h3><button class="icon-btn" id="rsClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>' + T('إعدادات الروم', 'Room settings') + '</h3><button class="icon-btn" id="rsClose" aria-label="' + T('اقفل', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
-      '<div class="field"><label for="rsName">Room name</label><input id="rsName" maxlength="32" value="' + esc(room.name) + '"></div>' +
-      '<p class="hint">Everyone in the room sees the name change. The Supervisor badge stays with you.</p>' +
+      '<div class="field"><label for="rsName">' + T('اسم الروم', 'Room name') + '</label><input id="rsName" maxlength="32" value="' + esc(room.name) + '"></div>' +
+      '<p class="hint">' + T('كل اللي في الروم هيشوف الاسم الجديد. شارة «مشرف» بتفضل معاك.',
+        'Everyone in the room sees the name change. The Supervisor badge stays with you.') + '</p>' +
       '<label class="opt-row"><input type="checkbox" id="rsClosed"' + (room.closed ? ' checked' : '') + '>' +
-      '<div><strong>Close the room</strong><span>Everybody keeps reading what is there, nobody can send anything new.</span></div></label>' +
-      '<button type="button" class="btn danger" id="rsDelete">Delete this room</button>' +
+      '<div><strong>' + T('اقفل الروم', 'Close the room') + '</strong><span>' +
+      T('الكل هيقرا اللي فيه، ومحدش يقدر يبعت حاجة جديدة.',
+        'Everybody keeps reading what is there, nobody can send anything new.') + '</span></div></label>' +
+      '<button type="button" class="btn danger" id="rsDelete">' + T('امسح الروم ده', 'Delete this room') + '</button>' +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" id="rsCancel">Cancel</button>' +
-      '<button type="button" class="btn primary" id="rsSave">Save</button></div></div></div>';
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="rsCancel">' + T('إلغاء', 'Cancel') + '</button>' +
+      '<button type="button" class="btn primary" id="rsSave">' + T('احفظ', 'Save') + '</button></div></div></div>';
     function close() { root.innerHTML = ''; }
     $('#rsClose').addEventListener('click', close);
     $('#rsCancel').addEventListener('click', close);
