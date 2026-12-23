@@ -47,7 +47,10 @@
 .emoji-tab.on { opacity: 1; background: var(--mcs, rgba(225, 29, 46, .16)); }
 .emoji-grid {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  /* minmax(0, 1fr), not 1fr: a grid track defaults to its cell's min-content
+     width, which pushed eight 44px cells into a 302px scroller and clipped the
+     last one at the edge. This makes the eight share the width exactly. */
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 2px;
   max-height: min(232px, 42vh);
   overflow-y: auto;
@@ -71,7 +74,7 @@
 .emoji-cell:active { transform: scale(.92); }
 .emoji-btn { font-size: 16px; }
 @media (max-width: 420px) {
-  .emoji-grid { grid-template-columns: repeat(7, 1fr); }
+  .emoji-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .emoji-cell { height: 38px; font-size: 22px; }
 }
 
@@ -388,3 +391,8 @@
 /* a section's first row must not hide under its own pinned header */
 .emoji-scroll { scroll-padding-top: 34px; }
 .emoji-h { background: var(--panel-2, #1d1d21) !important; opacity: 1 !important; }
+
+/* a cell may never be wider than its track, and the last row needs room so the
+   height cap cannot cut it in half */
+.emoji-cell { min-width: 0; }
+.emoji-scroll { padding-bottom: 26px !important; }

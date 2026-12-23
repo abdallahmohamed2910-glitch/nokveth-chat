@@ -267,18 +267,12 @@
     window.__nokLottieLoading = true;
     var sc = document.createElement('script');
     sc.src = 'assets/lottie_light.min.js';
-    /* one exit for every ending: the file loads, it loads without defining the
-       player, or it is missing. A queue that is never flushed leaves every tile
-       waiting for an animation that will not come. */
-    var flush = function (lib) {
-      window.__nokLottieLoading = false;
-      LOTTIE_LIB = lib || null;
+    sc.onload = function () {
+      LOTTIE_LIB = window.lottie;
       var q = window.__nokLottieReady || [];
       window.__nokLottieReady = [];
       q.forEach(function (f) { try { f(LOTTIE_LIB); } catch (e) {} });
     };
-    sc.onload = function () { flush(window.lottie || null); };
-    sc.onerror = function () { flush(null); };
     document.head.appendChild(sc);
   }
 
