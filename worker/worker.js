@@ -294,6 +294,15 @@ function nameOf(doc) {
 /* who the push is for, decided here from the documents themselves: the client
    never gets to name a recipient, so the relay cannot be used to poke a
    stranger */
+/* A push is about something that just happened. The message document is read
+   here anyway, so its own time is the cheapest proof: replaying a week-old
+   message id would otherwise wake everybody for nothing. */
+function justHappened(doc) {
+  const at = doc && doc.createdAt ? Date.parse(doc.createdAt) : 0;
+  if (!at) return true;                      /* no time on it: let it through */
+  return Date.now() - at < 10 * 60 * 1000;
+}
+
 async function planFor(env, kind, body, uid, token) {
   const c = cfgOf(env);
   if (kind === 'dm') {
@@ -313,6 +322,7 @@ async function planFor(env, kind, body, uid, token) {
   if (kind === 'general') {
     const msg = await fsGet(env, 'messages/' + encodeURIComponent(body.msgId), token);
     if (!msg || msg.data.uid !== uid) throw new HttpError(403, 'not_your_message');
+    if (!justHappened(msg.data)) throw new HttpError(409, 'stale_message');
     const members = await fsList(env, 'members', token);
     const to = members.concat([c.OWNER_UID]).filter((m) => m && m !== uid);
     return {
@@ -410,6 +420,30 @@ function subKey(uid, endpoint) {
   return sha256hex(endpoint).then((h) => 'sub:' + uid + ':' + h.slice(0, 40));
 }
 
+/* one account, ten devices. A phone, a laptop, a tablet and a spare - more
+   than that is a script filling the KV namespace with subscriptions nobody
+   will ever read. The oldest is dropped first, so the newest device always
+   gets its pushes. */
+const MAX_DEVICES = 10;
+
+async function trimDevices(env, uid) {
+  const list = await env.SUBS.list({ prefix: 'sub:' + uid + ':', limit: 100 });
+  if (list.keys.length < MAX_DEVICES) return;
+  const rows = [];
+  for (const k of list.keys) {
+    const raw = await env.SUBS.get(k.name);
+    let at = 0;
+    try { at = JSON.parse(raw).at || 0; } catch (e) {}
+    rows.push({ name: k.name, at });
+  }
+  rows.sort((a, b) => a.at - b.at);
+  const drop = rows.slice(0, Math.max(0, rows.length - MAX_DEVICES + 1));
+  for (const r of drop) {
+    await env.SUBS.delete(r.name);
+    await env.SUBS.delete('dev:' + r.name.split(':').pop());
+  }
+}
+
 async function saveSub(env, uid, sub, ua) {
   const endpoint = String((sub && sub.endpoint) || '');
   const keys = (sub && sub.keys) || {};
@@ -423,6 +457,7 @@ async function saveSub(env, uid, sub, ua) {
   const previous = await env.SUBS.get(devKey);
   if (previous && previous !== uid) await env.SUBS.delete(await subKey(previous, endpoint));
   await env.SUBS.put(devKey, uid);
+  await trimDevices(env, uid);
   const rec = {
     uid,
     endpoint,
