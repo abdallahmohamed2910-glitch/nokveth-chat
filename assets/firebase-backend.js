@@ -1678,7 +1678,7 @@
     });
   };
 
-  FirebaseBackend.prototype.onConversations = function (cb) {
+  FirebaseBackend.prototype.onConversations = function (cb, onError) {
     var self = this;
     var fs = this._fs;
     var q = fs.query(fs.collection(this.db, 'conversations'), fs.where('members', 'array-contains', this.session.uid));
@@ -1700,7 +1700,12 @@
         };
       }).sort(function (x, y) { return (y.lastAt || 0) - (x.lastAt || 0); });
       try { cb(list); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] conversations', err); });
+    }, function (err) {
+      /* a refused thread list is not an empty one: the sidebar used to say the
+         person had no private chats at all when it could not read them */
+      console.warn('[nokveth] conversations', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+    });
     this._unsubs.push(unsub);
     return unsub;
   };
@@ -1823,7 +1828,12 @@
         reads[me] = fs.serverTimestamp();
         tx.update(ref, { unread: unread, reads: reads });
       });
-    }).catch(function () {});
+    }).catch(function (err) {
+      /* the badge and the ticks both depend on this write; a refusal used to
+         vanish, so a thread could stay marked unread on this side forever with
+         nothing anywhere saying why */
+      console.warn('[nokveth] read mark', err);
+    });
   };
 
   /* Names reserved by a sign-up that stopped halfway: the claim exists, the

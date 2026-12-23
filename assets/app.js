@@ -1297,7 +1297,13 @@
       state.backend.startPresence();
       state.backend.onPresence(renderPresence);
       state.backend.onTyping(renderTyping);
-      if (state.backend.onConversations) state.backend.onConversations(renderThreads);
+      if (state.backend.onConversations) state.backend.onConversations(function (list) {
+        state.threadsFailed = false;
+        renderThreads(list);
+      }, function () {
+        state.threadsFailed = true;
+        renderThreads(state.threads);
+      });
     }
     if (state.backend.onStickers) {
       state.backend.onStickers(function (list) {
@@ -4983,7 +4989,11 @@
             '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M6.5 7l.8 12a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.8-12"/><path d="M10 11v6M14 11v6"/></svg>' +
             '</button>'
           : '') + '</li>';
-    }).join('') || '<li class="empty-row">No private chats yet</li>';
+    }).join('') || (state.threadsFailed
+      ? '<li class="empty-row">' + (ar()
+          ? 'الشاتات الخاصة مقدرتش تتقرا دلوقتي. ده مش معناه إن مفيش شاتات — جرّب تحديث.'
+          : 'Your private chats could not be read just now. That does not mean you have none. Reload and try again.') + '</li>'
+      : '<li class="empty-row">No private chats yet</li>');
   }
 
   /* the rules let the owner take any thread away, and a member only when
