@@ -169,55 +169,12 @@
     return out;
   }
 
-  /* where the subject actually is, so the sticker fills its tile instead of
-     floating in the middle of an empty square */
-  function contentBox(mask) {
-    var probe = canvasOf(Math.min(200, mask.width), Math.round(Math.min(200, mask.width) * mask.height / mask.width));
-    var pctx = probe.getContext('2d');
-    pctx.drawImage(mask, 0, 0, probe.width, probe.height);
-    var d = pctx.getImageData(0, 0, probe.width, probe.height).data;
-    var minX = probe.width, minY = probe.height, maxX = -1, maxY = -1;
-    for (var y = 0; y < probe.height; y++) {
-      for (var x = 0; x < probe.width; x++) {
-        if (d[(y * probe.width + x) * 4 + 3] > 18) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
-    }
-    if (maxX < 0) return { x: 0, y: 0, w: mask.width, h: mask.height };
-    var sx = mask.width / probe.width, sy = mask.height / probe.height;
-    var pad = 2;
-    return {
-      x: Math.max(0, Math.floor(minX * sx) - pad),
-      y: Math.max(0, Math.floor(minY * sy) - pad),
-      w: Math.min(mask.width, Math.ceil((maxX - minX + 1) * sx) + pad * 2),
-      h: Math.min(mask.height, Math.ceil((maxY - minY + 1) * sy) + pad * 2)
-    };
-  }
-
-  /* the square that gets saved: subject trimmed, centred, never stretched */
-  function squareOut(image, mask, target) {
-    var box = contentBox(mask);
-    var cut = compose(image, mask);
-    var out = canvasOf(target, target);
-    var ctx = out.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    var pad = Math.round(target * 0.04);
-    var scale = Math.min((target - pad * 2) / box.w, (target - pad * 2) / box.h);
-    var dw = box.w * scale, dh = box.h * scale;
-    ctx.drawImage(cut, box.x, box.y, box.w, box.h, (target - dw) / 2, (target - dh) / 2, dw, dh);
-    return out;
-  }
-
   /* the graph takes a square 320. Resizing here, from the original bitmap with
      the browser's own high-quality filter, matters more than it sounds: a cheap
      downscale turns a face into noise and the mask collapses onto one eye.
-     Measured: cheap 177k/307k input values off a reference resize and a mask
-     covering 1% of the frame; this one is within 0.3 and covers the face. */
+     Measured: a cheap resize left 177k of 307k input values away from a
+     reference resize and the mask covered 1% of the frame; this one is within
+     0.3 and covers the face. */
   function smallBitmap(source) {
     if (window.createImageBitmap) {
       return createImageBitmap(source, {
@@ -227,6 +184,67 @@
       });
     }
     return Promise.resolve(source);
+  }
+
+  /* where the subject actually is, read from the composed picture: the same
+     alpha that goes into the file, not the model's idea of an edge. Whatever
+     is left after the brush counts too, so a trimmed piece fills its tile
+     instead of sitting small in the middle of empty space. */
+  function contentBox(cut) {
+    var w = cut.width, h = cut.height;
+    var pw = Math.max(1, Math.min(240, w));
+    var ph = Math.max(1, Math.round(pw * h / w));
+    var probe = canvasOf(pw, ph);
+    var pctx = probe.getContext('2d');
+    pctx.drawImage(cut, 0, 0, pw, ph);
+    var d = pctx.getImageData(0, 0, pw, ph).data;
+    var minX = pw, minY = ph, maxX = -1, maxY = -1;
+    for (var y = 0; y < ph; y++) {
+      for (var x = 0; x < pw; x++) {
+        if (d[(y * pw + x) * 4 + 3] > 12) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return { x: 0, y: 0, w: w, h: h };
+    var sx = w / pw, sy = h / ph;
+    return {
+      x: Math.max(0, Math.floor(minX * sx)),
+      y: Math.max(0, Math.floor(minY * sy)),
+      w: Math.min(w, Math.ceil((maxX - minX + 1) * sx)),
+      h: Math.min(h, Math.ceil((maxY - minY + 1) * sy))
+    };
+  }
+
+  /* the square that gets saved: cropped to what is left, then scaled to fill.
+     A tall piece fills the height, a wide piece fills the width, and the tile
+     never changes size. When the cut already covers the frame it is placed as
+     it is: blowing a whole photo up to fill a padded square would eat its
+     edges for nothing. */
+  function squareOut(image, mask, target) {
+    var cut = compose(image, mask);
+    var box = contentBox(cut);
+    var out = canvasOf(target, target);
+    var ctx = out.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    var full = box.w >= cut.width * 0.97 && box.h >= cut.height * 0.97;
+    if (full) {
+      var f = Math.min(target / cut.width, target / cut.height);
+      var fw = cut.width * f, fh = cut.height * f;
+      ctx.drawImage(cut, (target - fw) / 2, (target - fh) / 2, fw, fh);
+      return out;
+    }
+
+    var pad = Math.round(target * 0.04);
+    var scale = Math.min((target - pad * 2) / box.w, (target - pad * 2) / box.h);
+    var dw = box.w * scale, dh = box.h * scale;
+    ctx.drawImage(cut, box.x, box.y, box.w, box.h, (target - dw) / 2, (target - dh) / 2, dw, dh);
+    return out;
   }
 
   /* ---------------- the editor ---------------- */
@@ -260,6 +278,9 @@
       root.innerHTML =
         '<div class="cut-sheet" role="dialog" aria-modal="true">' +
           '<div class="cut-head">' +
+            '<span class="cut-result" title="' + t('شكل الستيكر في الشات', 'How it will look') + '">' +
+              '<img alt="" width="40" height="40">' +
+            '</span>' +
             '<h3>' + t('قص الصورة', 'Cut it out') + '</h3>' +
             '<button type="button" class="cut-x" aria-label="' + t('إغلاق', 'Close') + '">✕</button>' +
           '</div>' +
@@ -311,6 +332,8 @@
       var scopeBtn = root.querySelector('.cut-scope');
       var nameInput = root.querySelector('.cut-name');
       var brushDot = root.querySelector('.cut-brush-dot');
+      var resultImg = root.querySelector('.cut-result img');
+      var previewTimer = 0;
       var range = root.querySelector('.cut-brush input');
 
       view.width = W;
@@ -374,6 +397,18 @@
         mctx.stroke();
       }
 
+      /* the little tile shows exactly what saving produces: the same trim, the
+         same fill, at the size he will see it in the room */
+      function refreshPreview() {
+        if (!resultImg) return;
+        if (previewTimer) clearTimeout(previewTimer);
+        previewTimer = setTimeout(function () {
+          try {
+            resultImg.src = squareOut(image, mask, mode === 'emoji' ? 40 : 40).toDataURL('image/png');
+          } catch (e) {}
+        }, 60);
+      }
+
       function rebuild() {
         mctx.setTransform(1, 0, 0, 1, 0, 0);
         mctx.globalCompositeOperation = 'source-over';
@@ -382,6 +417,7 @@
         strokes.forEach(function (s) { strokeOne(s); });
         undoBtn.disabled = strokes.length === 0;
         paint();
+        refreshPreview();
       }
 
       /* --- the automatic pass --- */
@@ -409,7 +445,8 @@
           rebuild();
           setBusy(false);
           saveBtn.disabled = false;
-        }).catch(function () {
+        }).catch(function (err) {
+          if (window.console) console.log('cutout failed: ' + (err && err.message));
           /* no download, no cutter: the plain sticker crop still works, and it
              is better to land there than to sit on a broken sheet */
           if (!strokes.length && opts.onFallback) {
@@ -517,7 +554,7 @@
       function endPointer(ev) {
         delete pointers[ev.pointerId];
         if (Object.keys(pointers).length < 2) pinch = null;
-        if (drawing) { drawing = null; }
+        if (drawing) { drawing = null; refreshPreview(); }
       }
       frame.addEventListener('pointerup', endPointer);
       frame.addEventListener('pointercancel', endPointer);
@@ -604,6 +641,7 @@
 
       paint();
       applyZoom();
+      refreshPreview();
       auto();
     }).catch(function () {
       toast(t('مش قادر أفتح الصورة دي.', 'Could not open that image.'));

@@ -38,6 +38,25 @@
   flex: none;
 }
 .cut-head h3 { margin: 0; font-size: 15px; flex: 1; letter-spacing: -.1px; }
+
+/* the tile in the header: what saving will produce, at the size it is seen */
+.cut-result {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background-color: var(--bg-2);
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 140, .14) 25%, transparent 25%, transparent 75%, rgba(128, 128, 140, .14) 75%),
+    linear-gradient(45deg, rgba(128, 128, 140, .14) 25%, transparent 25%, transparent 75%, rgba(128, 128, 140, .14) 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 5px 5px;
+  overflow: hidden;
+}
+.cut-result img { display: block; width: 40px; height: 40px; object-fit: contain; }
 .cut-x {
   width: 34px;
   height: 34px;
@@ -283,15 +302,12 @@
    side. The gap people notice is the one the text itself puts there, not this.
    ========================================================================== */
 
-/* the same numbers the drawn set uses (.nkemo.nkv): 1.35em tall, dropped .20em,
-   and only .02em of margin, so a photo emoji and a drawn one sit identically
-   next to Arabic */
 .nke {
   display: inline-block;
-  width: auto;
-  height: 1.35em;
-  vertical-align: -0.20em;
-  margin: 0 0.02em;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -0.25em;
+  margin: 0;
   object-fit: contain;
   -webkit-user-drag: none;
   user-select: none;
