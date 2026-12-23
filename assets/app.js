@@ -2178,7 +2178,56 @@
       '</div></article>';
   }
 
+  /* ---------------- a reaction, once, big ---------------- */
+
+  /* A reaction is small by design, but the moment it lands it deserves to be
+     seen: one emoji grows over the screen for a moment and settles back into
+     the little chip it really is. Only one at a time - a burst of reactions
+     must not turn the room into a slot machine - and never my own tap, which
+     I already know about. */
+  var reactSeen = {};
+  var bigReactBusy = false;
+
+  function bigReaction(emoji) {
+    if (!emoji || bigReactBusy) return;
+    if (document.documentElement.classList.contains('reduce-motion')) return;
+    var el = document.createElement('div');
+    el.className = 'big-reaction';
+    el.textContent = emoji;
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+    bigReactBusy = true;
+    setTimeout(function () {
+      el.classList.add('leaving');
+      setTimeout(function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        bigReactBusy = false;
+      }, 230);
+    }, 620);
+  }
+
+  function watchReactions(list) {
+    var me = (state.me && state.me.name) || '';
+    (list || []).forEach(function (m) {
+      if (!m || !m.id) return;
+      var now = {};
+      var reactions = m.reactions || {};
+      Object.keys(reactions).forEach(function (e) { now[e] = (reactions[e] || []).length; });
+      var prev = reactSeen[m.id];
+      if (prev) {
+        Object.keys(now).forEach(function (e) {
+          if (now[e] <= (prev[e] || 0)) return;
+          var people = reactions[e] || [];
+          var last = people[people.length - 1];
+          if (last && !same(last, me)) bigReaction(e);
+        });
+      }
+      reactSeen[m.id] = now;
+    });
+  }
+
   function renderMessages(opts) {
+    watchReactions(state.messages);
     opts = opts || {};
     var listEl = $('#messageList');
     var scroller = $('#messages');
@@ -5591,6 +5640,7 @@
   }
 
   function renderRoom() {
+    watchReactions(state.room.messages);
     var box = $('#roomMsgList');
     if (!box) return;
     var room = state.room.data;
