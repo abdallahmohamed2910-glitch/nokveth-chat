@@ -8373,8 +8373,11 @@
       var isMine = state.me && people.some(function (n) {
         return same(n, state.me.uid) || same(n, state.me.name);
       });
+      /* the DM path already resolves a uid to the person's name
+         (reactorNames); the room path joined the raw uids, so hovering a
+         reaction in a room showed a Firebase id instead of who reacted */
       return '<button type="button" class="reaction' + (isMine ? ' mine' : '') + '" data-room-react="' + esc(emoji) +
-        '" data-id="' + esc(m.id) + '" title="' + esc(people.join(', ')) + '"><span>' + esc(emoji) + '</span><span>' + people.length + '</span></button>';
+        '" data-id="' + esc(m.id) + '" title="' + esc(reactorNames(people).join(', ')) + '"><span>' + esc(emoji) + '</span><span>' + people.length + '</span></button>';
     }).join('');
     var replyHtml = '';
     if (m.replyTo) {
