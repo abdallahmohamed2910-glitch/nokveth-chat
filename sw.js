@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v64';
+var CACHE = 'nokveth-shell-v65';
 /* the build number is written once, here: index.html asks for its assets with
    the same ?v= and this list precaches those same URLs, so the page and the
    precache can never drift apart, and a new build is a URL no cache answers */
@@ -66,7 +66,12 @@ self.addEventListener('install', function (event) {
       return Promise.all(SHELL.map(function (url) {
         return cache.add(url).catch(function () {});
       }));
-    }).then(function () { return self.skipWaiting(); })
+    })
+    /* no skipWaiting(): a new build installs and then WAITS. It takes over when
+       the person next opens the app and no page of the old build is left, so a
+       deploy never swaps the code under somebody who is typing, on a call or
+       reading. skipWaiting + clients.claim here was the whole of "the site
+       closes and reopens on its own". */
   );
 });
 

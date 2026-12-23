@@ -590,6 +590,7 @@
     'Language changed.': 'اللغة اتغيرت.',
     'Set an app lock': 'اقفل التطبيق',
     'Use six digits.': 'استخدم 6 أرقام.',
+    'A new version is ready. It opens the next time you come back.': 'فيه نسخة جديدة جاهزة. هتفتح أول ما ترجع تاني.',
     'The two PINs do not match.': 'الرقمين مش زي بعض.',
     'Wrong PIN.': 'الرقم غلط.',
     'Fingerprint unlock is on.': 'فتح بالبصمة شغال.',

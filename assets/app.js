@@ -6656,16 +6656,17 @@
     window.addEventListener('online', resumeLive);
     window.addEventListener('focus', function () { if (document.visibilityState === 'visible') resumeLive(); });
 
-    /* A new build took over the service worker: reload once, silently. The
-       first visit is not an update: there the worker claims a page that was
-       never controlled, and reloading it only plays the opening twice. */
+    /* A new build is ready. It does NOT reload the page. A reload here threw
+       away a half-typed message, dropped a call and re-armed the app lock in
+       the middle of a session - that is the "it closes and reopens on its own"
+       he reported. The worker now waits (no skipWaiting), so the new build
+       arrives on the next natural open; the only trace is one quiet line. */
     if ('serviceWorker' in navigator) {
-      var hadController = !!navigator.serviceWorker.controller;
-      var reloading = false;
+      var updateSaid = false;
       navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (reloading || !hadController) return;
-        reloading = true;
-        location.reload();
+        if (updateSaid) return;
+        updateSaid = true;
+        try { toast('A new version is ready. It opens the next time you come back.'); } catch (e) {}
       });
     }
 
