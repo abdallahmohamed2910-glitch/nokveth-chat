@@ -552,7 +552,14 @@
     var seen = false;
     try { seen = localStorage.getItem('nokveth.seen') === '1'; } catch (e) {}
     if (seen) showHero();
-    else { heroDone = true; heroSessionReady = true; }
+    else {
+      /* a first visit has no opening to cover the check, so the sign-in panel
+         goes up now instead of after it: the same blank screen would otherwise
+         wait for Firestore on a brand new device */
+      heroDone = true;
+      heroSessionReady = true;
+      showAuth();
+    }
     wipeStaleCache().then(function () {
       return state.backend.init();
     }).then(function () {
@@ -582,7 +589,12 @@
   /* The opening screen: three seconds, no button, and a tap anywhere skips
      the wait. Where it lands depends on whether an account is already saved. */
   var HERO_MS = 800;
+  /* how long the opening may cover a session check that has not answered yet
+     before the person is given a usable screen instead */
+  var HERO_WAIT_MS = 6000;
   var heroTimer = null;
+  var heroWait = null;
+  var heroStarted = 0;
   var heroDone = false;
   var heroSession = null;
   var heroSessionReady = false;
@@ -595,8 +607,31 @@
 
   function finishHero() {
     if (heroDone) return;
+    /* The opening is what covers the session check, so it may not come down
+       before that check has answered. Hiding it on the 800ms timer alone left
+       the screen completely empty - no opening, no sign-in, no app - for as
+       long as Firestore and auth took to reply: 12 seconds measured on the
+       live build, on a device that had opened the app before. */
+    if (!heroSessionReady) {
+      if (Date.now() - heroStarted < HERO_WAIT_MS) {
+        if (heroWait) clearTimeout(heroWait);
+        heroWait = setTimeout(finishHero, 250);
+        return;
+      }
+      /* Past the cap the person gets a screen they can use rather than a wait
+         with nothing on it. The session check keeps running, and enterApp
+         takes over the moment it lands. */
+      heroDone = true;
+      if (heroTimer) { clearTimeout(heroTimer); heroTimer = null; }
+      if (heroWait) { clearTimeout(heroWait); heroWait = null; }
+      var late = $('#heroScreen');
+      if (late) late.hidden = true;
+      showAuth();
+      return;
+    }
     heroDone = true;
     if (heroTimer) { clearTimeout(heroTimer); heroTimer = null; }
+    if (heroWait) { clearTimeout(heroWait); heroWait = null; }
     var hero = $('#heroScreen');
     if (!hero || hero.hidden) return heroRoute();
     hero.classList.add('leaving');
@@ -609,6 +644,7 @@
 
   function showHero() {
     var hero = $('#heroScreen');
+    heroStarted = Date.now();
     if (!hero) { heroDone = true; return heroRoute(); }
     hero.hidden = false;
     hero.classList.remove('leaving');
@@ -5296,6 +5332,18 @@
     return '<span class="unread-badge">' + (n > 99 ? '99+' : n) + '</span>';
   }
 
+  /* A thread whose last line was cleared when the other person deleted their
+     account used to read "no messages yet" while every message was still in
+     it and still readable. The row says what is actually true instead: the
+     text when there is one, otherwise when something last happened. It only
+     says the thread is empty when nothing has ever happened in it. */
+  function threadLine(t) {
+    if (!t) return '';
+    if (t.lastText) return t.lastText;
+    if (t.lastAt) return T('آخر نشاط · ', 'Last activity · ') + formatTime(t.lastAt);
+    return T('مفيش رسائل لسه', 'No messages yet');
+  }
+
   function renderThreads(list) {
     state.threads = list || [];
     paintBadge();
@@ -5322,7 +5370,7 @@
       return '<li class="dm-thread" data-dm-uid="' + esc(t.otherUid) + '" data-dm-name="' + esc(t.otherName) + '" data-conv="' + esc(t.id) + '">' +
         avatarTag(t.otherName) +
         '<span><strong>' + esc(t.otherName || T('حساب مش معروف', 'Unknown')) + '</strong>' +
-        '<span class="dm-last">' + esc(t.lastText || T('مفيش رسائل لسه', 'No messages yet')) + '</span></span>' +
+        '<span class="dm-last">' + esc(threadLine(t)) + '</span></span>' +
         (t.unread ? '<span class="unread-badge">' + (t.unread > 99 ? '99+' : t.unread) + '</span>' : '') +
         (canDeleteThread(t)
           ? '<button type="button" class="dm-del" data-dm-del="' + esc(t.id) + '" title="' + T('امسح المحادثة', 'Delete the conversation') + '" aria-label="' + T('امسح المحادثة', 'Delete the conversation') + '">' +
