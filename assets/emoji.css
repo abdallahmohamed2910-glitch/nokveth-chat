@@ -328,7 +328,9 @@
 .input-wrap .nk-edit {
   flex: 1;
   min-height: 42px;
-  max-height: 148px;
+  /* five lines, then it scrolls: the box grows with the text and stops at the
+     fifth line instead of eating the screen */
+  max-height: 132px;
   overflow-y: auto;
   padding: 11px 12px;
   border-radius: 12px;
