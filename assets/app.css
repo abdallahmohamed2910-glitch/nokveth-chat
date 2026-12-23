@@ -5394,6 +5394,35 @@ body.gal-open { overflow: hidden; }
 
 /* full screen: the frame fills the screen, the bar goes with it */
 .watch-stage:fullscreen { height: 100vh; background: #000; }
+
+/* cinematic: the picture fills the frame instead of sitting in a letterbox,
+   and the controls leave the screen when nobody is touching it */
+.watch-stage:fullscreen video { object-fit: cover; }
+.watch-stage:fullscreen .fs-controls {
+  position: absolute;
+  inset-inline: 0;
+  top: 10px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding-inline: 12px;
+  z-index: 2147482000;
+  transition: opacity .25s ease;
+}
+.watch-stage:fullscreen.idle .fs-controls { opacity: 0; pointer-events: none; }
+.watch-stage:fullscreen .fs-controls button {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  background: rgba(10, 12, 16, .55);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
 .watch-stage:fullscreen iframe, .watch-stage:fullscreen > div:not(.watch-toast) { height: 100vh; }
 /* a line that lands while the picture is up stays a line over the picture:
    the fullscreen stage stretches its children to the screen, and the notice

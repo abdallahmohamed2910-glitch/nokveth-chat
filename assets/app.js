@@ -2666,7 +2666,13 @@
         '<button type="button" class="icon-btn" id="watchQueueBtn" title="Queue" aria-label="Queue">☰</button>' +
         '<button type="button" class="icon-btn" id="watchClose" aria-label="Leave">✕</button>' +
       '</div>' +
-      '<div class="watch-stage"><div id="watchPlayer"></div></div>';
+      '<div class="watch-stage"><div id="watchPlayer"></div>' +
+        '<div class="fs-controls" id="fsControls" hidden>' +
+          '<button type="button" id="fsPortrait" aria-label="Back to portrait">▭</button>' +
+          '<button type="button" id="fsMute" aria-label="Mute me">🔊</button>' +
+          '<button type="button" id="fsExit" aria-label="Leave full screen">✕</button>' +
+        '</div>' +
+      '</div>';
     var composer = document.getElementById('composer');
     if (composer && composer.parentNode) composer.parentNode.insertBefore(bar, composer);
     else document.body.appendChild(bar);
@@ -2687,6 +2693,7 @@
       writeWatch({ at: at, playing: !playing });
     });
     $('#watchQueueBtn').addEventListener('click', openWatchEditor);
+    wireFsControls();
     return bar;
   }
 
@@ -2899,11 +2906,83 @@
     writeWatch({ src: next.src, kind: next.kind, provider: next.provider, id: next.id || '', at: 0, playing: true, queue: queue });
   }
 
+  /* a phone held upright gives a video a letterbox, so full screen asks the
+     platform to turn the screen. Android answers; a browser that cannot is
+     left as it is, and the picture simply fills what it has. */
+  function lockLandscape() {
+    var o = (typeof screen !== 'undefined' && (screen.orientation || screen.mozOrientation)) || null;
+    if (!o || !o.lock) return Promise.resolve('unsupported');
+    try {
+      var p = o.lock('landscape');
+      if (p && p.then) return p.then(function () { return 'locked'; }).catch(function () { return 'refused'; });
+      return Promise.resolve('locked');
+    } catch (e) { return Promise.resolve('refused'); }
+  }
+
+  function unlockOrientation() {
+    try {
+      if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+    } catch (e) {}
+  }
+
+  var fsIdle = 0;
+  function paintFsControls(show) {
+    var box = document.getElementById('fsControls');
+    var stage = document.querySelector('.watch-stage');
+    if (!box || !stage) return;
+    var fs = document.fullscreenElement === stage;
+    box.hidden = !fs;
+    if (!fs) { stage.classList.remove('idle'); return; }
+    stage.classList.remove('idle');
+    if (fsIdle) clearTimeout(fsIdle);
+    if (show === false) return;
+    fsIdle = setTimeout(function () {
+      stage.classList.add('idle');          /* the picture alone, controls gone */
+    }, 2500);
+  }
+
   function watchFullscreen() {
     var stage = document.querySelector('.watch-stage');
     if (!stage) return;
     if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
     if (stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
+  }
+
+  document.addEventListener('fullscreenchange', function () {
+    var stage = document.querySelector('.watch-stage');
+    if (!stage) return;
+    if (document.fullscreenElement === stage) {
+      lockLandscape();
+      paintFsControls(true);
+    } else {
+      unlockOrientation();
+      if (fsIdle) { clearTimeout(fsIdle); fsIdle = 0; }
+      paintFsControls(false);
+    }
+  });
+
+  ['pointermove', 'pointerdown', 'touchstart'].forEach(function (evt) {
+    document.addEventListener(evt, function () {
+      var stage = document.querySelector('.watch-stage');
+      if (stage && document.fullscreenElement === stage) paintFsControls(true);
+    }, { passive: true });
+  });
+
+  /* wired once the bar exists */
+  function wireFsControls() {
+    var portrait = document.getElementById('fsPortrait');
+    var exit = document.getElementById('fsExit');
+    var mute = document.getElementById('fsMute');
+    if (portrait) portrait.addEventListener('click', function () {
+      /* back to portrait: the lock goes with the full screen */
+      if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
+      else { unlockOrientation(); }
+    });
+    if (exit) exit.addEventListener('click', function () { leaveWatch(); });
+    if (mute) mute.addEventListener('click', function () {
+      toggleWatchMute();
+      mute.textContent = watchState.muted ? '🔇' : '🔊';
+    });
   }
 
   function toggleWatchMute() {
@@ -3092,6 +3171,8 @@
   }
 
   function stopWatch() {
+    unlockOrientation();
+    if (fsIdle) { clearTimeout(fsIdle); fsIdle = 0; }
     watchState.joined = false;
     watchState.title = '';
     watchState.titleFor = '';
