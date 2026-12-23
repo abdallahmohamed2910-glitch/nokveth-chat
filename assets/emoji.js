@@ -629,6 +629,14 @@
       paintRecent();
       observe();
       setActive('mine');
+      /* open on the emoji list itself: the empty "recent" strip and the GIF
+         shelf are not what a person expects to see when the picker opens */
+      var openOn = GROUPS.length ? scroll.querySelector('[data-sec="' + GROUPS[0].id + '"]') : null;
+      if (openOn) {
+        scroll.scrollTop = topOf(openOn) - 2;
+        setActive(GROUPS[0].id);
+        activeTab = GROUPS[0].id;
+      }
       if (!customList().length) onSetReady(refreshNok);
     }
 
