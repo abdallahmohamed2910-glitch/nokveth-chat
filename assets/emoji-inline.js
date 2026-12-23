@@ -319,9 +319,12 @@
     if (i === undefined) return null;
     var col = i % SPR_COLS, row = Math.floor(i / SPR_COLS);
     if (row >= SPR_ROWS) return null;
+    /* a percentage background-position is measured against the difference
+       between the box and the whole sheet, which already runs the other way:
+       the tile is at +col/(cols-1) of that difference, not minus it */
     return {
-      x: -(col / (SPR_COLS - 1)) * 100,
-      y: -(row / (SPR_ROWS - 1)) * 100
+      x: (col / (SPR_COLS - 1)) * 100,
+      y: (row / (SPR_ROWS - 1)) * 100
     };
   }
   function spriteOf(seq) {
