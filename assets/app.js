@@ -827,6 +827,9 @@
      rule below (the tier it needed before) stays exactly as it was. */
   /* the plan of the account, for anything outside this file that has to ask */
   window.NokvethTier = function () { return myTier(); };
+  /* the emoji picker's own file paints the make-one tile and needs the same
+     lock badge the rest of the app uses */
+  window.NOKVETH_MARK_PLAN_LOCK = markPlanLock;
 
   function planAllows(key, fallbackTier) {
     var answer = (window.NokvethPlans && window.NokvethPlans.allows)
@@ -2500,7 +2503,7 @@
   var watchState = {
     key: '', doc: null, player: null, entry: null, ready: false, mine: false,
     receivedAt: 0, timer: 0, joined: false, lastDoc: null, title: '', titleFor: '',
-    watchdog: 0, probe: null, retry: 0,
+    watchdog: 0, probe: null, retry: 0, actuallyPlaying: false,
     muted: false, native: null
   };
 
@@ -2651,7 +2654,11 @@
   /* ---- the card under a message ---- */
   function videoCardHtml(msg) {
     if (!planAllows('watch', 'free')) return '';
-    var v = resolveVideo(msg.text);
+    /* a video somebody uploaded is ours, not a provider's: it gets the same
+       one-tap card, and the stage plays the file itself */
+    var v = (msg.media && msg.media.kind === 'video' && msg.media.url)
+      ? { provider: 'file', kind: 'video', src: msg.media.url, id: msg.media.url }
+      : resolveVideo(msg.text);
     if (!v) return '';
     if (v.kind === 'link') {
       return '<div class="yt-card"><a class="yt-open" href="' + esc(v.src) + '" target="_blank" rel="noopener">' +
@@ -2697,6 +2704,27 @@
     return strip;
   }
 
+  function paintNowLabel() {
+    var now2 = $('#watchNow');
+    var toggle = $('#watchToggle');
+    if (toggle) toggle.textContent = watchState.actuallyPlaying ? '⏸' : '▶';
+    if (!now2) return;
+    var running = !!watchState.actuallyPlaying;
+    now2.textContent = running
+      ? (watchState.mine ? (ar() ? 'أنت اللي بتشغّل' : 'You are driving')
+                         : (ar() ? 'شغال في الروم' : 'Playing in the room'))
+      : (watchState.mine ? (ar() ? 'واقف — دوس تشغيل' : 'Paused — press play')
+                         : (ar() ? 'واقف في الروم' : 'Paused in the room'));
+  }
+
+  /* one place that records what the picture is really doing, so every label
+     on the page agrees with it */
+  function setPlayingNow(on) {
+    watchState.actuallyPlaying = !!on;
+    paintNowLabel();
+    paintWatchStrip();
+  }
+
   function paintWatchStrip() {
     var strip = watchStrip();
     var doc = watchState.doc;
@@ -2707,9 +2735,14 @@
       || (doc.provider === 'youtube' ? (ar() ? 'فيديو يوتيوب' : 'A YouTube video') : '')
       || doc.src;
     var who = doc.byName || '';
-    $('#watchStripText').textContent = who
-      ? (ar() ? who + ' بيشغّل: ' + label : who + ' is playing: ' + label)
-      : (ar() ? 'شغال: ' + label : 'Playing: ' + label);
+    /* the strip's claim has to match the picture: "playing" only while the
+       thing in the stage is actually running */
+    var running = !!watchState.actuallyPlaying;
+    $('#watchStripText').textContent = running
+      ? (who ? (ar() ? who + ' بيشغّل: ' + label : who + ' is playing: ' + label)
+             : (ar() ? 'شغال: ' + label : 'Playing: ' + label))
+      : (who ? (ar() ? who + ' فاتح: ' + label : who + ' opened: ' + label)
+             : (ar() ? 'فاتح: ' + label : 'Opened: ' + label));
     strip.hidden = false;
   }
 
@@ -2839,8 +2872,9 @@
       v.style.height = '100%';
       host.appendChild(v);
       watchState.native = v;
-      v.addEventListener('play', function () { if (watchState.mine) writeWatch({ at: v.currentTime || 0, playing: true }); });
-      v.addEventListener('pause', function () { if (watchState.mine) writeWatch({ at: v.currentTime || 0, playing: false }); });
+      v.addEventListener('play', function () { setPlayingNow(true); if (watchState.mine) writeWatch({ at: v.currentTime || 0, playing: true }); });
+      v.addEventListener('pause', function () { setPlayingNow(false); if (watchState.mine) writeWatch({ at: v.currentTime || 0, playing: false }); });
+      v.addEventListener('playing', function () { setPlayingNow(true); });
       v.addEventListener('ended', function () { if (watchState.mine) nextInQueue(); });
       v.addEventListener('error', function () { embedRefused(0, entry); });
       try { v.currentTime = Math.max(0, startAt || 0); } catch (e) {}
@@ -2871,6 +2905,7 @@
               if (watchState.muted) watchState.player.mute();
             },
             onStateChange: function (ev) {
+              setPlayingNow(ev.data === 1);
               if (!watchState.mine) return;
               if (ev.data === 1 || ev.data === 2) {
                 writeWatch({ at: watchState.player.getCurrentTime() || 0, playing: ev.data === 1 });
@@ -2928,45 +2963,47 @@
     return String(e.src || '');
   }
 
-  function embedBlocked(entry, why) {
+  /* the embed could not play here. No explanation, no red, no apology: the
+     name of the thing and one way to watch it. */
+  function embedUnavailable(entry) {
     clearWatchdog();
     var barEl = document.getElementById('watchBar');
     if (barEl) barEl.classList.remove('music');
     var host = document.getElementById('watchPlayer');
     if (!host) return;
-    var src = (entry && entry.src) || '';
-    var where = (entry && entry.provider) || 'youtube';
     host.innerHTML = '';
     watchState.native = null;
     if (watchState.player && watchState.player.destroy) { try { watchState.player.destroy(); } catch (e) {} }
     watchState.player = null;
+    watchState.actuallyPlaying = false;
+    var provider = (entry && entry.provider) || 'youtube';
+    var title = watchState.title
+      || (provider === 'youtube' ? (ar() ? 'فيديو يوتيوب' : 'A YouTube video') : (ar() ? 'فيديو' : 'A video'));
+    var label = provider === 'youtube' ? (ar() ? 'افتحه على يوتيوب' : 'Open on YouTube')
+      : provider === 'drive' ? (ar() ? 'افتحه على درايف' : 'Open on Drive')
+      : (ar() ? 'افتح الرابط' : 'Open the link');
     var card = document.createElement('div');
-    card.className = 'embed-down';
-    card.innerHTML =
-      '<div class="embed-down-title">' + (why === 'offline'
-        ? (ar() ? 'مفيش نت دلوقتي.' : 'There is no connection right now.')
-        : (ar() ? 'المزوّد مش متاح على الشبكة دي.' : 'That provider is not reachable on this network.')) + '</div>' +
-      '<div class="embed-down-note">' + (ar()
-        ? 'شبكات المدارس والشغل بتمنع يوتيوب أحياناً. لينك درايف أو ملف فيديو مباشر هيشتغلوا في أي مكان.'
-        : 'School and office networks block YouTube. A Drive link or a direct video file will play anywhere.') + '</div>' +
-      '<a class="embed-down-open" href="' + esc(entryOpenUrl(entry)) + '" target="_blank" rel="noopener">' +
-        (ar() ? 'افتحه في تاب جديد' : 'Open it in a new tab') + '</a>';
+    card.className = 'embed-quiet';
+    card.innerHTML = '<div class="embed-quiet-title">' + esc(title) + '</div>' +
+      '<a class="embed-quiet-open" href="' + esc(entryOpenUrl(entry)) + '" target="_blank" rel="noopener">' +
+      esc(label) + '</a>';
     host.appendChild(card);
-    toast(ar() ? 'المزوّد مش متاح على الشبكة دي.' : 'That provider is not reachable on this network.');
-    if (watchState.mine && why !== 'offline') setTimeout(function () { nextInQueue(); }, 4000);
+    paintWatchStrip();
+    paintNowLabel();
   }
 
-  /* the frame has a few seconds to become something; if the host cannot be
-     reached at all the card replaces it, and if it can, the frame keeps it */
+  /* the frame has a few seconds to become something. If it never does, it is
+     unavailable here: one answer, not a retry loop against a network that is
+     refusing us. */
   function armWatchdog(entry) {
     clearWatchdog();
     watchState.watchdog = setTimeout(function () {
-      if (!document.querySelector('.watch-stage iframe') && !watchState.ready && !watchState.native) {
-        embedBlocked(entry, 'slow');
-      }
-    }, 7000);
+      if (watchState.actuallyPlaying) return;
+      embedUnavailable(entry);
+    }, 5000);
+    if (navigator.onLine === false) { embedUnavailable(entry); return; }
     reachable('https://' + String(entry.src || '').replace(/^https?:\/\//, '').split('/')[0] + '/').then(function (ok) {
-      if (!ok) embedBlocked(entry, navigator.onLine === false ? 'offline' : 'blocked');
+      if (!ok) embedUnavailable(entry);
     });
   }
 
@@ -2999,19 +3036,6 @@
     writeWatch({ src: next.src, kind: next.kind, provider: next.provider, id: next.id || '', at: 0, playing: true, queue: queue });
   }
 
-  /* a phone held upright gives a video a letterbox, so full screen asks the
-     platform to turn the screen. Android answers; a browser that cannot is
-     left as it is, and the picture simply fills what it has. */
-  function lockLandscape() {
-    var o = (typeof screen !== 'undefined' && (screen.orientation || screen.mozOrientation)) || null;
-    if (!o || !o.lock) return Promise.resolve('unsupported');
-    try {
-      var p = o.lock('landscape');
-      if (p && p.then) return p.then(function () { return 'locked'; }).catch(function () { return 'refused'; });
-      return Promise.resolve('locked');
-    } catch (e) { return Promise.resolve('refused'); }
-  }
-
   function unlockOrientation() {
     try {
       if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
@@ -3023,7 +3047,7 @@
     var box = document.getElementById('fsControls');
     var stage = document.querySelector('.watch-stage');
     if (!box || !stage) return;
-    var fs = document.fullscreenElement === stage;
+    var fs = !!stage && document.getElementById('watchBar') && document.getElementById('watchBar').classList.contains('expanded');
     box.hidden = !fs;
     if (!fs) { stage.classList.remove('idle'); return; }
     stage.classList.remove('idle');
@@ -3034,30 +3058,51 @@
     }, 2500);
   }
 
-  function watchFullscreen() {
-    var stage = document.querySelector('.watch-stage');
-    if (!stage) return;
-    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
-    if (stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
+  /* Expanding is ours, not the browser's: the stage becomes a fixed layer we
+     can always take down again. Asking the OS for fullscreen also asks it to
+     rotate the phone, and a rotation the page cannot undo leaves the room
+     sideways with no way back to the composer - the trap this replaces. */
+  function stageExpanded() {
+    var bar = document.getElementById('watchBar');
+    return !!(bar && bar.classList.contains('expanded'));
   }
 
-  document.addEventListener('fullscreenchange', function () {
-    var stage = document.querySelector('.watch-stage');
-    if (!stage) return;
-    if (document.fullscreenElement === stage) {
-      lockLandscape();
-      paintFsControls(true);
-    } else {
+  function setStageExpanded(on) {
+    var bar = watchBar();
+    if (!bar) return;
+    var want = typeof on === 'boolean' ? on : !stageExpanded();
+    bar.classList.toggle('expanded', want);
+    document.body.classList.toggle('watching', want);
+    if (!want) {
+      /* whatever the previous build may have left behind, it goes with it */
       unlockOrientation();
-      if (fsIdle) { clearTimeout(fsIdle); fsIdle = 0; }
-      paintFsControls(false);
+      if (document.fullscreenElement && document.exitFullscreen) {
+        try { document.exitFullscreen().catch(function () {}); } catch (e) {}
+      }
     }
+    paintFsControls(want);
+    if (want) paintNowLabel();
+  }
+
+  /* the old name, so nothing that still calls it breaks */
+  function watchFullscreen() { setStageExpanded(); }
+
+  /* the browser's own fullscreen is never requested, but if something else
+     put us in it, leaving cleans up the same way */
+  document.addEventListener('fullscreenchange', function () {
+    if (document.fullscreenElement) return;
+    unlockOrientation();
+    document.body.classList.remove('watching');
+    if (fsIdle) { clearTimeout(fsIdle); fsIdle = 0; }
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && stageExpanded()) setStageExpanded(false);
   });
 
   ['pointermove', 'pointerdown', 'touchstart'].forEach(function (evt) {
     document.addEventListener(evt, function () {
-      var stage = document.querySelector('.watch-stage');
-      if (stage && document.fullscreenElement === stage) paintFsControls(true);
+      if (stageExpanded()) paintFsControls(true);
     }, { passive: true });
   });
 
@@ -3066,12 +3111,8 @@
     var portrait = document.getElementById('fsPortrait');
     var exit = document.getElementById('fsExit');
     var mute = document.getElementById('fsMute');
-    if (portrait) portrait.addEventListener('click', function () {
-      /* back to portrait: the lock goes with the full screen */
-      if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
-      else { unlockOrientation(); }
-    });
-    if (exit) exit.addEventListener('click', function () { leaveWatch(); });
+    if (portrait) portrait.addEventListener('click', function () { setStageExpanded(false); });
+    if (exit) exit.addEventListener('click', function () { setStageExpanded(false); leaveWatch(); });
     if (mute) mute.addEventListener('click', function () {
       toggleWatchMute();
       mute.textContent = watchState.muted ? '🔇' : '🔊';
@@ -3159,12 +3200,7 @@
       if (doc.playing && !playing) watchState.player.playVideo();
       if (!doc.playing && playing) watchState.player.pauseVideo();
     }
-    var now2 = $('#watchNow');
-    if (now2) {
-      now2.textContent = watchState.mine
-        ? (ar() ? 'أنت اللي بتشغّل' : 'You are driving')
-        : (ar() ? 'شغال في الروم' : 'Playing in the room');
-    }
+    paintNowLabel();
     startHeartbeat();
   }
 
@@ -3815,6 +3851,9 @@
         '</button>';
     }).join('');
     grid.innerHTML = html + '<button type="button" class="sticker-tile add" id="stickerAdd" title="Upload a sticker">＋</button>';
+    /* the maker is the plans table's cutout row: a badge on the two ways in */
+    markPlanLock(grid.querySelector('#stickerAdd'), 'cutout', 'free');
+    markPlanLock(document.getElementById('stickerUpload'), 'cutout', 'free');
   }
 
   function toggleStickerPanel(force) {
@@ -4149,6 +4188,8 @@
       return state.backend.uploadMedia(blob, function (p) { showUploadStrip(blob.name || 'file', p, false); });
     }
     var handle = M.uploader(blob, {
+      folder: 'nokveth',
+      token: function () { return state.backend && state.backend.idToken ? state.backend.idToken() : null; },
       onProgress: function (p) {
         showUploadStrip(blob.name || 'file', p.pct, false, {
           speed: M.speedText(p.bytesPerSecond),
@@ -4160,6 +4201,82 @@
     return handle.promise.then(function (r) { state.upload = null; return r; },
       function (e) { state.upload = null; throw e; });
   }
+  /* ---- a clip shot straight into the room ------------------------------
+     Filming outside and uploading works, but it is two apps and a wait. This
+     is the camera, a record button and the same upload path underneath. */
+  function openRecorder() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      return toast(esc(ar() ? 'المتصفح ده مش بيسجّل فيديو.' : 'This browser cannot record video.'));
+    }
+    var root = $('#modalRoot');
+    if (!root) return;
+    root.innerHTML =
+      '<div class="modal-scrim" id="recScrim"><div class="rec-modal">' +
+        '<div class="rec-head"><span>' + (ar() ? 'سجّل فيديو' : 'Record a video') + '</span>' +
+          '<button type="button" class="icon-btn" id="recClose" aria-label="Close">✕</button></div>' +
+        '<video id="recPreview" autoplay muted playsinline></video>' +
+        '<div class="rec-actions">' +
+          '<button type="button" class="rec-start" id="recStart" aria-label="Start recording">●</button>' +
+          '<button type="button" class="rec-stop" id="recStop" aria-label="Stop" disabled>■</button>' +
+          '<span class="rec-time" id="recTime">0:00</span>' +
+        '</div>' +
+      '</div></div>';
+    root.hidden = false;
+    var stream = null, rec = null, chunks = [], startedAt = 0, tick = 0;
+
+    function close() {
+      if (tick) { clearInterval(tick); tick = 0; }
+      try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+      if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      root.innerHTML = '';
+      root.hidden = true;
+    }
+
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true })
+      .then(function (s) {
+        stream = s;
+        var preview = $('#recPreview');
+        if (preview) preview.srcObject = s;
+      })
+      .catch(function () {
+        close();
+        toast(esc(ar() ? 'محتاج إذن الكاميرا عشان تسجّل.' : 'The camera needs permission to record.'));
+      });
+
+    $('#recClose').addEventListener('click', close);
+    $('#recStart').addEventListener('click', function () {
+      if (!stream) return;
+      chunks = [];
+      var mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+        .filter(function (m) { return window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(m); })[0] || '';
+      try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+      catch (e) { return toast(esc(ar() ? 'مش قادر أبدأ التسجيل.' : 'Could not start recording.')); }
+      rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      rec.onstop = function () {
+        if (tick) { clearInterval(tick); tick = 0; }
+        var type = (chunks[0] && chunks[0].type) || 'video/webm';
+        var blob = new Blob(chunks, { type: type });
+        close();
+        if (!blob.size) return;
+        var ext = /mp4/.test(type) ? 'mp4' : 'webm';
+        handleFile(new File([blob], 'clip-' + Date.now() + '.' + ext, { type: type }));
+      };
+      rec.start();
+      startedAt = Date.now();
+      $('#recStart').disabled = true;
+      $('#recStop').disabled = false;
+      tick = setInterval(function () {
+        var secs = Math.floor((Date.now() - startedAt) / 1000);
+        var el = $('#recTime');
+        if (el) el.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+        if (secs >= 180) $('#recStop').click();
+      }, 500);
+    });
+    $('#recStop').addEventListener('click', function () {
+      if (rec && rec.state !== 'inactive') rec.stop();
+    });
+  }
+
   function clearPendingMedia() {
     state.pendingMedia = null;
     var strip = $('#uploadStrip');
@@ -4288,6 +4405,12 @@
   }
 
   function insertGif(first, second) {
+    /* the GIF tab is a row on the plans table, like the maker: when he moves
+       it out of Free this is the refusal, and the picker's tab says why */
+    if (!planAllows('gif', 'free')) {
+      lockToast(planNeed('gif', 'free') || 'pro');
+      return false;
+    }
     var url = gifUrl(first);
     var name = gifName(first);
     var ta = gifComposer(second);
@@ -5538,8 +5661,11 @@
     var box = $('#searchResults');
     if (!query.trim()) { box.innerHTML = ''; return; }
     state.backend.searchMessages(query).then(function (hits) {
+      var partialNote = hits && hits.partial
+        ? '<div class="search-empty">Some places could not be read just now, so this list may be short.</div>'
+        : '';
       if (!hits.length) { box.innerHTML = '<div class="search-empty">No messages match “' + esc(query) + '”.</div>'; return; }
-      box.innerHTML = hits.map(function (m) {
+      box.innerHTML = partialNote + hits.map(function (m) {
         var where = m.place === 'dm' ? (m.otherName || 'Private chat') : 'Public room';
         return '<button type="button" class="search-hit" data-id="' + esc(m.id) + '" data-place="' + esc(m.place || 'room') + '"' +
           (m.place === 'dm' ? ' data-conv="' + esc(m.conv) + '" data-uid="' + esc(m.otherUid) + '" data-name="' + esc(m.otherName || '') + '"' : '') + '>' +
@@ -5548,6 +5674,10 @@
           '<span>' + esc(snippet(m.text || '[' + (m.media ? m.media.kind : 'message') + ']', 90)) + '</span>' +
           '<span class="t">' + esc(formatTime(m.createdAt)) + '</span></button>';
       }).join('');
+    }).catch(function () {
+      /* the read failed. "No messages match" is a different sentence, and it
+         must not be used to cover for a read that never happened. */
+      box.innerHTML = '<div class="search-empty">The search could not read the room just now. That is not an empty result — try again.</div>';
     });
   }
 
@@ -6592,6 +6722,7 @@
     $$('#attachMenu button').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var kind = btn.getAttribute('data-kind');
+        if (kind === 'record') { openRecorder(); return; }
         $('#attachMenu').hidden = true;
         if (kind === 'whisper') {
           hintOnce('whisper', window.NokvethI18n.t('hint.whisper'), btn);

@@ -591,6 +591,9 @@
     'Set an app lock': 'اقفل التطبيق',
     'Use six digits.': 'استخدم 6 أرقام.',
     'A new version is ready. It opens the next time you come back.': 'فيه نسخة جديدة جاهزة. هتفتح أول ما ترجع تاني.',
+
+    'Some places could not be read just now, so this list may be short.': 'فيه حتت متقرتش دلوقتي، فالقايمة دي ممكن تكون ناقصة.',
+    'The search could not read the room just now. That is not an empty result — try again.': 'البحث مقدرش يقرا الروم دلوقتي. ده مش معناه إن مفيش نتايج — جرّب تاني.',
     'The two PINs do not match.': 'الرقمين مش زي بعض.',
     'Wrong PIN.': 'الرقم غلط.',
     'Fingerprint unlock is on.': 'فتح بالبصمة شغال.',

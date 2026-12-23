@@ -11,7 +11,7 @@
      stop it here first, in the person's own language. */
   var LIMITS = {
     imageMB: 10,
-    videoMB: 100,
+    videoMB: 200,
     fileMB: 10,
     videoSeconds: 180,
     imageEdge: 1600,      /* longest side after compression */
@@ -236,6 +236,23 @@
     return real === expected;
   }
 
+  /* the Worker signs the upload and keeps the Cloudinary secret. Until it has
+     one, /sign answers sign_missing and the old preset is used, so the page
+     never breaks in the gap between this build and the secret being set. */
+  function signUpload(cfg, opts) {
+    var worker = (window.NOKVETH_CONFIG && window.NOKVETH_CONFIG.worker && window.NOKVETH_CONFIG.worker.endpoint) || '';
+    if (!worker) return Promise.resolve(null);
+    var token = typeof opts.token === 'function' ? opts.token() : opts.token;
+    return Promise.resolve(token).then(function (t) {
+      if (!t) return null;
+      return fetch(String(worker).replace(/\/+$/, '') + '/sign', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t },
+        body: JSON.stringify({ folder: opts.folder || 'nokveth' })
+      }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    }).catch(function () { return null; });
+  }
+
   function uploader(file, opts) {
     opts = opts || {};
     var cfg = (window.NOKVETH_CONFIG && window.NOKVETH_CONFIG.cloudinary) || {};
@@ -303,8 +320,6 @@
       };
       var form = new FormData();
       form.append('file', file);
-      form.append('upload_preset', preset);
-      if (opts.folder) form.append('folder', opts.folder);
       sniffKind(file).then(function (real) {
         if (aborted) return;
         if (!bytesAgree(real, kindOf(file))) {
@@ -313,7 +328,21 @@
             : 'That file is not the kind its name says. Pick another one.'));
           return;
         }
-        xhr.send(form);
+        /* a signed upload carries the Worker's signature instead of the open
+           preset: same request, same progress, only the credential changes */
+        return signUpload(cfg, opts).then(function (sig) {
+          if (aborted) return;
+          if (sig && sig.signature) {
+            form.append('api_key', sig.apiKey);
+            form.append('timestamp', String(sig.timestamp));
+            form.append('folder', sig.folder);
+            form.append('signature', sig.signature);
+          } else {
+            form.append('upload_preset', preset);
+            if (opts.folder) form.append('folder', opts.folder);
+          }
+          xhr.send(form);
+        });
       }).catch(function () {
         if (!aborted) xhr.send(form);
       });

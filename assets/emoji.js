@@ -67,6 +67,23 @@
     var a = P.allows('emojiCustom', tier);
     return a == null ? true : !!a;
   }
+
+  /* the same gate for the other two tabs: emoji (every tile animates) and the
+     GIF tab. Both are rows on the owner's plans table, in Free by default. */
+  function tabAllowed(key) {
+    var P = window.NokvethPlans;
+    if (!P || typeof P.allows !== 'function') return true;
+    var tier = (typeof window.NokvethTier === 'function') ? window.NokvethTier() : 'free';
+    var a = P.allows(key, tier);
+    return a == null ? true : !!a;
+  }
+  function tabPlanName(key) {
+    var c = window.NOKVETH_PLANS_CFG;
+    var row = c && c.flags && c.flags[key];
+    if (!row) return 'Pro';
+    if (row.free) return '';
+    return row.pro ? 'Pro' : 'Max';
+  }
   var IMG = 'assets/emoji/';
   var RECENT_KEY = 'nok_emoji_recent_v1';
   /* GIPHY key comes from the site config (window.NOK_GIPHY_KEY in config.js).
@@ -245,6 +262,19 @@
     var scroll = box.querySelector('.emoji-scroll');
     var search = box.querySelector('.emoji-search input');
     var switchEl = box.querySelector('.emoji-switch');
+    /* a tab he moved out of Free keeps its button and wears the plan's name,
+       so nobody taps a tab that will only refuse */
+    function paintTabLocks() {
+      ['emoji', 'gif'].forEach(function (key) {
+        var b = switchEl.querySelector('[data-sw="' + key + '"]');
+        if (!b) return;
+        var on = tabAllowed(key);
+        b.classList.toggle('locked', !on);
+        if (on) b.removeAttribute('data-lock');
+        else b.setAttribute('data-lock', tabPlanName(key) || 'Pro');
+      });
+    }
+    paintTabLocks();
     /* which of the three is open; activeTab follows it so the GIF code and the
        Nokveth refresh keep asking the same question they always asked */
     var TOP = 'emoji';
@@ -668,6 +698,8 @@
       add.title = 'إيموجي جديد من صورة';
       add.innerHTML = '+';
       g.appendChild(add);
+      /* the maker is the plans table's cutout row */
+      if (window.NOKVETH_MARK_PLAN_LOCK) window.NOKVETH_MARK_PLAN_LOCK(add, 'cutout', 'free');
       sec.appendChild(g);
       return sec;
     }
@@ -834,6 +866,18 @@
       });
       search.value = '';
       scroll.scrollTop = 0;
+      if (top === 'gif' && !tabAllowed('gif')) {
+        gifMessage('الـGIF في باقة أعلى. اطلبها من المالك وهو بيفتحها لحسابك.');
+        return;
+      }
+      if (top === 'emoji' && !tabAllowed('emoji')) {
+        gifMessage('الإيموجيز المتحركة في باقة أعلى. اطلبها من المالك وهو بيفتحها لحسابك.');
+        /* the note is the emoji section, not the gif one: the scroll spy reads
+           this attribute to say which tab is on screen */
+        var note = scroll.querySelector('[data-sec="gif"]');
+        if (note) note.setAttribute('data-sec', 'emoji');
+        return;
+      }
       if (top === 'sticker') buildStickers();
       else if (top === 'gif') paintGifs('');
       else buildEmoji();

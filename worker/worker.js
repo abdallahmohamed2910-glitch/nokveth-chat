@@ -33,7 +33,13 @@ const DEFAULTS = {
   FIREBASE_PROJECT_ID: 'nokveth-chat',
   OWNER_UID: 'PFs2SwBkwGOUlOq1bmOnMzRZH8G2',
   VAPID_SUB: 'mailto:noreply@nokveth.podu.dev',
-  ALLOWED_ORIGIN: 'https://nokveth.podu.dev'
+  ALLOWED_ORIGIN: 'https://nokveth.podu.dev',
+  /* the Cloudinary account the uploads go to. The secret is a Worker secret,
+     never a file in this repo: without it /sign answers sign_missing and the
+     page falls back to the old preset. */
+  CLOUDINARY_CLOUD: 'e1d5n0vi',
+  CLOUDINARY_API_KEY: '',
+  CLOUDINARY_API_SECRET: ''
 };
 
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -65,6 +71,13 @@ function unb64u(str) {
 }
 
 function utf8(str) { return new TextEncoder().encode(str); }
+
+/* Cloudinary signs with SHA-1 over the parameters it will receive, sorted by
+   name, followed by the API secret. The secret never leaves this Worker. */
+async function sha1hex(str) {
+  const d = await crypto.subtle.digest('SHA-1', utf8(str));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 async function sha256hex(str) {
   const d = await crypto.subtle.digest('SHA-256', utf8(str));
@@ -516,6 +529,21 @@ async function underNotifyLimit(env, uid) {
   return true;
 }
 
+/* a person uploads a handful of files in an evening, not a thousand: the
+   signature is minted here so the secret stays here, and it is minted for
+   somebody who is signed in, a few times an hour */
+const SIGN_LIMIT = 40;
+const SIGN_WINDOW = 10 * 60 * 1000;
+
+async function underSignLimit(env, uid) {
+  const bucket = 'sign:' + uid + ':' + Math.floor(Date.now() / SIGN_WINDOW);
+  const raw = await env.SUBS.get(bucket);
+  const used = parseInt(raw || '0', 10) || 0;
+  if (used >= SIGN_LIMIT) return false;
+  await env.SUBS.put(bucket, String(used + 1), { expirationTtl: 900 });
+  return true;
+}
+
 async function subsOf(env, uid) {
   const list = await env.SUBS.list({ prefix: 'sub:' + uid + ':', limit: 50 });
   const out = [];
@@ -871,6 +899,25 @@ export default {
         const who = await verifyIdToken(bearer(request), env);
         const subs = await subsOf(env, who.uid);
         return json({ ok: true, uid: who.uid, devices: subs.length }, 200, cors);
+      }
+
+      /* the upload signature: Cloudinary's API secret lives here as a Worker
+         secret, and the page only ever receives one signature for one upload.
+         Without this, the unsigned preset let anybody upload into the account. */
+      if (request.method === 'POST' && route === '/sign') {
+        const who = await verifyIdToken(bearer(request), env);
+        if (!(await underSignLimit(env, who.uid))) return json({ error: 'too_many' }, 429, cors);
+        const c = cfgOf(env);
+        if (!c.CLOUDINARY_API_SECRET || !c.CLOUDINARY_API_KEY || !c.CLOUDINARY_CLOUD) {
+          return json({ error: 'sign_missing' }, 503, cors);
+        }
+        const body = await readJson(request);
+        const timestamp = Math.floor(Date.now() / 1000);
+        const folder = String(body.folder || 'nokveth').replace(/[^A-Za-z0-9_\/-]/g, '').slice(0, 60) || 'nokveth';
+        const params = { folder, timestamp };
+        const toSign = Object.keys(params).sort().map((k) => k + '=' + params[k]).join('&');
+        const signature = await sha1hex(toSign + c.CLOUDINARY_API_SECRET);
+        return json({ cloud: c.CLOUDINARY_CLOUD, apiKey: c.CLOUDINARY_API_KEY, timestamp, folder, signature }, 200, cors);
       }
 
       if (request.method === 'POST' && route === '/notify') {

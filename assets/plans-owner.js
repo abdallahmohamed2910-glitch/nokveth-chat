@@ -77,6 +77,12 @@
     /* the maker: cutting a photo out of its background for a sticker or emoji */
     { g: 'Messaging', gAr: 'الرسائل', k: 'cutout',
       en: 'Cutting a photo out of its background (stickers and emoji)', ar: 'قص الصورة من الخلفية (ستيكر وإيموجي)', free: true, pro: true, max: true },
+    /* the two animated things the picker already ships: the emoji tab (every
+       tile animates) and the GIF tab. Both in Free until he moves them. */
+    { g: 'Messaging', gAr: 'الرسائل', k: 'emoji',
+      en: 'Animated emoji in the picker', ar: 'الإيموجيز المتحركة في البيكر', free: true, pro: true, max: true },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'gif',
+      en: 'GIFs from the picker', ar: 'صور GIF من البيكر', free: true, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل',
       en: 'Formatting a message', ar: 'تنسيق الرسائل', free: false, pro: true, max: true },
 
@@ -142,7 +148,7 @@
     'reactions', 'calls', 'private', 'whisper', 'burn', 'contactOwner', 'pro',
     'themes', 'profile', 'palette', 'schedule',
     /* tonight's seven, all of them in Free until he moves them */
-    'summary', 'emojiCustom', 'cutout', 'mentions', 'bigReaction', 'polls', 'watch',
+    'summary', 'emojiCustom', 'cutout', 'emoji', 'gif', 'mentions', 'bigReaction', 'polls', 'watch',
     'games'];
 
   var P = {
@@ -220,6 +226,7 @@
     /* a feature that shipped after the table was last saved has to show up in
        it, or the owner could never move it: every keyed default the stored
        table does not mention is added once, with its own default columns */
+    var added = false;
     if (stored.length && !preV46) {
       var have = {};
       rows.forEach(function (r) { if (r.k) have[r.k] = true; });
@@ -235,6 +242,7 @@
         })[0];
         if (twin) {
           twin.k = d.k;
+          added = true;
           /* his ticks stay; the wording moves to tonight's only where the row
              still wears the name it shipped with */
           if (d.was && d.was.indexOf(twin.en) !== -1) twin.en = d.en;
@@ -246,9 +254,14 @@
         delete d.was;
         delete d.wasAr;
         rows.push(d);
+        added = true;
       });
     }
-    P.migrate = !!preV46;
+    /* a row that was just added or adopted is written on the next load, so the
+       flags the rules read carry it and every account is swept onto its plan's
+       column: the page he sees and the document agree without him pressing
+       anything. Only the rows that did not exist are touched. */
+    P.migrate = !!preV46 || added;
     var pr = raw.prices || {};
     function num(v, d) {
       var s = String(v == null ? '' : v).replace(/[^\d.]/g, '').slice(0, 9);

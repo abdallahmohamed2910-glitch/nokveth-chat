@@ -5505,31 +5505,86 @@ body.gal-open { overflow: hidden; }
 @keyframes watchToastIn { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes watchToastOut { to { transform: translateY(10px); opacity: 0; } }
 
-/* the provider never came: a card says so in words, with a way out */
-.embed-down {
+/* the recorder: the camera, one button, and the same upload underneath */
+.rec-modal {
+  width: min(420px, 92vw);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rec-head { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: var(--text); }
+.rec-modal video {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: 52vh;
+  background: #000;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.rec-actions { display: flex; align-items: center; gap: 12px; justify-content: center; }
+.rec-actions button {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 16px;
+}
+.rec-start { color: var(--accent); }
+.rec-stop:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.rec-actions button:disabled { opacity: .4; }
+.rec-time { font-size: 12.5px; color: var(--text-3); min-width: 40px; text-align: center; }
+
+/* expanded: the stage is a layer we own, so it can always be taken down */
+.watch-bar.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482500;
+  margin: 0;
+  border-radius: 0;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+}
+.watch-bar.expanded .watch-stage { flex: 1 1 auto; height: auto; min-height: 0; }
+.watch-bar.expanded .watch-top { background: #000; }
+body.watching { overflow: hidden; }
+
+/* the embed could not play here: the name of it, and one way to watch it */
+.embed-quiet {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 10px;
   padding: 18px;
   text-align: center;
   background: #0d0f13;
-  color: #fff;
 }
-.embed-down-title { font-size: 13.5px; font-weight: 600; }
-.embed-down-note { font-size: 12px; line-height: 1.55; color: #9aa1ad; max-width: 34ch; }
-.embed-down-open {
-  margin-top: 4px;
+.embed-quiet-title {
+  font-size: 13px;
+  color: var(--text-2);
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.embed-quiet-open {
   padding: 8px 15px;
   border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
+  border: 1px solid var(--line);
+  color: var(--text);
   font-size: 12.5px;
   text-decoration: none;
 }
+.embed-quiet-open:hover { background: var(--hover); }
 
 /* an album plays from the thin bar: the stage leaves the layout but keeps
    playing, so the room stays a room while the music runs */

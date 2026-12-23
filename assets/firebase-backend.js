@@ -1221,13 +1221,17 @@
       } catch (e) { return false; }
     }
 
+    /* a read that FAILED is not a read that found nothing. Every catch here
+       used to answer [] , so a refused or broken read reached the page as
+       "no messages match" - the same sentence a real empty result gets. */
+    var failed = false;
     var room = fs.getDocs(fs.query(fs.collection(this.db, 'messages'),
       fs.orderBy('createdAt'), fs.limitToLast(500)))
       .then(function (snap) {
         return snap.docs.map(function (d) { return self._toMessage(d); })
           .filter(hit)
           .map(function (m) { m.place = 'room'; return m; });
-      }).catch(function (err) { console.warn('[nokveth] search: room', err); return []; });
+      }).catch(function (err) { console.warn('[nokveth] search: room', err); failed = true; return []; });
 
     var dms = fs.getDocs(fs.query(fs.collection(this.db, 'conversations'),
       fs.where('members', 'array-contains', me)))
@@ -1251,14 +1255,31 @@
                   m.otherName = t.name;
                   return m;
                 });
-            }).catch(function () { return []; });
+            }).catch(function () { failed = true; return []; });
         }));
-      }).catch(function () { return []; });
+      }).catch(function () { failed = true; return []; });
 
     return Promise.all([room, dms]).then(function (both) {
-      var all = both[0].concat.apply([], both[1]);
+      /* this was both[0].concat.apply([], both[1]) - concat ran with an empty
+         array as `this`, so the room's hits were thrown away and only private
+         chats could ever survive. With no DM threads the list was [] and the
+         page said "no messages match" about a room it had just read. */
+      var all = both[0].slice();
+      (both[1] || []).forEach(function (arr) { all = all.concat(arr || []); });
       all.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-      return all.slice(0, 40);
+      var out = all.slice(0, 40);
+      if (failed) {
+        /* nothing found AND a read failed: say which one it was. Hits found
+           with a failed read: keep them, but marked, so the page can say the
+           list may be short. */
+        if (!out.length) {
+          var err = new Error('search_read_failed');
+          err.code = 'search_read_failed';
+          throw err;
+        }
+        out.partial = true;
+      }
+      return out;
     });
   };
 
