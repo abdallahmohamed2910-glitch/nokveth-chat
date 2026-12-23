@@ -3923,6 +3923,11 @@
 
   window.NOK_SEND_STICKER = sendSticker;
 
+  /* the emoji picker's GIF tab asks the Worker for GIPHY data, and the Worker
+     only answers a signed-in user: this is the one place the page hands out
+     the account's token, and it hands out nothing else. */
+  window.NOK_ID_TOKEN = function () { return state.backend.idToken(); };
+
   function processStickerImage(file) {
     return new Promise(function (resolve, reject) {
       var img = new Image();
@@ -4318,6 +4323,9 @@
     var strip = $('#uploadStrip');
     strip.hidden = true;
     strip.innerHTML = '';
+    /* a note that failed is not the pending attachment: it stays until it is
+       sent or thrown away */
+    if (failedSend) paintFailedSend();
   }
 
   function handleFile(file) {
@@ -4345,8 +4353,14 @@
           $('#input').focus();
         })
         .catch(function (err) {
-          clearPendingMedia();
-          toast(esc(friendlyError(err) || 'Upload failed.'));
+          /* the file stays too: a clip shot with the camera cannot be shot
+             again, so it waits in the strip with one button to try once more */
+          holdFailedSend({
+            file: blob,
+            label: blob.name || file.name,
+            seconds: 0,
+            retry: function () { return upload(blob); }
+          }, err);
         });
     }
 
@@ -4568,6 +4582,11 @@
       }, REC_MAX * 1000);
       $('#recording').hidden = false;
       $('#voiceBtn').classList.add('live');
+    /* a new recording is the person deciding to say it again: the old failed
+       note goes, and the strip belongs to the new one */
+    if (failedSend) { failedSend = null; stopFailedAudio(); }
+    var stripNow = $('#uploadStrip');
+    if (stripNow && !state.pendingMedia) { stripNow.hidden = true; stripNow.innerHTML = ''; }
       wireRecordDrag();
       recTimer = setInterval(function () {
         $('#recTime').textContent = formatDur((Date.now() - recStart) / 1000);
@@ -4742,31 +4761,133 @@
       if (!blob.size) return toast('The recording came out empty. Check that the microphone is allowed, then try again.');
       var ext = type.indexOf('mp4') >= 0 ? 'm4a' : type.indexOf('ogg') >= 0 ? 'ogg' : 'webm';
       var file = new File([blob], 'voice-note.' + ext, { type: type });
-      showUploadStrip('voice note', 0.3, false);
-      state.backend.uploadMedia(file, function (p) { showUploadStrip('voice note', p, false); }).then(function (media) {
-        media.kind = 'audio';
-        media.duration = Math.round(seconds);
-        if (recTranscript) media.transcript = recTranscript;
-        recTranscript = '';
-        if (target === 'room' && state.room.open) {
-          clearPendingMedia();
-          if (!roomPerm(state.room.data, 'voiceNotes')) {
-            toast('Voice notes are not allowed for you in this room.');
-            return;
-          }
-          return state.backend.sendRoomMessage(targetRoom, { text: '', media: media, replyTo: null });
-        }
-        if (target === 'dm' && targetDm.convId) {
-          clearPendingMedia();
-          return state.backend.sendDirect(targetDm.convId, targetDm.uid, { text: '', media: media, replyTo: null });
-        }
-        clearPendingMedia();
-        return state.backend.sendMessage({ text: '', media: media, replyTo: null });
-      }).catch(function (err) {
-        clearPendingMedia();
-        toast(esc(friendlyError(err) || 'Could not send the voice note.'));
+      sendVoiceNote({
+        file: file,
+        seconds: seconds,
+        transcript: recTranscript,
+        target: target,
+        roomId: targetRoom,
+        dm: targetDm
       });
+      recTranscript = '';
     }, 250);
+  }
+
+  /* ---------------- a note that has to go, or the recording is kept -------
+     Sending a voice note is two steps: the upload, then the message. Either
+     can fail - no network, a refused file, a room that says no - and the old
+     code answered with a toast and threw the recording away, so the thing he
+     had just said was gone. A note that fails now stays in the strip above
+     the composer, plays back from the phone, and goes again with one button.
+     The same holder keeps a clip from the camera, which cannot be re-shot
+     either. */
+  var failedSend = null;
+  var failedAudio = null;
+
+  function stopFailedAudio() {
+    if (failedAudio) { try { failedAudio.pause(); } catch (e) {} }
+    failedAudio = null;
+  }
+
+  function sendVoiceNote(job) {
+    stopFailedAudio();
+    if (failedSend && failedSend.job === job) failedSend = null;
+    showUploadStrip(ar() ? 'فويس نوت' : 'voice note', job.media ? 0.98 : 0.3, false);
+    var up = job.media ? Promise.resolve(job.media) : uploadWithProgress(job.file);
+    return up.then(function (media) {
+      media.kind = 'audio';
+      media.duration = Math.round(job.seconds || 0);
+      if (job.transcript) media.transcript = job.transcript;
+      job.media = media;
+      if (job.target === 'room') {
+        if (!state.room.open || state.room.id !== job.roomId) {
+          var closed = new Error('room-closed');
+          closed.code = 'room-closed';
+          throw closed;
+        }
+        if (!roomPerm(state.room.data, 'voiceNotes')) {
+          var no = new Error('voice notes are not allowed here');
+          no.code = 'permission-denied';
+          throw no;
+        }
+        return state.backend.sendRoomMessage(job.roomId, { text: '', media: media, replyTo: null });
+      }
+      if (job.target === 'dm' && job.dm && job.dm.convId) {
+        return state.backend.sendDirect(job.dm.convId, job.dm.uid, { text: '', media: media, replyTo: null });
+      }
+      return state.backend.sendMessage({ text: '', media: media, replyTo: null });
+    }).then(function () {
+      if (failedSend && failedSend.job === job) failedSend = null;
+      clearPendingMedia();
+    }).catch(function (err) {
+      holdFailedSend(job, err);
+    });
+  }
+
+  /* why it did not go, in one short line: the reason is on the screen, the
+     recording is still there, and the button says what it will do */
+  function failedWhy(err) {
+    var both = String((err && (err.code || err.name)) || '') + ' ' + String((err && err.message) || '');
+    if (navigator.onLine === false) return ar() ? 'مفيش نت — دوس إعادة لما يرجع' : 'No connection - try again when it is back';
+    if (/room-closed/i.test(both)) return ar() ? 'الروم اتقفل قبل الإرسال' : 'The room closed before it was sent';
+    if (/permission-denied|not allowed/i.test(both)) return ar() ? 'مش مسموح ترسل فويس هنا' : 'You cannot send a voice note here';
+    if (/cancelled|abort/i.test(both)) return ar() ? 'الرفع اتلغى' : 'The upload was cancelled';
+    return ar() ? 'الرفع فشل' : 'The upload failed';
+  }
+
+  function holdFailedSend(job, err) {
+    stopFailedAudio();
+    failedSend = { job: job, why: failedWhy(err) };
+    paintFailedSend();
+  }
+
+  function paintFailedSend() {
+    var strip = $('#uploadStrip');
+    if (!strip) return;
+    if (!failedSend || state.pendingMedia) {
+      strip.hidden = true;
+      strip.innerHTML = '';
+      return;
+    }
+    var job = failedSend.job;
+    var audio = String(job.file && job.file.type || '').indexOf('audio/') === 0;
+    var name = audio
+      ? (ar() ? 'فويس نوت' : 'Voice note') + (job.seconds ? ' · ' + formatDur(Math.round(job.seconds)) : '')
+      : (job.label || (ar() ? 'مرفق' : 'Attachment'));
+    strip.hidden = false;
+    strip.innerHTML =
+      '<div class="up-top"><span class="up-name"><strong>' + esc(name) + '</strong></span>' +
+        '<span class="up-pct up-fail">' + (ar() ? 'مش اتبعت' : 'not sent') + '</span></div>' +
+      '<span class="up-meta">' + esc(failedSend.why) + '</span>' +
+      '<div class="up-note-row">' +
+        (audio ? '<button type="button" class="up-note-btn" id="noteHear" aria-label="' + (ar() ? 'اسمع التسجيل' : 'Play the recording') + '">▶</button>' : '') +
+        '<button type="button" class="up-note-btn go" id="noteRetry">' + (ar() ? 'إعادة الإرسال' : 'Send again') + '</button>' +
+        '<button type="button" class="up-note-btn" id="noteDrop" aria-label="' + (ar() ? 'امسح التسجيل' : 'Discard') + '">✕</button>' +
+      '</div>';
+    var hear = $('#noteHear');
+    if (hear) hear.addEventListener('click', function () {
+      if (failedAudio) { stopFailedAudio(); hear.textContent = '▶'; return; }
+      try {
+        failedAudio = new Audio(URL.createObjectURL(job.file));
+        hear.textContent = '❚❚';
+        failedAudio.onended = function () { hear.textContent = '▶'; failedAudio = null; };
+        failedAudio.play().catch(function () { hear.textContent = '▶'; stopFailedAudio(); });
+      } catch (e) { stopFailedAudio(); }
+    });
+    var retry = $('#noteRetry');
+    if (retry) retry.addEventListener('click', function () {
+      var again = failedSend && failedSend.job;
+      if (!again) return;
+      stopFailedAudio();
+      if (again.retry) return again.retry(again);
+      return sendVoiceNote(again);
+    });
+    var drop = $('#noteDrop');
+    if (drop) drop.addEventListener('click', function () {
+      stopFailedAudio();
+      failedSend = null;
+      clearPendingMedia();
+    });
   }
 
   /* ---------------- direct messages ---------------- */

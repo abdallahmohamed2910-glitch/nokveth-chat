@@ -91,15 +91,39 @@
   var GIPHY_KEY = String(window.NOK_GIPHY_KEY || '').trim();
   /* a same-origin route on the Worker keeps the key server-side; when the page
      publishes one it is used instead of talking to GIPHY directly */
-  var GIPHY_PROXY = String(window.NOK_GIPHY_PROXY || '').trim();
+  var GIPHY_PROXY = String(window.NOK_GIPHY_PROXY ||
+    'https://nokveth-push.abdallah-mohamed2910.workers.dev/giphy').trim();
   var GIPHY = 'https://api.giphy.com/v1/gifs/';
   function gifUrl(path, qs) {
     if (GIPHY_PROXY) {
-      var base = GIPHY_PROXY.replace(/\/$/, '');
-      return base + '/' + path + '?' + qs;
+      var base = GIPHY_PROXY.replace(/\/+$/, '');
+      var q = String(qs || '').replace(/(^|&)api_key=[^&]*/g, '').replace(/^&+|&+$/g, '');
+      return base + '/' + path + (q ? '?' + q : '');
     }
     return GIPHY + path + '?api_key=' + encodeURIComponent(GIPHY_KEY) + (qs ? '&' + qs : '');
   }
+  /* the Worker holds the key; the page has to hand over the signed-in user's
+     token, and without one the tab says so instead of showing an error */
+  function gifToken() {
+    if (typeof window.NOK_ID_TOKEN === 'function') {
+      try { return Promise.resolve(window.NOK_ID_TOKEN()); } catch (e) { return Promise.reject(e); }
+    }
+    return Promise.reject(new Error('no_token'));
+  }
+  function gifGet(path, qs) {
+    if (!GIPHY_PROXY) {
+      return fetch(gifUrl(path, qs)).then(function (r) { return r.json(); });
+    }
+    return gifToken().then(function (t) {
+      return fetch(gifUrl(path, qs), { headers: { Authorization: 'Bearer ' + t } })
+        .then(function (r) {
+          if (r.status === 401) throw new Error('no_token');
+          if (!r.ok) throw new Error('giphy_' + r.status);
+          return r.json();
+        });
+    });
+  }
+  function gifReady() { return !!(GIPHY_PROXY || GIPHY_KEY); }
   var gifCache = {}, activeTab = 'recent';
   var MAX_RECENT = 20;
   var TAB_ICON = {
@@ -489,9 +513,10 @@
       while (gifBusy < 3 && gifQueue.length) {
         (function (job) {
           gifBusy++;
-          fetch(gifUrl('search', 'q=' + encodeURIComponent(job.q) + '&limit=' + job.n + '&rating=pg-13&lang=ar'))
-            .then(function (r) { return r.json(); })
-            .then(function (j) { job.cb((j && j.data) || []); })
+          var gp = (job.q === 'trending')
+            ? gifGet('trending', 'limit=' + job.n + '&rating=pg-13')
+            : gifGet('search', 'q=' + encodeURIComponent(job.q) + '&limit=' + job.n + '&rating=pg-13');
+          gp.then(function (j) { job.cb((j && j.data) || []); })
             .catch(function () { job.cb([]); })
             .then(function () { gifBusy--; pumpGifs(); });
         })(gifQueue.shift());
@@ -558,13 +583,13 @@
           scroll.appendChild(gifGrid(gifCache[key]));
           return;
         }
-        if (!GIPHY_KEY) {
+        if (!gifReady()) {
           gifMessage('تصنيف الـGIF جاهز — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيف يشتغل من غير أي تعديل تاني.');
           return;
         }
         gifMessage('بيحمّل…');
-        fetch(gifUrl('search', 'limit=30&rating=pg-13&lang=ar&q=' + encodeURIComponent(q)))
-          .then(function (r) { return r.json(); }).then(function (j) {
+        gifGet('search', 'limit=30&rating=pg-13&q=' + encodeURIComponent(q))
+          .then(function (j) {
             var list = (j && j.data) || [];
             gifCache[key] = list;
             if (activeTab !== 'gif') return;
@@ -577,19 +602,24 @@
           });
         return;
       }
-      if (!GIPHY_KEY) {
+      if (!gifReady()) {
         gifMessage('صور متحركة GIF — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيفات تظهر هنا، كل تصنيف تحت كلمته، في نفس القائمة.');
         return;
       }
       if (gifCats) { paintCatList(); return; }
       gifMessage('بيحمّل…');
-      fetch(gifUrl('categories', ''))
-        .then(function (r) { return r.json(); }).then(function (j) {
+      gifGet('categories', 'limit=14')
+        .then(function (j) {
           gifCats = ((j && j.data) || []).slice(0, 14);
           if (activeTab !== 'gif') return;
           paintCatList();
-        }).catch(function () {
-          if (activeTab === 'gif') gifMessage('مش قادر أوصل لـGIPHY دلوقتي');
+        }).catch(function (err) {
+          if (activeTab !== 'gif') return;
+          if (err && err.message === 'no_token') {
+            gifMessage('صور متحركة GIF محتاجة تسجيل دخول — المفتاح محفوظ على السيرفر، والصفحة لازم تبعت توكن الحساب مع الطلب.');
+            return;
+          }
+          gifMessage('مش قادر أوصل لـGIPHY دلوقتي');
         });
     }
 

@@ -4514,6 +4514,17 @@ body.pl-open { overflow: hidden; }
   background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer;
 }
 #uploadStrip .up-cancel:hover { color: var(--text); border-color: var(--accent-line); }
+/* a send that failed: the reason, and the recording kept where it can be heard
+   and sent again. Nothing here is a dead end. */
+#uploadStrip .up-fail { color: var(--accent); }
+#uploadStrip .up-note-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#uploadStrip .up-note-btn {
+  padding: 6px 12px; border-radius: 9px; border: 1px solid var(--line);
+  background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer;
+}
+#uploadStrip .up-note-btn:hover { color: var(--text); border-color: var(--accent-line); }
+#uploadStrip .up-note-btn.go { color: var(--text); font-weight: 600; border-color: var(--accent-line); background: var(--accent-soft); }
+#uploadStrip .up-note-btn:first-child { min-width: 34px; }
 @media (max-width: 420px) {
   #uploadStrip .up-meta { font-size: 10.5px; }
   #uploadStrip .up-cancel { padding: 5px 9px; font-size: 11.5px; }

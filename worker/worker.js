@@ -12,6 +12,8 @@
  *                    it is for (kind "test" wakes only the caller)
  *   POST   /summary  read the room since a moment and write the recap into the
  *                    caller's own inbox (needs GEMINI_API_KEY; see below)
+ *   GET    /giphy/…  search, trending and categories for the GIF tab, with
+ *                    GIPHY's key kept here (needs GIPHY_API_KEY)
  *
  * No secret of the owner's is used anywhere. The Firebase ID token the client
  * already holds is checked against Google's public signing keys, and the
@@ -39,7 +41,11 @@ const DEFAULTS = {
      page falls back to the old preset. */
   CLOUDINARY_CLOUD: 'e1d5n0vi',
   CLOUDINARY_API_KEY: '',
-  CLOUDINARY_API_SECRET: ''
+  CLOUDINARY_API_SECRET: '',
+  /* the GIF tab: GIPHY's key stays here, the page only ever sees GIPHY's own
+     JSON. Without it /giphy answers giphy_key_missing and the tab keeps
+     telling the reader it needs a key. */
+  GIPHY_API_KEY: ''
 };
 
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -918,6 +924,42 @@ export default {
         const toSign = Object.keys(params).sort().map((k) => k + '=' + params[k]).join('&');
         const signature = await sha1hex(toSign + c.CLOUDINARY_API_SECRET);
         return json({ cloud: c.CLOUDINARY_CLOUD, apiKey: c.CLOUDINARY_API_KEY, timestamp, folder, signature }, 200, cors);
+      }
+
+      /* the GIF tab's proxy: GIPHY's key stays here and the page gets GIPHY's
+         own JSON back unchanged, so the client needs no translation layer.
+         Three calls, the same three the tab makes:
+           GET /giphy/search?q=&limit=&offset=&rating=&lang=
+           GET /giphy/trending?limit=&offset=&rating=
+           GET /giphy/categories?limit=
+         Every one of them needs the caller's Firebase ID token. */
+      if (request.method === 'GET' && (route === '/giphy' || route.indexOf('/giphy/') === 0)) {
+        const who = await verifyIdToken(bearer(request), env);
+        const c = cfgOf(env);
+        if (!c.GIPHY_API_KEY) return json({ error: 'giphy_key_missing' }, 503, cors);
+        const sub = route.replace(/^\/giphy\/?/, '');
+        const which = sub === '' ? 'trending' : sub;
+        if (which !== 'search' && which !== 'trending' && which !== 'categories') {
+          return json({ error: 'bad_kind' }, 400, cors);
+        }
+        if (which === 'search' && !String(url.searchParams.get('q') || '').trim()) {
+          return json({ error: 'no_q' }, 400, cors);
+        }
+        const up = new URL('https://api.giphy.com/v1/gifs/' + which);
+        up.searchParams.set('api_key', c.GIPHY_API_KEY);
+        const pass = which === 'categories' ? ['limit', 'offset'] : ['q', 'limit', 'offset', 'rating', 'lang'];
+        for (const k of pass) {
+          const v = url.searchParams.get(k);
+          if (v) up.searchParams.set(k, String(v).slice(0, 120));
+        }
+        if (!up.searchParams.get('limit')) up.searchParams.set('limit', which === 'categories' ? '12' : '30');
+        if (which !== 'categories' && !up.searchParams.get('rating')) up.searchParams.set('rating', 'pg-13');
+        const g = await fetch(up.toString(), { headers: { accept: 'application/json' } });
+        const text = await g.text();
+        return new Response(text, {
+          status: g.status,
+          headers: Object.assign({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, cors)
+        });
       }
 
       if (request.method === 'POST' && route === '/notify') {

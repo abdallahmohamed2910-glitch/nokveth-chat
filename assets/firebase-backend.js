@@ -1892,6 +1892,15 @@
   };
   var FILE_BLOCKED_EXT = /\.(html?|xhtml|svg|js|mjs|php|exe|sh|bat)$/i;
 
+  /* a browser names the codec along with the type it hands over:
+     a recorded voice note on Android arrives as "audio/webm;codecs=opus", and
+     a phone's clip as "video/mp4;codecs=avc1". The codec is not part of what
+     the file is, and matching the whole string against the list above refused
+     every one of them, so the list is matched against the bare type. */
+  function baseType(t) {
+    return String(t || '').toLowerCase().split(';')[0].trim();
+  }
+
   function uploadKind(file) {
     var t = String((file && file.type) || '');
     if (t.indexOf('image/') === 0) return 'image';
@@ -1909,7 +1918,7 @@
         Math.round((UPLOAD_LIMITS[kind] || UPLOAD_LIMITS.file) / (1024 * 1024)) + ' MB.';
     }
     var allowed = UPLOAD_TYPES[kind];
-    if (allowed && allowed.indexOf(String(file.type || '').toLowerCase()) < 0) {
+    if (allowed && allowed.indexOf(baseType(file.type)) < 0) {
       return 'That kind of file is not allowed here.';
     }
     if (kind === 'file' && FILE_BLOCKED_EXT.test(String(file.name || ''))) {
