@@ -273,9 +273,19 @@
     if (m.admin) return 'max';
     return m.tier === 'pro' || m.tier === 'max' ? m.tier : 'free';
   }
+  /* V52 — the plan's own row, when the owner has one. The rules read the same
+     row when a table is opened, joined or moved, so a card that says "play"
+     has to be one the server will accept. A table the plans page does not
+     mention yet answers null, which is "keep the old rule". */
+  function planAllowsGames() {
+    if (!window.NokvethPlans || !window.NokvethPlans.allows) return null;
+    try { return window.NokvethPlans.allows('games', myTier()); } catch (e) { return null; }
+  }
+
   function canPlay(game) {
     var tier = tierOf(game.id, cfgCache);
     if (tier === 'off') return false;
+    if (game.mode === 'online' && planAllowsGames() === false) return false;
     if (tier === 'free') return true;
     return myTier() === 'pro' || myTier() === 'max';
   }
@@ -325,7 +335,10 @@
         '<span class="g-mode-t">' + esc(t('Play against the computer')) + '</span>' +
         '<span class="g-mode-s">' + esc(t('You and the machine, right now')) + '</span>' +
       '</button>';
-    if (max > 2) {
+    /* a table is a plan feature: when the row says this plan has no games,
+       the machine is still there and the table is not offered */
+    var tables = planAllowsGames() !== false;
+    if (max > 2 && tables) {
       /* three or four at one table: the count is the choice */
       for (var n = 2; n <= max; n++) {
         ways += '<button type="button" class="g-mode" data-mode="member" data-seats="' + n + '">' +
@@ -334,12 +347,15 @@
           '<span class="g-mode-s">' + esc(n === 2 ? t('Play with a member') : t('You and') + ' ' + (n - 1) + ' ' + t('members, each gets an invite')) +
         '</button>';
       }
-    } else {
+    } else if (tables) {
       ways += '<button type="button" class="g-mode" data-mode="member">' +
           '<span class="g-mode-n">2</span>' +
           '<span class="g-mode-t">' + esc(t('Play with a member')) + '</span>' +
           '<span class="g-mode-s">' + esc(t('Pick someone, they get an invite')) + '</span>' +
         '</button>';
+    }
+    if (!tables) {
+      ways += '<p class="g-hint">' + esc(t('This game comes with Pro.')) + '</p>';
     }
     var h = shell(t(g.name), '<div class="g-modes">' + ways + '</div>');
     h.querySelectorAll('[data-mode]').forEach(function (b) {

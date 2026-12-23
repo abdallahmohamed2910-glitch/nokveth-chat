@@ -181,6 +181,18 @@ var MAX_VIDEO = 4;
     S.callsUnsub = backend().watchMyCalls(onCalls);
   }
 
+  /* say no to a ring this device will not take: no permission on the account,
+     or already in another call. `endedBy` has to be the name the rules know —
+     they refuse any other value — and the write is caught because a refusal
+     here must never reach the console as an unhandled rejection. */
+  function decline(callId) {
+    if (!callId) return;
+    try {
+      var job = backend().updateCall(callId, { state: 'declined', endedAt: Date.now(), endedBy: myName() });
+      if (job && job.catch) job.catch(function () {});
+    } catch (e) {}
+  }
+
   function onCalls(list) {
     if (!session()) return;
     var now = Date.now();
@@ -189,7 +201,7 @@ var MAX_VIDEO = 4;
     if (!allowed()) {
       list.forEach(function (c) {
         if (c.state === 'ringing' && same(c.calleeUid, myUid())) {
-          try { backend().updateCall(c.id, { state: 'declined', endedAt: Date.now(), endedBy: 'busy' }); } catch (e) {}
+          decline(c.id);
         }
         if (c.state === 'active' && c.invited && c.invited[myUid()]) {
           var inv = Object.assign({}, c.invited);
@@ -219,7 +231,7 @@ var MAX_VIDEO = 4;
          sees it end straight away */
       ringing.forEach(function (c) {
         if (S.callId === c.id) return;
-        try { backend().updateCall(c.id, { state: 'declined', endedAt: Date.now(), endedBy: 'busy' }); } catch (e) {}
+        decline(c.id);
       });
       return;
     }

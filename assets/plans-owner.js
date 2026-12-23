@@ -118,7 +118,11 @@
 
     { g: 'Games', gAr: 'الألعاب',
       en: 'Solo games: 2048, Snake, Sudoku, Jigsaw and more', ar: 'ألعاب فردية: 2048، ثعبان، سودوكو، بازل وغيرها', free: true, pro: true, max: true },
-    { g: 'Games', gAr: 'الألعاب',
+    /* the online games: this row is the one the Firestore rules read when a
+       table is opened, joined or moved, so it is the gate itself and not a
+       label. Its ticks are the gate the site already had (Free has the solo
+       games, Pro and above get the tables), and the owner moves them here. */
+    { g: 'Games', gAr: 'الألعاب', k: 'games',
       en: 'Games for two, turn by turn', ar: 'ألعاب لاتنين بالدور', free: false, pro: true, max: true },
     { g: 'Games', gAr: 'الألعاب',
       en: 'The bigger games: chess, cards, crossword', ar: 'الألعاب الكبيرة: شطرنج، كوتشينة، كلمات متقاطعة', free: false, pro: true, max: true },
@@ -138,7 +142,8 @@
     'reactions', 'calls', 'private', 'whisper', 'burn', 'contactOwner', 'pro',
     'themes', 'profile', 'palette', 'schedule',
     /* tonight's seven, all of them in Free until he moves them */
-    'summary', 'emojiCustom', 'cutout', 'mentions', 'bigReaction', 'polls', 'watch'];
+    'summary', 'emojiCustom', 'cutout', 'mentions', 'bigReaction', 'polls', 'watch',
+    'games'];
 
   var P = {
     api: null,          /* the backend */

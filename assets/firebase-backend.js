@@ -1975,11 +1975,13 @@
     var fs = this._fs;
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     var r = row || {};
+    var members = (r.members || []).slice(0, 12).map(function (u) { return String(u || '').slice(0, 128); });
+    if (this.session.uid && members.indexOf(this.session.uid) === -1) members.push(this.session.uid);
     var data = {
       callId: String(r.callId || '').slice(0, 64),
       kind: r.kind === 'room' ? 'room' : 'direct',
       mode: r.mode === 'video' ? 'video' : 'audio',
-      members: (r.members || []).slice(0, 12).map(function (u) { return String(u || '').slice(0, 128); }),
+      members: members,
       names: (r.names || []).slice(0, 12).map(function (n) { return String(n || '').slice(0, 64); }),
       by: this.session.uid,
       byName: this.session.name,

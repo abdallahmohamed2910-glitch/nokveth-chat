@@ -244,6 +244,13 @@ service cloud.firestore {
     function planOr(name, level) {
       return planKnown() ? planOn(name) : tierAtLeast(level);
     }
+    /* V52 — a feature whose row the saved table does not mention yet stays
+       open. The client reads the same table and treats a missing row as "the
+       old rule", and the Plans page adds the row on its next save; this keeps
+       a publish from taking a feature away in the hours between. */
+    function planOnOrUnlisted(name) {
+      return !planKnown() || !(name in planFlags()) || planOn(name);
+    }
     /* calls were Pro Max; with a table they are whatever its row says */
     function callsOrTier() {
       return planKnown() ? false : tierAtLeast('max');
@@ -1369,6 +1376,7 @@ service cloud.firestore {
       allow list: if false;
 
       allow create: if member()
+        && planOnOrUnlisted('games')
         && request.resource.data.keys().hasOnly(['hostUid', 'kind', 'players', 'turn',
              'status', 'winner', 'state', 'createdAt', 'updatedAt'])
         && request.resource.data.hostUid == request.auth.uid
@@ -1384,7 +1392,7 @@ service cloud.firestore {
         && request.resource.data.createdAt is int
         && request.resource.data.updatedAt is int;
 
-      allow update: if member() && (
+      allow update: if member() && planOnOrUnlisted('games') && (
         /* a seat at a waiting table, one person at a time, up to four */
         (resource.data.status == 'waiting'
           && request.auth.uid != resource.data.hostUid
