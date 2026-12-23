@@ -5272,6 +5272,7 @@ body.gal-open { overflow: hidden; }
 .yt-play:hover { background: var(--hover); border-color: var(--accent-line); }
 .yt-tri { color: var(--accent); font-size: 11px; }
 .yt-open { font-size: 12px; color: var(--text-3); text-decoration: none; }
+.yt-hint { font-size: 11px; color: var(--text-3); }
 .yt-open:hover { color: var(--accent); }
 
 /* the bar sits above the composer, so the room keeps talking while it plays */
@@ -5418,3 +5419,146 @@ body.gal-open { overflow: hidden; }
 @media (max-width: 420px) {
   #summaryBtn { display: none; }
 }
+/* ---------- watch together: the strip, the notice, the editor ------------- */
+
+/* a thin line at the top of the room: what is on, and who is driving. The
+   player itself belongs only to whoever chose to watch. */
+.watch-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 14px;
+  border: none;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.watch-strip:hover { background: var(--hover); color: var(--text); }
+.watch-strip-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-strip-go { color: var(--accent); font-size: 11px; }
+
+/* a message that lands while the picture is up */
+.watch-toast {
+  position: fixed;
+  inset-inline: 12px;
+  bottom: 18px;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(12, 14, 18, .88);
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
+  animation: watchToastIn .22s ease both;
+}
+.watch-toast strong { font-size: 12px; color: #ffb3ba; margin-inline-end: 6px; }
+.watch-toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-toast.leaving { animation: watchToastOut .3s ease forwards; }
+@keyframes watchToastIn { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes watchToastOut { to { transform: translateY(10px); opacity: 0; } }
+
+/* the provider never came: a card says so in words, with a way out */
+.embed-down {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 18px;
+  text-align: center;
+  background: #0d0f13;
+  color: #fff;
+}
+.embed-down-title { font-size: 13.5px; font-weight: 600; }
+.embed-down-note { font-size: 12px; line-height: 1.55; color: #9aa1ad; max-width: 34ch; }
+.embed-down-open {
+  margin-top: 4px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+/* an album plays from the thin bar: the stage leaves the layout but keeps
+   playing, so the room stays a room while the music runs */
+.watch-bar.music .watch-stage {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+}
+.watch-bar.music #watchFull { display: none; }
+
+/* full screen: the frame fills the screen, the bar goes with it */
+.watch-stage:fullscreen { height: 100vh; background: #000; }
+
+/* cinematic: the picture fills the frame instead of sitting in a letterbox,
+   and the controls leave the screen when nobody is touching it */
+.watch-stage:fullscreen video { object-fit: cover; }
+.watch-stage:fullscreen .fs-controls {
+  position: absolute;
+  inset-inline: 0;
+  top: 10px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding-inline: 12px;
+  z-index: 2147482000;
+  transition: opacity .25s ease;
+}
+.watch-stage:fullscreen.idle .fs-controls { opacity: 0; pointer-events: none; }
+.watch-stage:fullscreen .fs-controls button {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  background: rgba(10, 12, 16, .55);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.watch-stage:fullscreen iframe, .watch-stage:fullscreen > div:not(.watch-toast) { height: 100vh; }
+/* a line that lands while the picture is up stays a line over the picture:
+   the fullscreen stage stretches its children to the screen, and the notice
+   is not one of them */
+.watch-stage:fullscreen .watch-toast {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 18px;
+  height: auto;
+  z-index: 2147483000;
+}
+
+/* the editor the strip opens */
+.wq-now { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.wq-now-text { display: flex; flex-direction: column; min-width: 0; }
+.wq-now-text strong { font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wq-now-text span { font-size: 11.5px; color: var(--text-3); }
+.wq-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.wq-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.wq-row { display: flex; align-items: center; gap: 7px; padding: 6px 2px; border-top: 1px solid var(--line-soft); }
+.wq-name { flex: 1; font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wq-row button {
+  width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line-soft);
+  background: transparent; color: var(--text-2); font-size: 11px; line-height: 1;
+}
+.wq-row button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.wq-row button:disabled { opacity: .35; }
+.wq-empty { font-size: 12px; color: var(--text-3); padding: 10px 4px; }

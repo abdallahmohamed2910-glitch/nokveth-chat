@@ -1544,14 +1544,39 @@ service cloud.firestore {
         return signedIn() && !isGuest() && (roomKey == 'general' ? permOn('chat') : inRoom());
       }
       function valid() {
-        return request.resource.data.keys().hasOnly(['videoId', 'at', 'playing', 'updatedAt', 'by', 'queue'])
-          && request.resource.data.videoId is string
-          && request.resource.data.videoId.matches('^[A-Za-z0-9_-]{11}$')
+        return request.resource.data.keys().hasOnly(['src', 'kind', 'provider', 'id', 'at', 'playing', 'updatedAt', 'by', 'byName', 'queue'])
+          && request.resource.data.src is string
+          && request.resource.data.src.size() <= 2000
+          && request.resource.data.kind is string
+          && request.resource.data.provider is string
+          && request.resource.data.provider.size() <= 20
+          && request.resource.data.id is string
+          && request.resource.data.id.size() <= 2000
+          /* the frame is only ever one of the providers the page resolves,
+             and a plain file is only ever a media address - the room cannot be
+             pointed at a page dressed up as a player */
+          && (request.resource.data.kind == 'video'
+                ? request.resource.data.src.matches('(?i)^https://[^\\s]+\\.(mp4|webm|ogv|ogg|m4v|mov|m3u8)([?#][^\\s]*)?$')
+                : request.resource.data.kind == 'iframe'
+                  && (request.resource.data.src.matches('^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]{11}$')
+                    || request.resource.data.src.matches('^https://www\\.youtube-nocookie\\.com/embed/videoseries\\?list=[A-Za-z0-9_-]+$')
+                    || request.resource.data.src.matches('^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]{11}\\?list=[A-Za-z0-9_-]+$')
+                    || request.resource.data.src.matches('^https://drive\\.google\\.com/file/d/[A-Za-z0-9_-]+/preview$')
+                    || request.resource.data.src.matches('^https://player\\.vimeo\\.com/video/[0-9]+$')
+                    || request.resource.data.src.matches('^https://geo\\.dailymotion\\.com/player\\.html\\?video=[A-Za-z0-9]+$')
+                    || request.resource.data.src.matches('^https://player\\.twitch\\.tv/\\?[^\\s]+$')
+                    || request.resource.data.src.matches('^https://streamable\\.com/e/[A-Za-z0-9]+$')
+                    || request.resource.data.src.matches('^https://w\\.soundcloud\\.com/player/\\?url=[^\\s]+$')
+                    || request.resource.data.src.matches('^https://www\\.tiktok\\.com/embed/v2/[0-9]+$')
+                    || request.resource.data.src.matches('^https://platform\\.twitter\\.com/embed/Tweet\\.html\\?id=[0-9]+$')))
           && request.resource.data.at is number
           && request.resource.data.at >= 0
           && request.resource.data.at <= 86400
           && request.resource.data.playing is bool
           && request.resource.data.by == request.auth.uid
+          /* the name on the notice is the name the rules know, so a pause
+             can never be blamed on somebody who did not do it */
+          && request.resource.data.byName == myName()
           && request.resource.data.updatedAt == request.time
           && request.resource.data.queue is list
           && request.resource.data.queue.size() <= 50;
