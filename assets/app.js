@@ -3388,6 +3388,22 @@
     /* only skip when the same picture is really up: a remembered entry with an
        empty stage is a mount that failed, not a mount that happened */
     if (!force && watchState.entry && watchState.entry.src === entry.src && host.firstElementChild) return Promise.resolve();
+    /* an advance in the queue is not a new player. The instance we already have
+       was started by a real press, and a player built outside a gesture is
+       refused by the browser's autoplay policy: it loads and sits at -1, which
+       is the silence after the first track. Load the next video into the player
+       that exists rather than throwing that activation away. */
+    if (!force && watchState.player && watchState.player.loadVideoById &&
+        entry.provider === 'youtube' && !isMusicEntry(entry) &&
+        /^[A-Za-z0-9_-]{11}$/.test(String(entry.id || ''))) {
+      try {
+        watchState.entry = entry;
+        watchState.player.loadVideoById({ videoId: entry.id, startSeconds: Math.max(0, startAt || 0) });
+        if (playing) watchState.player.playVideo();
+        if (watchState.muted) watchState.player.mute();
+        return Promise.resolve();
+      } catch (e) { /* fall through to a fresh mount */ }
+    }
     clearStage();
     watchState.entry = entry;
 
