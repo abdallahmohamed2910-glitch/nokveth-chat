@@ -1887,12 +1887,20 @@
      is a message, but a refused message still means the file was uploaded to
      Cloudinary first, and the free plan is billed for it. These are the same
      limits the README promises: 10 MB for a picture, 100 MB for a video. */
-  var UPLOAD_LIMITS = {
-    image: 10 * 1024 * 1024,
-    video: 100 * 1024 * 1024,
-    audio: 10 * 1024 * 1024,
-    file: 10 * 1024 * 1024
-  };
+  /* the ceilings are not written here. media.js owns them and publishes them on
+     window.NOKVETH_LIMITS; this file loads first, so they are read when a file
+     is actually checked, not when the page boots. The numbers below are only
+     the fallback for a page where media.js did not load at all. */
+  function uploadLimits() {
+    var L = (typeof window !== 'undefined' && window.NOKVETH_LIMITS) || null;
+    var mb = 1024 * 1024;
+    return {
+      image: (L && L.imageMB ? L.imageMB : 10) * mb,
+      video: (L && L.videoMB ? L.videoMB : 100) * mb,
+      audio: (L && L.audioMB ? L.audioMB : (L && L.fileMB ? L.fileMB : 10)) * mb,
+      file: (L && L.fileMB ? L.fileMB : 10) * mb
+    };
+  }
   var UPLOAD_TYPES = {
     image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'],
     video: ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'],
@@ -1921,9 +1929,10 @@
     var kind = uploadKind(file);
     var size = file.size;
     if (size <= 0) return 'That file is empty.';
-    if (size > (UPLOAD_LIMITS[kind] || UPLOAD_LIMITS.file)) {
+    var limits = uploadLimits();
+    if (size > (limits[kind] || limits.file)) {
       return 'That file is too large. The limit is ' +
-        Math.round((UPLOAD_LIMITS[kind] || UPLOAD_LIMITS.file) / (1024 * 1024)) + ' MB.';
+        Math.round((limits[kind] || limits.file) / (1024 * 1024)) + ' MB.';
     }
     var allowed = UPLOAD_TYPES[kind];
     if (allowed && allowed.indexOf(baseType(file.type)) < 0) {

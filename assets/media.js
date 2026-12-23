@@ -5,19 +5,27 @@
 (function () {
   'use strict';
 
-  /* the ceilings are Cloudinary's own free-plan numbers, not guesses:
-     10 MB for an image, 10 MB for a raw file, 100 MB for a video. A file over
-     the ceiling is refused by Cloudinary with a message nobody can read, so we
-     stop it here first, in the person's own language. */
+  /* THE ONE PLACE the upload ceilings live. Cloudinary's Free plan, read from
+     the account's own dashboard: 10 MB an image, 10 MB a raw file, 100 MB a
+     video, per file. A file over the ceiling is refused by Cloudinary with a
+     message nobody can read, so the picker stops it here first, in the person's
+     own language, and the backend reads the same numbers through
+     window.NOKVETH_LIMITS instead of keeping a second copy that can disagree.
+     Note for later: Free is 25 monthly credits, so a big video is a real
+     ceiling for this account, not just a number in a form. */
   var LIMITS = {
     imageMB: 10,
-    videoMB: 100,   /* the backend refuses above 100 and Cloudinary's video cap is not read yet: one number, the proven one */
+    videoMB: 100,
     fileMB: 10,
     videoSeconds: 180,
     imageEdge: 1600,      /* longest side after compression */
     imageQuality: 0.82,
     compressVideoOverMB: 40   /* below this the re-encode costs more than it saves */
   };
+
+  /* published so firebase-backend.js reads the same numbers rather than its
+     own copy; it loads before this file, so it reads this lazily */
+  window.NOKVETH_LIMITS = LIMITS;
 
   function arabic() { return !window.NokvethI18n || window.NokvethI18n.lang() === 'ar'; }
 
