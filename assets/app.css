@@ -5354,6 +5354,32 @@ body.gal-open { overflow: hidden; }
 @keyframes watchToastIn { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes watchToastOut { to { transform: translateY(10px); opacity: 0; } }
 
+/* the provider never came: a card says so in words, with a way out */
+.embed-down {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 18px;
+  text-align: center;
+  background: #0d0f13;
+  color: #fff;
+}
+.embed-down-title { font-size: 13.5px; font-weight: 600; }
+.embed-down-note { font-size: 12px; line-height: 1.55; color: #9aa1ad; max-width: 34ch; }
+.embed-down-open {
+  margin-top: 4px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
 /* an album plays from the thin bar: the stage leaves the layout but keeps
    playing, so the room stays a room while the music runs */
 .watch-bar.music .watch-stage {

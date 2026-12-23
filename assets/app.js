@@ -2409,6 +2409,7 @@
   var watchState = {
     key: '', doc: null, player: null, entry: null, ready: false, mine: false,
     receivedAt: 0, timer: 0, joined: false, lastDoc: null, title: '', titleFor: '',
+    watchdog: 0, probe: null,
     muted: false, native: null
   };
 
@@ -2609,7 +2610,11 @@
     var strip = watchStrip();
     var doc = watchState.doc;
     if (!doc || !doc.src) { strip.hidden = true; return; }
-    var label = watchState.title || doc.src;
+    /* the address is the last resort, not the label: a title needs the
+       provider to answer, and a blocked network never will */
+    var label = watchState.title
+      || (doc.provider === 'youtube' ? (ar() ? 'فيديو يوتيوب' : 'A YouTube video') : '')
+      || doc.src;
     var who = doc.byName || '';
     $('#watchStripText').textContent = who
       ? (ar() ? who + ' بيشغّل: ' + label : who + ' is playing: ' + label)
@@ -2700,6 +2705,7 @@
   }
 
   function clearStage() {
+    clearWatchdog();
     var host = document.getElementById('watchPlayer');
     if (!host) return;
     if (watchState.player && watchState.player.destroy) { try { watchState.player.destroy(); } catch (e) {} }
@@ -2747,6 +2753,7 @@
        provider's own frame is the one that can play a list, so a playlist
        goes straight to the frame */
     if (entry.provider === 'youtube' && !isMusicEntry(entry)) {
+      armWatchdog(entry);
       return loadYouTubeApi().then(function () {
         watchState.player = new window.YT.Player('watchPlayer', {
           videoId: entry.id,
@@ -2759,6 +2766,7 @@
           events: {
             onReady: function () {
               watchState.ready = true;
+              clearWatchdog();
               if (playing) watchState.player.playVideo();
               if (watchState.muted) watchState.player.mute();
             },
@@ -2784,8 +2792,82 @@
     frame.style.width = '100%';
     frame.style.height = '100%';
     frame.style.border = '0';
+    frame.addEventListener('load', function () { clearWatchdog(); watchState.ready = true; });
     host.appendChild(frame);
+    armWatchdog(entry);
     return Promise.resolve();
+  }
+
+  /* a school network that blocks YouTube answers nothing: the frame stays a
+     black box for ever. The page asks the provider's own host whether it can
+     be reached at all, and puts a card in place of the frame when it cannot. */
+  function clearWatchdog() {
+    if (watchState.watchdog) { clearTimeout(watchState.watchdog); watchState.watchdog = 0; }
+    if (watchState.probe) { try { watchState.probe.abort(); } catch (e) {} watchState.probe = null; }
+  }
+
+  function reachable(url) {
+    if (!window.fetch) return Promise.resolve(true);
+    var ctl = window.AbortController ? new AbortController() : null;
+    watchState.probe = ctl;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 3500);
+    return fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function () { clearTimeout(timer); return true; })
+      .catch(function () { clearTimeout(timer); return false; });
+  }
+
+  /* the address a person should get when the frame cannot play: the page
+     itself, not the embed we asked for */
+  function entryOpenUrl(entry) {
+    var e = entry || {};
+    var id = String(e.id || '');
+    if (e.provider === 'youtube') {
+      if (id.indexOf('list:') === 0) return 'https://www.youtube.com/playlist?list=' + id.slice(5);
+      if (/^[A-Za-z0-9_-]{11}$/.test(id)) return 'https://www.youtube.com/watch?v=' + id;
+    }
+    return String(e.src || '');
+  }
+
+  function embedBlocked(entry, why) {
+    clearWatchdog();
+    var barEl = document.getElementById('watchBar');
+    if (barEl) barEl.classList.remove('music');
+    var host = document.getElementById('watchPlayer');
+    if (!host) return;
+    var src = (entry && entry.src) || '';
+    var where = (entry && entry.provider) || 'youtube';
+    host.innerHTML = '';
+    watchState.native = null;
+    if (watchState.player && watchState.player.destroy) { try { watchState.player.destroy(); } catch (e) {} }
+    watchState.player = null;
+    var card = document.createElement('div');
+    card.className = 'embed-down';
+    card.innerHTML =
+      '<div class="embed-down-title">' + (why === 'offline'
+        ? (ar() ? 'مفيش نت دلوقتي.' : 'There is no connection right now.')
+        : (ar() ? 'المزوّد مش متاح على الشبكة دي.' : 'That provider is not reachable on this network.')) + '</div>' +
+      '<div class="embed-down-note">' + (ar()
+        ? 'شبكات المدارس والشغل بتمنع يوتيوب أحياناً. لينك درايف أو ملف فيديو مباشر هيشتغلوا في أي مكان.'
+        : 'School and office networks block YouTube. A Drive link or a direct video file will play anywhere.') + '</div>' +
+      '<a class="embed-down-open" href="' + esc(entryOpenUrl(entry)) + '" target="_blank" rel="noopener">' +
+        (ar() ? 'افتحه في تاب جديد' : 'Open it in a new tab') + '</a>';
+    host.appendChild(card);
+    toast(ar() ? 'المزوّد مش متاح على الشبكة دي.' : 'That provider is not reachable on this network.');
+    if (watchState.mine && why !== 'offline') setTimeout(function () { nextInQueue(); }, 4000);
+  }
+
+  /* the frame has a few seconds to become something; if the host cannot be
+     reached at all the card replaces it, and if it can, the frame keeps it */
+  function armWatchdog(entry) {
+    clearWatchdog();
+    watchState.watchdog = setTimeout(function () {
+      if (!document.querySelector('.watch-stage iframe') && !watchState.ready && !watchState.native) {
+        embedBlocked(entry, 'slow');
+      }
+    }, 7000);
+    reachable('https://' + String(entry.src || '').replace(/^https?:\/\//, '').split('/')[0] + '/').then(function (ok) {
+      if (!ok) embedBlocked(entry, navigator.onLine === false ? 'offline' : 'blocked');
+    });
   }
 
   /* 101 and 150: the owner does not allow embedding. 100: gone or private.
@@ -2803,7 +2885,7 @@
       153: ar() ? 'المزوّد رفض الطلب.' : 'The provider refused the request.',
       0: ar() ? 'الملف مش قادر يتشغّل هنا.' : 'That file will not play here.'
     };
-    var src = (entry && entry.src) || (watchState.entry && watchState.entry.src) || '';
+    var src = entryOpenUrl(entry && entry.src ? entry : watchState.entry);
     toast(esc(reasons[code] || (ar() ? 'مش قادر أشغل الفيديو ده.' : 'Could not play that video.')) +
       ' <a href="' + esc(src) + '" target="_blank" rel="noopener">' + (ar() ? 'افتحه' : 'Open it') + '</a>');
     if (watchState.mine) setTimeout(function () { nextInQueue(); }, 3000);
