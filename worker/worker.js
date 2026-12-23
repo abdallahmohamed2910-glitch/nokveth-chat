@@ -441,6 +441,25 @@ async function dropSub(env, uid, endpoint) {
   await env.SUBS.delete('dev:' + key.split(':').pop());
 }
 
+/* one account, so many wakes a minute: /notify is the only endpoint that
+   spends somebody else's battery and somebody else's bandwidth, so it is the
+   only one that needs a ceiling. The count lives in KV in five-minute buckets
+   (a fresh key every bucket, so nothing has to be cleaned up by hand) and the
+   answer is a plain 429 the app treats as "no push this time" - the message
+   itself has already been written to Firestore by then, so a refused push
+   never loses a message. */
+const NOTIFY_LIMIT = 30;          /* pushes per account per five minutes */
+const NOTIFY_WINDOW = 300000;     /* five minutes */
+
+async function underNotifyLimit(env, uid) {
+  const bucket = 'rate:' + uid + ':' + Math.floor(Date.now() / NOTIFY_WINDOW);
+  const raw = await env.SUBS.get(bucket);
+  const used = parseInt(raw || '0', 10) || 0;
+  if (used >= NOTIFY_LIMIT) return false;
+  await env.SUBS.put(bucket, String(used + 1), { expirationTtl: 600 });
+  return true;
+}
+
 async function subsOf(env, uid) {
   const list = await env.SUBS.list({ prefix: 'sub:' + uid + ':', limit: 50 });
   const out = [];
@@ -555,6 +574,7 @@ export default {
 
       if (request.method === 'POST' && route === '/notify') {
         const who = await verifyIdToken(bearer(request), env);
+        if (!(await underNotifyLimit(env, who.uid))) return json({ error: 'too_many' }, 429, cors);
         const body = await readJson(request);
         const plan = await planFor(env, String(body.kind || ''), body, who.uid, bearer(request));
         if (!plan.to.length) return json({ ok: true, people: 0, sent: 0 }, 200, cors);
