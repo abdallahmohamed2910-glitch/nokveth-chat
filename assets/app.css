@@ -33,3 +33,12 @@
 .yt-cover.noimg{display:flex;align-items:center;justify-content:center;font-size:22px;color:#cfd6e4;background:linear-gradient(135deg,#2b3550,#141a28);border:1px solid rgba(255,255,255,.08)}
 .yt-meta{display:flex;flex-direction:column;gap:6px;min-width:0}
 .yt-name{font-size:12.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px}
+
+/* the pinned picture in a room: a 16:9 frame as large as the window allows,
+   nothing cropped, and always a usable block of messages underneath */
+.watch-bar.pinned .watch-stage{
+  width:min(100%, max(300px, calc((100vh - 420px) * 16 / 9)));
+  height:auto;aspect-ratio:16/9;margin:0 auto
+}
+.watch-bar.pinned.expanded .watch-stage,
+.watch-stage:fullscreen{width:100%;max-width:none;aspect-ratio:auto;margin:0}
