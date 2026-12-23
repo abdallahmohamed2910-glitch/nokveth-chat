@@ -206,7 +206,11 @@
       if (brand === 'M4A ' || brand === 'M4B ') return 'audio';
       return 'video';
     }
-    if (/^\s*<(!doctype|html|script|head|body|\?xml|svg)/i.test(ascii)) return 'markup';
+    /* svg is a picture the browser draws in an <img>, so a real one is allowed;
+       a page is not, whatever it was called. The test is on the bytes, so an
+       .html renamed .svg is still refused. */
+    if (ascii.indexOf('<svg') !== -1) return 'svg';
+    if (/^\s*<(!doctype|html|script|head|body|\?xml)/i.test(ascii)) return 'markup';
     return '';
   }
 
@@ -216,7 +220,7 @@
         var fr = new FileReader();
         fr.onload = function () { resolve(classify(new Uint8Array(fr.result))); };
         fr.onerror = function () { resolve(''); };
-        fr.readAsArrayBuffer(file.slice(0, 16));
+        fr.readAsArrayBuffer(file.slice(0, 64));
       } catch (e) { resolve(''); }
     });
   }
@@ -226,6 +230,7 @@
   function bytesAgree(real, expected) {
     if (!real) return true;
     if (real === 'markup') return false;
+    if (real === 'svg') return expected === 'image';
     if (expected === 'file') return true;
     if (expected === 'audio' && real === 'video') return true;
     return real === expected;
