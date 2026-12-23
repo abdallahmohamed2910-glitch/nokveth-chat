@@ -209,6 +209,11 @@
       at: Math.max(0, Math.min(86400, Number(patch.at) || 0)),
       playing: !!patch.playing,
       queue: queue.map(clean).filter(Boolean),
+      /* an album plays with the picture kept out of the layout, and every
+         screen needs to know that from the document rather than by each person
+         hiding it by hand */
+      audioOnly: !!patch.audioOnly,
+      albumId: String(patch.albumId || '').slice(0, 40),
       by: this.session.uid,
       byName: this.session.name,
       updatedAt: fs.serverTimestamp()
@@ -220,6 +225,114 @@
     var fs = this._fs;
     if (!fs || !this.db) return Promise.resolve();
     return fs.deleteDoc(fs.doc(this.db, 'watch', String(key))).catch(function () {});
+  };
+
+  /* ---------------- the shared album ----------------
+     An album is one document with a name and a room, and one document per song
+     underneath it. The songs are documents rather than a list on the album for
+     one reason: two people editing the same album at the same moment must not
+     overwrite each other. Adding writes a new document, renaming writes one
+     field of one document, and moving writes one rank on one document, so no
+     edit ever carries somebody else's list with it. */
+
+  FirebaseBackend.prototype.onAlbums = function (roomKey, cb) {
+    var fs = this._fs;
+    if (!fs || !this.db) return null;
+    var q = fs.query(fs.collection(this.db, 'albums'), fs.where('roomKey', '==', String(roomKey)));
+    return fs.onSnapshot(q, function (snap) {
+      var out = [];
+      snap.forEach(function (d) {
+        var data = d.data() || {};
+        var row = { id: d.id };
+        for (var k in data) row[k] = data[k];
+        row.createdAt = readMillis(data.createdAt);
+        out.push(row);
+      });
+      cb(out);
+    }, function () { cb([]); });
+  };
+
+  FirebaseBackend.prototype.createAlbum = function (roomKey, name, who) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    return fs.addDoc(fs.collection(this.db, 'albums'), {
+      name: String(name || '').slice(0, 60),
+      roomKey: String(roomKey || 'general').slice(0, 40),
+      createdBy: who && who.uid ? who.uid : this.session.uid,
+      createdByName: who && who.name ? who.name : this.session.name,
+      createdAt: fs.serverTimestamp(),
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+
+  FirebaseBackend.prototype.renameAlbum = function (albumId, name) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    return fs.updateDoc(fs.doc(this.db, 'albums', String(albumId)), {
+      name: String(name || '').slice(0, 60),
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+
+  /* deleting an album takes its songs with it: a song document on its own is
+     unreadable once the album is gone, so leaving them would be litter */
+  FirebaseBackend.prototype.deleteAlbum = function (albumId) {
+    var fs = this._fs;
+    var db = this.db;
+    if (!fs || !db) return Promise.reject(new Error('Not ready.'));
+    return fs.getDocs(fs.collection(db, 'albums', String(albumId), 'items')).then(function (snap) {
+      var jobs = [];
+      snap.forEach(function (d) { jobs.push(fs.deleteDoc(d.ref).catch(function () {})); });
+      return Promise.all(jobs);
+    }).then(function () {
+      return fs.deleteDoc(fs.doc(db, 'albums', String(albumId)));
+    });
+  };
+
+  FirebaseBackend.prototype.onAlbumItems = function (albumId, cb) {
+    var fs = this._fs;
+    if (!fs || !this.db || !albumId) return null;
+    return fs.onSnapshot(fs.collection(this.db, 'albums', String(albumId), 'items'), function (snap) {
+      var out = [];
+      snap.forEach(function (d) {
+        var data = d.data() || {};
+        var row = { id: d.id };
+        for (var k in data) row[k] = data[k];
+        row.createdAt = readMillis(data.createdAt);
+        out.push(row);
+      });
+      cb(out);
+    }, function () { cb([]); });
+  };
+
+  FirebaseBackend.prototype.addAlbumItem = function (albumId, row) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    row = row || {};
+    return fs.addDoc(fs.collection(this.db, 'albums', String(albumId), 'items'), {
+      videoId: String(row.videoId || '').slice(0, 11),
+      title: String(row.title || '').slice(0, 90),
+      rank: String(row.rank || '').slice(0, 60),
+      addedBy: row.addedBy || this.session.uid,
+      addedByName: row.addedByName || this.session.name,
+      createdAt: fs.serverTimestamp()
+    });
+  };
+
+  FirebaseBackend.prototype.updateAlbumItem = function (albumId, itemId, patch) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    var data = {};
+    if (patch && patch.title !== undefined) data.title = String(patch.title || '').slice(0, 90);
+    if (patch && patch.rank !== undefined) data.rank = String(patch.rank || '').slice(0, 60);
+    if (!Object.keys(data).length) return Promise.resolve();
+    return fs.updateDoc(fs.doc(this.db, 'albums', String(albumId), 'items', String(itemId)), data);
+  };
+
+  FirebaseBackend.prototype.deleteAlbumItem = function (albumId, itemId) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    return fs.deleteDoc(fs.doc(this.db, 'albums', String(albumId), 'items', String(itemId)));
   };
 
   FirebaseBackend.prototype.init = function () {

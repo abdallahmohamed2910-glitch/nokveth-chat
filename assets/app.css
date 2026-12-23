@@ -97,3 +97,41 @@
 .sk-line.short{height:10px;opacity:.8}
 @keyframes sk-pulse{0%,100%{opacity:.5}50%{opacity:1}}
 @media (prefers-reduced-motion: reduce){.sk-ava,.sk-line{animation:none}}
+
+/* ---- the shared album ----------------------------------------------------
+   The bar is a few pixels tall, so the album is edited on a sheet that covers
+   the screen: adding, renaming, reordering and removing all happen here, and
+   nothing else is on screen while they do. Flex order follows the document's
+   direction, so the same rules serve Arabic and English. */
+.al-sheet{display:flex;flex-direction:column;max-height:92vh;max-width:560px}
+.al-sheet .modal-body{display:flex;flex-direction:column;gap:10px}
+.al-body{overflow:auto;padding:4px 16px 18px}
+.al-chips{display:flex;flex-wrap:wrap;gap:6px}
+.al-chip{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--line);background:var(--panel);color:var(--text-2);border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer}
+.al-chip.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.al-chip.add{border-style:dashed;color:var(--text-2)}
+.al-title-row input{width:100%;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font-size:15px;font-weight:700}
+.al-add{display:flex;gap:8px}
+.al-add input{flex:1;min-width:0;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font-size:14px}
+.al-btn{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:10px 14px;font-size:14px;cursor:pointer}
+.al-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.al-btn.danger{color:#ff6b6b;border-color:rgba(255,107,107,.45);background:transparent}
+.al-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.al-row{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line-soft);border-radius:12px;background:var(--panel);touch-action:none}
+.al-row.now{border-color:var(--accent)}
+.al-row.dragging{position:relative;z-index:2;background:var(--panel-2);box-shadow:0 10px 24px rgba(0,0,0,.45)}
+.al-grip{cursor:grab;color:var(--text-2);opacity:.6;font-size:13px;letter-spacing:-2px;padding:0 2px;user-select:none}
+.al-thumb{flex:none;width:56px;height:32px;object-fit:cover;border-radius:6px;background:#000}
+.al-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--text)}
+.al-name em{display:block;font-style:normal;font-size:11px;color:var(--text-2);opacity:.75;overflow:hidden;text-overflow:ellipsis}
+.al-name input{width:100%;box-sizing:border-box;background:var(--panel-2);border:1px solid var(--accent);border-radius:8px;padding:4px 6px;color:var(--text);font-size:13px}
+.al-tools{flex:none;display:flex;gap:2px}
+.al-tools button{border:0;background:transparent;color:var(--text-2);font-size:14px;padding:7px 6px;cursor:pointer;border-radius:8px;line-height:1}
+.al-tools button:disabled{opacity:.3}
+.al-now{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--accent-line);border-radius:12px;background:var(--panel)}
+.al-now-text{flex:1;min-width:0;overflow:hidden}
+.al-now-text strong{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.al-now-text span{font-size:11px;color:var(--text-2);opacity:.75}
+.al-foot{display:flex;justify-content:flex-start;padding-top:2px}
+.al-empty{color:var(--text-2);opacity:.8;font-size:13px;text-align:center;padding:18px 6px}
+@media (max-width:430px){.al-thumb{width:44px;height:26px}.al-tools button{padding:6px 4px}}

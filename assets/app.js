@@ -818,6 +818,32 @@
     if (window.NokvethPlans && window.NokvethPlans.init) {
       try { window.NokvethPlans.init({ backend: state.backend }); } catch (e) {}
     }
+    /* the shared album owns the list and the sheet; it asks this file for the
+       two things only this file can do - make the room hear a song, and stop
+       what is playing. Nothing here reaches into the album's own state. */
+    if (window.NokvethAlbum && window.NokvethAlbum.init) {
+      try {
+        window.NokvethAlbum.init({
+          backend: function () { return state.backend; },
+          me: function () { return state.me; },
+          toast: toast,
+          playSong: playAlbumSong,
+          toggleWatch: toggleWatchPlay,
+          nextWatch: nextInQueue,
+          canDeleteAlbum: function (album) {
+            if (!album) return false;
+            var room = state.room && state.room.open ? state.room.data : null;
+            if (room && room.ownerUid && state.me && room.ownerUid === state.me.uid) return true;
+            return !!(state.me && (state.me.admin ||
+              (state.backend && state.backend.ownerUid && state.me.uid === state.backend.ownerUid)));
+          }
+        });
+      } catch (e) {}
+    }
+    ['#albumBtn', '#roomAlbumBtn'].forEach(function (sel) {
+      var btn = $(sel);
+      if (btn) btn.addEventListener('click', openAlbum);
+    });
     wireLive();
     watchRoomCall();
     wireLockAndAlerts();
@@ -3188,6 +3214,14 @@
        other side can see that something is playing and never watch it */
     strip.addEventListener('click', function () {
       var doc = watchState.doc;
+      /* an album's strip is the door to the song list and to nothing else: it
+         joins the sound, then puts the queue over the whole screen. The picture
+         is never asked for, because an album has none. */
+      if (doc && doc.albumId && window.NokvethAlbum) {
+        if (!watchState.joined) joinWatch();
+        window.NokvethAlbum.open(albumKey(), doc.albumId);
+        return;
+      }
       if (doc && doc.src && !watchState.joined) {
         openWatch({ src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '', id: doc.id || '' });
       }
@@ -3226,6 +3260,9 @@
     var label = watchState.title
       || (doc.provider === 'youtube' ? (ar() ? 'فيديو يوتيوب' : 'A YouTube video') : '')
       || doc.src;
+    /* the strip is the only thing on screen while an album plays, so it says
+       that what is playing is the room's album and not somebody's video */
+    if (doc.albumId) label = '♪ ' + label;
     var who = doc.byName || '';
     /* the strip's claim has to match the picture: "playing" only while the
        thing in the stage is actually running */
@@ -3338,6 +3375,8 @@
     /* a minimised bar is one press away from the picture again */
     bar.querySelector('.watch-top').addEventListener('click', function (ev) {
       if (ev.target.closest('button')) return;
+      /* an album has no picture to bring back */
+      if (watchState.doc && watchState.doc.audioOnly) return;
       if (bar.classList.contains('mini')) expandWatch();
     });
     $('#watchFull').addEventListener('click', watchFullscreen);
@@ -3346,16 +3385,17 @@
       var btn = $('#watchMute');
       if (btn) btn.textContent = watchState.muted ? '🔇' : '🔊';
     });
-    $('#watchToggle').addEventListener('click', function () {
-      var playing = false;
-      if (watchState.native) playing = !watchState.native.paused;
-      else if (watchState.player && watchState.player.getPlayerState) playing = watchState.player.getPlayerState() === 1;
-      var at = 0;
-      if (watchState.native) at = watchState.native.currentTime || 0;
-      else if (watchState.player && watchState.player.getCurrentTime) at = watchState.player.getCurrentTime() || 0;
-      writeWatch({ at: at, playing: !playing });
+    $('#watchToggle').addEventListener('click', toggleWatchPlay);
+    $('#watchQueueBtn').addEventListener('click', function () {
+      /* while an album plays, the queue is the album's song list: the video
+         queue editor would show it empty and offer to stop the room */
+      var doc = watchState.doc;
+      if (doc && doc.albumId && window.NokvethAlbum) {
+        window.NokvethAlbum.open(albumKey(), doc.albumId);
+        return;
+      }
+      openWatchEditor();
     });
-    $('#watchQueueBtn').addEventListener('click', openWatchEditor);
     wireFsControls();
     return bar;
   }
@@ -3408,6 +3448,10 @@
        an album, a single video and a bare playlist all behave the same way.
        Closing it is what makes the bar thin, and the sound carries on there. */
     if (bar) bar.classList.remove('mini');
+    /* a video brings the picture back, so the button that brings it back is
+       offered again */
+    var closeBtn = $('#watchClose');
+    if (closeBtn) { closeBtn.hidden = false; closeBtn.textContent = '✕'; }
     var host = document.getElementById('watchPlayer');
     if (!host) return Promise.resolve();
     /* only skip when the same picture is really up: a remembered entry with an
@@ -3669,6 +3713,35 @@
 
   function nextInQueue() {
     var doc = watchState.doc || {};
+    /* an album's queue is its song list, read live: a song somebody added a
+       minute ago is next without anyone pressing anything again, and a song
+       removed mid-play is simply gone. The watch document's own queue is not
+       used for an album at all, so the two queues can never disagree. */
+    if (doc.albumId && window.NokvethAlbum && window.NokvethAlbum.nextAfter) {
+      var song = window.NokvethAlbum.nextAfter(doc.id);
+      if (song && /^[A-Za-z0-9_-]{11}$/.test(String(song.videoId || ''))) {
+        var nextDoc = {
+          src: 'https://www.youtube-nocookie.com/embed/' + song.videoId,
+          kind: 'iframe', provider: 'youtube', id: song.videoId,
+          at: 0, playing: true, queue: [], audioOnly: true, albumId: doc.albumId,
+          by: state.me && state.me.uid, byName: state.me && state.me.name
+        };
+        writeWatch(nextDoc);
+        /* the screen whose song ended moves on at once: waiting for the write
+           to come back would put a gap of silence between two songs. The
+           player itself is not rebuilt - mountPlayer loads the next video into
+           the instance that is already running, which is what keeps the press
+           that started the music working. */
+        if (watchState.mine) {
+          watchState.doc = nextDoc;
+          watchState.receivedAt = Date.now();
+          applyWatch(nextDoc);
+        }
+        return;
+      }
+      writeWatch({ playing: false, at: 0 });
+      return;
+    }
     var queue = (doc.queue || []).slice();
     if (!queue.length) { writeWatch({ playing: false, at: 0 }); return; }
     var next = queue.shift();
@@ -3782,7 +3855,12 @@
     if (!bar) return;
     bar.classList.add('mini');
     var close = $('#watchClose');
-    if (close) close.textContent = '▲';
+    /* an album has no picture to bring back, so the button that brings it back
+       is not offered at all */
+    if (close) {
+      close.hidden = !!(watchState.doc && watchState.doc.audioOnly);
+      close.textContent = '▲';
+    }
     paintNowLabel();
     paintWatchStrip();
   }
@@ -3801,9 +3879,10 @@
       bar.hidden = true;
       bar.classList.remove('mini');
       /* the close button reads ▲ only while the picture is minimised. Left as
-         it was, the next bar opens with an arrow where the ✕ belongs. */
+         it was, the next bar opens with an arrow where the ✕ belongs. An album
+         hides the button altogether, so hiding the bar brings it back too. */
       var close = $('#watchClose');
-      if (close) close.textContent = '✕';
+      if (close) { close.textContent = '✕'; close.hidden = false; }
     }
     clearStage();
     watchState.entry = null;
@@ -3819,7 +3898,12 @@
       id: patch.id !== undefined ? patch.id : (doc.id || ''),
       at: patch.at !== undefined ? patch.at : (doc.at || 0),
       playing: patch.playing !== undefined ? patch.playing : !!doc.playing,
-      queue: patch.queue !== undefined ? patch.queue : (doc.queue || [])
+      queue: patch.queue !== undefined ? patch.queue : (doc.queue || []),
+      /* an album's song plays with the picture kept out of the layout, and the
+         room's document is where that is written down: every screen reads it
+         from here instead of each person hiding the picture by hand */
+      audioOnly: patch.audioOnly !== undefined ? !!patch.audioOnly : !!doc.audioOnly,
+      albumId: patch.albumId !== undefined ? String(patch.albumId || '') : String(doc.albumId || '')
     };
     return state.backend.setWatch(watchState.key || watchKey(), next).catch(function (err) {
       toast(esc(friendlyError(err) || (ar() ? 'مش قادر أحدّث التشغيل.' : T('مش قادر أحدّث التشغيل.', 'Could not update the playback.'))));
@@ -3833,6 +3917,9 @@
     var prev = watchState.lastDoc;
     watchState.doc = doc;
     watchState.lastDoc = doc;
+    /* the album sheet marks the song the room is on, and the queue follows the
+       album this document names */
+    if (window.NokvethAlbum) window.NokvethAlbum.onWatch(doc && doc.src ? doc : null);
     if (!doc || !doc.src) {
       watchState.lastDoc = null;
       hideWatchBar();
@@ -3873,6 +3960,11 @@
     }
     paintNowLabel();
     startHeartbeat();
+    /* an album has no picture: the player keeps running in the same tiny box
+       the minimised bar uses, so the sound carries on and the room sees only
+       the thin bar. Expanding stays shut for an album, because there is
+       nothing there to show. */
+    if (doc.audioOnly) collapseWatch();
   }
 
   function startHeartbeat() {
@@ -3911,11 +4003,13 @@
       if (!queue.some(function (q) { return q.src === was.src; })) queue.unshift(was);
       writeWatch({
         src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
-        id: entry.id || '', at: 0, playing: true, queue: queue
+        id: entry.id || '', at: 0, playing: true, queue: queue,
+        audioOnly: false, albumId: ''
       });
       watchState.doc = {
         src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
         id: entry.id || '', at: 0, playing: true, queue: queue,
+        audioOnly: false, albumId: '',
         by: state.me && state.me.uid, byName: state.me && state.me.name
       };
       watchState.mine = true;
@@ -3924,12 +4018,13 @@
       paintWatchStrip();
       return;
     }
-    var wrote = writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue });
+    var wrote = writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue, audioOnly: false, albumId: '' });
     /* the person who pressed play sees the picture now, whatever the snapshot
        does: the player is mounted here and the room's document follows */
     watchState.doc = {
       src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
       id: entry.id || '', at: 0, playing: true, queue: queue,
+      audioOnly: false, albumId: '',
       by: state.me && state.me.uid, byName: state.me && state.me.name
     };
     watchState.mine = true;
@@ -3937,6 +4032,85 @@
     mountPlayer({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '' }, 0, true, true);
     paintWatchStrip();
     return wrote;
+  }
+
+  /* joining late is not restarting: the bar follows the document the room
+     already has, at the point the room is at */
+  function joinWatch() {
+    if (!watchState.doc || !watchState.doc.src) return;
+    watchState.joined = true;
+    watchBar().hidden = false;
+    applyWatch(watchState.doc);
+  }
+
+  /* the bar's play button, in one place, because the album sheet asks for the
+     same thing and two copies of this would drift */
+  function toggleWatchPlay() {
+    var doc = watchState.doc || {};
+    var localPlaying = false;
+    if (watchState.native) localPlaying = !watchState.native.paused;
+    else if (watchState.player && watchState.player.getPlayerState) localPlaying = watchState.player.getPlayerState() === 1;
+    /* the room says it is playing and this browser never started it, because
+       the browser refused to play without a press. Pressing play has to start
+       it here; reading that as "pause the room" would stop everybody else's
+       sound to fix one screen. */
+    if (doc.playing && !localPlaying && (watchState.native || watchState.player)) {
+      if (watchState.native) {
+        var pr = watchState.native.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      } else if (watchState.player.playVideo) {
+        watchState.player.playVideo();
+      }
+      setPlayingNow(true);
+      return;
+    }
+    var at = 0;
+    if (watchState.native) at = watchState.native.currentTime || 0;
+    else if (watchState.player && watchState.player.getCurrentTime) at = watchState.player.getCurrentTime() || 0;
+    writeWatch({ at: at, playing: !localPlaying });
+  }
+
+  /* an album belongs to a room, not to a conversation: the watch is keyed by
+     the chat on screen since build 150, but an album is the room's, and a
+     private chat has none */
+  function albumKey() {
+    return (state.room && state.room.open && state.room.id) ? state.room.id : 'general';
+  }
+
+  /* ---- the album plays through this player ------------------------------
+     A song is one video id, so it takes the same YouTube API player a video
+     takes, with the picture kept out of the layout. Two things make it the
+     room's song and not this person's: the document says who is driving, and
+     what comes next is the album's own list rather than a queue in the
+     document. No second player is created anywhere. */
+  function playAlbumSong(albumId, videoId) {
+    if (!planAllows('album', 'free')) return lockToast(planNeed('album') || 'free');
+    if (!/^[A-Za-z0-9_-]{11}$/.test(String(videoId || ''))) return;
+    var key = watchKey();
+    if (watchState.key !== key) { stopWatch(); watchState.key = key; }
+    var src = 'https://www.youtube-nocookie.com/embed/' + videoId;
+    var doc = {
+      src: src, kind: 'iframe', provider: 'youtube', id: videoId, at: 0, playing: true,
+      queue: [], audioOnly: true, albumId: String(albumId || ''),
+      by: state.me && state.me.uid, byName: state.me && state.me.name
+    };
+    watchState.joined = true;
+    watchBar().hidden = false;
+    writeWatch(doc);
+    watchState.doc = doc;
+    watchState.mine = true;
+    watchState.receivedAt = Date.now();
+    mountPlayer({ src: src, kind: 'iframe', provider: 'youtube', id: videoId }, 0, true, true);
+    collapseWatch();
+    paintWatchStrip();
+    if (window.NokvethAlbum) window.NokvethAlbum.onWatch(doc);
+  }
+
+  /* the album's own door in the room */
+  function openAlbum() {
+    if (!planAllows('album', 'free')) return lockToast(planNeed('album') || 'free');
+    if (!window.NokvethAlbum) return;
+    window.NokvethAlbum.open(albumKey());
   }
 
   /* stopping is neither leaving nor pausing: the room's watch document is
@@ -8615,6 +8789,8 @@
       }
     }, 4000);
     startWatch();
+    /* the album belongs to the room on screen, so the sheet follows the room */
+    if (window.NokvethAlbum && window.NokvethAlbum.roomChanged) window.NokvethAlbum.roomChanged(id);
     /* the bar belongs to this room now: place it here as well, because
        startWatch() returns early when the watch is already subscribed, and the
        bar then stayed in the previous view - under the conversation, above the
@@ -8664,6 +8840,8 @@
   function closeRoomView() {
     stopWatch();
     startWatch();
+    /* back to the public room, which keeps an album of its own */
+    if (window.NokvethAlbum && window.NokvethAlbum.roomChanged) window.NokvethAlbum.roomChanged('general');
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
     state.room = { open: false, id: '', data: null, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null };
     $('#roomView').hidden = true;
