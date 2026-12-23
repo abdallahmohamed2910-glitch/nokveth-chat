@@ -1065,6 +1065,19 @@ var MAX_VIDEO = 4;
     });
   }
 
+  /* Two people can offer the same leg at the same moment. The callee accepts,
+     the call document turns 'active', its snapshot handler reaches out to the
+     other member before the caller's offer has landed — so both sides send an
+     offer and then each answers the other's. Each side ends up with a
+     connection that is answering an offer nobody is listening to, and ICE never
+     completes: every signal arrives and the call sits on "Connecting".
+     Perfect negotiation, decided the same way on both sides: the higher uid is
+     the polite one. It rolls its own offer back and answers; the other side
+     keeps its offer and ignores one that arrives while its offer stands. */
+  function politeFor(peerUid) {
+    return String(myUid()) > String(peerUid);
+  }
+
   function answerOffer(leg, sig) {
     if (S.role === 'observer' || !S.stream) return Promise.resolve();
     /* a second offer on a leg that is already running (somebody turned their
@@ -1072,6 +1085,35 @@ var MAX_VIDEO = 4;
        drop the sound and, worse, look like a lost connection to both sides */
     var live = S.pcs[leg];
     var rec;
+    if (live && live.pc && live.pc.signalingState !== 'closed' &&
+        (live.pc.signalingState === 'have-local-offer' || live.pc.signalingState === 'have-remote-offer')) {
+      /* both sides offered. The impolite side keeps its own offer and drops
+         this one; the polite side takes its offer back and answers. */
+      if (!politeFor(sig.from)) return Promise.resolve();
+      rec = live;
+      rec.remoteSet = true;
+      var pcRoll = rec.pc;
+      return pcRoll.setLocalDescription({ type: 'rollback' })
+        .then(function () {
+          return pcRoll.setRemoteDescription(new RTCSessionDescription({ type: sig.type, sdp: sig.sdp }));
+        })
+        .then(function () {
+          flushCandidates(rec);
+          addLocalTracks(pcRoll, !!sig.watch);
+          return pcRoll.createAnswer();
+        })
+        .then(function (answer) { return pcRoll.setLocalDescription(answer); })
+        .then(function () { return localReady(pcRoll, rec); })
+        .then(function () {
+          var sdp = pcRoll.localDescription;
+          if (!sdp) return;
+          return backend().addSignal(S.callId, {
+            leg: leg, kind: 'answer', replyTo: sig.id, uids: sig.uids, names: sig.names,
+            type: sdp.type, sdp: sdp.sdp
+          });
+        })
+        .catch(function (err) { console.warn('[nokveth] could not settle a double offer', err); });
+    }
     if (live && live.pc && live.pc.signalingState !== 'closed' && live.pc.remoteDescription) {
       rec = live;
       rec.remoteSet = true;
@@ -1142,6 +1184,9 @@ var MAX_VIDEO = 4;
         if (rec.applied[sig.id]) return;
         rec.applied[sig.id] = true;
         if (rec.remoteSet) return;
+        /* an answer to an offer this side rolled back is not an answer to
+           anything: applying it would throw and leave the leg wedged */
+        if (rec.pc.signalingState !== 'have-local-offer') return;
         rec.remoteSet = true;
         rec.pc.setRemoteDescription(new RTCSessionDescription({ type: sig.type, sdp: sig.sdp }))
           .then(function () { flushCandidates(rec); })
