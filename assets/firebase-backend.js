@@ -2487,6 +2487,13 @@
     var name = this.session.name;
     var credential = au.EmailAuthProvider.credential(emailFor(name), password);
     return au.reauthenticateWithCredential(user, credential).then(function () {
+      /* the dialog promises the room's messages go with the account, and they
+         did not: the name left and every line stayed, credited to a deleted
+         account in a room everybody reads. They go first, while the token that
+         proves authorship is still valid, because the rule that allows the
+         delete is the message's own uid. */
+      return self._deleteMyRoomMessages(user.uid);
+    }).then(function () {
       return self._deleteMyConversations(user.uid);
     }).then(function () {
       /* the two claims first, while the account still exists to prove who is
@@ -2513,6 +2520,36 @@
       self._stopRealtime();
       self.session = null;
     });
+  };
+
+  /* Every room message this account wrote, in passes, because a query may not
+     return more than 500 rows and a batch has its own ceiling. A ceiling on the
+     passes keeps a pathological account from looping for ever; the count comes
+     back so the caller can say what happened. */
+  FirebaseBackend.prototype._deleteMyRoomMessages = function (uid) {
+    var fs = this._fs;
+    var db = this.db;
+    var self = this;
+    var total = 0;
+    var LIMIT = 400;
+    function pass() {
+      return fs.getDocs(fs.query(fs.collection(db, 'messages'), fs.where('uid', '==', uid), fs.limit(LIMIT)))
+        .then(function (snap) {
+          if (!snap || snap.empty) return 0;
+          var batch = fs.writeBatch(db);
+          snap.docs.forEach(function (d) { batch.delete(d.ref); });
+          return batch.commit().then(function () { return snap.size; });
+        });
+    }
+    function loop(n) {
+      if (n > 25) return Promise.resolve(total);
+      return pass().then(function (c) {
+        total += c;
+        if (c < LIMIT) return total;
+        return loop(n + 1);
+      });
+    }
+    return loop(0).then(function () { return total; });
   };
 
   /* Leaving a private conversation is leaving, not deleting: the person who

@@ -1172,8 +1172,30 @@
     return can('whisper');
   }
 
+  /* A refusal that only arrives as a toast leaves the room composer armed and
+     looking like a conversation: the person types, and it goes to everybody.
+     This says what happened, where they are, and what typing here would do,
+     before they type it. */
   function dmRefused() {
-    toast('Private chats are not available for your account.');
+    var root = $('#modalRoot');
+    if (!root) return toast('Private chats are not available for your account.');
+    root.innerHTML =
+      '<div class="modal-scrim" id="dmNoScrim"><div class="modal" role="dialog" aria-modal="true">' +
+      '<div class="modal-head"><h3>Private chats are not on this account</h3>' +
+        '<button class="icon-btn" id="dmNoClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body">' +
+      '<p class="hint">Starting a private chat needs a higher plan. Nothing was opened, and nothing was sent.</p>' +
+      '<p class="hint">You are still in the <strong>public room</strong>. Anything you type there goes to everyone in it.</p>' +
+      '</div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="dmNoOk">Got it</button>' +
+      '<button type="button" class="btn primary" id="dmNoPlans">See the plans</button></div>' +
+      '</div></div>';
+    var close = function () { root.innerHTML = ''; };
+    var c = $('#dmNoClose'); if (c) c.addEventListener('click', close);
+    var ok = $('#dmNoOk'); if (ok) ok.addEventListener('click', close);
+    var sc = $('#dmNoScrim'); if (sc) sc.addEventListener('click', function (ev) { if (ev.target.id === 'dmNoScrim') close(); });
+    var plans = $('#dmNoPlans');
+    if (plans) plans.addEventListener('click', function () { close(); if (typeof openUpgrade === 'function') openUpgrade(); });
   }
 
   function whisperRefused() {
@@ -5748,6 +5770,10 @@
 
   function openOwnerContact() {
     if (!can('contactOwner')) return permRefused('Contacting the owner');
+    /* talking to the owner is a private chat, so it needs the same permission
+       a private chat needs. Without this the door opened a conversation shell
+       and then refused, twice, over a composer that looked ready to send. */
+    if (!canDm()) return dmRefused();
     var uid = state.backend.ownerUid || '';
     var name = state.backend.ownerName || OWNER;
     if (!uid) return toast('The owner is not reachable right now.');
