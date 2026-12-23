@@ -268,23 +268,81 @@
   /* a character in the maker's block with no picture yet: keep it visible as
      text in a marked span and come back for it when the list lands, so a
      message never sits there as an empty box because it rendered early */
-  function healMisses() {
-    var miss = document.querySelectorAll('.nk-miss');
-    if (!miss.length) return;
-    if (!(window.NokvethEmoji && window.NokvethEmoji.list && window.NokvethEmoji.list.length)) return;
-    Array.prototype.forEach.call(miss, function (el) {
-      var ch = el.getAttribute('data-c');
-      if (!ch) return;
-      var e = mineOf(ch);
-      if (!e) return;
+  var PUA = /[\u{E000}-\u{F8FF}]/gu;
+
+  /* one character -> the same picture the normal pass would have drawn: the
+     emoji someone made from their own photo first, then the set's own tile */
+  function picFor(ch) {
+    var e = mineOf(ch);
+    if (e) {
       var im = document.createElement('img');
       im.className = 'nkemo nkv';
       im.src = e.url;
       im.alt = e.name || '';
       im.setAttribute('data-e', ch);
       im.setAttribute('draggable', 'false');
-      el.parentNode.replaceChild(im, el);
+      return im;
+    }
+    var html = window.NOK_EMOJIFY ? window.NOK_EMOJIFY(ch) : '';
+    if (!html || html === ch) return null;
+    var tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    var first = tmp.firstChild;
+    if (!first || first.nodeType !== 1) return null;
+    if (first.classList && first.classList.contains('nk-miss')) return null;
+    return first;
+  }
+
+  /* a bubble drawn before the list arrived kept the bare character, so the text
+     itself is swept, not only the spans this file marked itself */
+  function sweepText(root) {
+    if (!root) return 0;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var nodes = [], n;
+    while ((n = walker.nextNode())) {
+      var t = n.nodeValue;
+      if (!t) continue;
+      PUA.lastIndex = 0;
+      if (PUA.test(t)) nodes.push(n);
+    }
+    var total = 0;
+    nodes.forEach(function (node) {
+      if (!node.parentNode) return;
+      var t = node.nodeValue, frag = document.createDocumentFragment(), last = 0, m, did = 0;
+      PUA.lastIndex = 0;
+      while ((m = PUA.exec(t)) !== null) {
+        var pic = picFor(m[0]);
+        if (!pic) continue;
+        if (m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
+        frag.appendChild(pic);
+        last = PUA.lastIndex;
+        did++;
+      }
+      if (!did) return;
+      if (last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+      total += did;
     });
+    return total;
+  }
+
+  function healMisses() {
+    var n = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('.nk-miss'), function (el) {
+      var ch = el.getAttribute('data-c');
+      if (!ch) return;
+      var pic = picFor(ch);
+      if (!pic) return;
+      el.parentNode.replaceChild(pic, el);
+      n++;
+    });
+    /* only the message text, and only when a character in the block is in it */
+    Array.prototype.forEach.call(document.querySelectorAll('.msg-text'), function (el) {
+      PUA.lastIndex = 0;
+      if (!PUA.test(el.textContent || '')) return;
+      n += sweepText(el);
+    });
+    if (!n) return;
     if (window.NOK_EMOJIFY_ANIMATE) { try { window.NOK_EMOJIFY_ANIMATE(document); } catch (err) {} }
   }
   setInterval(healMisses, 800);

@@ -3797,7 +3797,12 @@
     });
   }
 
+  window.NOK_LOAD_STICKERS = loadStickers;
+
   function renderStickerPanel() {
+    /* published for the picker: the sticker section is built outside this file
+       now, and it needs the list the panel itself draws */
+    window.NOK_STICKERS = state.stickers;
     var grid = $('#stickerGrid');
     if (!grid) return;
     if (window.NokvethEmoji) window.NokvethEmoji.fromStickers(state.stickers);
@@ -3840,6 +3845,8 @@
       toast(esc(friendlyError(err) || 'Could not send the sticker.'));
     });
   }
+
+  window.NOK_SEND_STICKER = sendSticker;
 
   function processStickerImage(file) {
     return new Promise(function (resolve, reject) {

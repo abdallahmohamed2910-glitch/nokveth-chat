@@ -406,11 +406,98 @@
   .emoji-sec[data-sec="nok"] .emoji-cell img { width: 34px; height: 34px; }
 }
 
-/* the send mark: a plane in the button's own colour, mirrored in RTL, legible
-   at 24px because it is one solid shape and one thin fold line */
-.send-btn.nk-send { display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; }
-.send-btn.nk-send svg { width: 24px; height: 24px; display: block; fill: currentColor; }
-[dir="rtl"] .send-btn.nk-send svg { transform: scaleX(-1); }
+/* ---- the composer row, shaped like the one he uses every day --------------
+   One pill holds the field with a control at each end, and the send control is
+   the only thing beside it. composer.js moves the existing controls into the
+   pill at load; everything here is presentation, so the row's own stylesheet
+   still owns sizes and the app still owns every id and handler. */
+.composer.nk-pilled { align-items: flex-end; }
+.nk-pill {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px;
+  background: var(--panel, #17171a);
+  border: 1px solid var(--line, #2a2723);
+  border-radius: 22px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.nk-pill:focus-within {
+  border-color: var(--accent-line, #7a2b34);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(225, 29, 46, .14));
+}
+/* the pill is the field now, so the box inside it loses its own frame */
+.nk-pill .input-wrap { flex: 1 1 auto; min-width: 0; }
+.nk-pill .input-wrap textarea,
+.nk-pill .input-wrap .nk-edit {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 7px 6px !important;
+  border-radius: 18px !important;
+  min-height: 30px;
+}
+.nk-pill .input-wrap .nk-edit { max-height: 132px; }
+/* the two controls inside the pill: round, quiet, no frame of their own */
+.nk-pill .attach-wrap, .nk-pill .attach-btn,
+.nk-pill .emoji-btn {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: 50%;
+  background: transparent;
+  border: 0;
+  color: var(--text-2, #a9a9b2);
+}
+.nk-pill .attach-btn:hover, .nk-pill .emoji-btn:hover {
+  background: var(--hover, rgba(127, 127, 127, .14));
+  color: var(--text, #f2f2f5);
+}
+.nk-pill .attach-btn svg.ic, .nk-pill .emoji-btn svg.ic { width: 19px; height: 19px; }
+
+/* the send control: round, the row's control size, outside the pill. It carries
+   the folded chevron, mirrored in RTL so it points the way the text runs. */
+.composer.nk-pilled .send-btn.nk-send {
+  flex: 0 0 auto;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.composer.nk-pilled .send-btn.nk-send svg { width: 21px; height: 21px; display: block; fill: currentColor; }
+[dir="rtl"] .composer.nk-pilled .send-btn.nk-send svg { transform: scaleX(-1); }
+
+/* an empty field shows the recorder in the send control's place, the way the
+   row he sent me does; typing brings the mark back. The row's own stylesheet
+   folds the recorder on a phone, so this is the only place it comes back, and
+   it comes back in the send slot rather than as another button in the row. */
+.composer.nk-pilled .mic-btn {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  border-radius: 50%;
+  display: none;
+}
+.composer.nk-pilled.nk-empty .send-btn.nk-send { display: none; }
+.composer.nk-pilled.nk-empty .mic-btn { display: inline-grid !important; }
+
+/* on a phone nothing else is a square button in the row: the sticker control's
+   job now lives in the sheet's ستيكرات tab, and the rest already fold there */
+@media (max-width: 560px), (pointer: coarse) {
+  .composer.nk-pilled .sticker-wrap,
+  .composer.nk-pilled #scheduleBtn,
+  .composer.nk-pilled .burn-btn,
+  .composer.nk-pilled .whisper-btn { display: none !important; }
+  .nk-pill { border-radius: 21px; }
+}
 
 /* the sheet's rounded corner needs its own clearance, or the search field's
    square top edge shows above it */
@@ -418,3 +505,99 @@
   .emoji-pop { padding-top: 10px !important; }
   .emoji-search input { border-radius: 10px !important; }
 }
+
+/* ---- the three-way switch -------------------------------------------------
+   The one thing in the sheet that stays put: three words at the bottom, above
+   the composer. Everything above it is one continuous scroll whose only
+   divider is the group's own word. */
+.emoji-switch {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+  border-top: 1px solid var(--line, #2a2723);
+  padding-top: 5px;
+  margin-top: 1px;
+}
+.emoji-sw {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: inherit;
+  opacity: .55;
+  cursor: pointer;
+  transition: background .15s ease, opacity .15s ease, color .15s ease;
+}
+.emoji-sw:hover { opacity: .85; }
+.emoji-sw.on { opacity: 1; color: #f6c554; background: var(--mcs, rgba(225, 29, 46, .16)); }
+/* the scroll takes the room the switch leaves */
+.emoji-scroll { flex: 1 1 auto; min-height: 0; }
+
+/* ---- ستيكرات: pictures, four across, bigger than an emoji cell ------------ */
+.nk-st-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 2px; }
+.nk-st { height: 62px; border-radius: 12px; }
+.nk-st img { width: 54px; height: 54px; object-fit: contain; }
+.nk-st-add {
+  height: 62px;
+  border-radius: 12px;
+  border: 1px dashed var(--line, #2a2723);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-3, #7b7b85);
+}
+@media (max-width: 560px), (pointer: coarse) {
+  .emoji-switch { padding-bottom: 2px; }
+  .emoji-sw { height: 38px; font-size: 13px; }
+  .nk-st { height: 66px; }
+  .nk-st img { width: 58px; height: 58px; }
+  /* the sheet is one size whatever section is open: switching never resizes
+     the panel under the thumb, it only changes what is inside it */
+  .emoji-pop { height: 62vh !important; }
+  .emoji-note { padding-top: 18px; }
+}
+
+/* a section that has nothing to show yet (the GIF tab before its key is set)
+   sits in the middle of the sheet rather than clinging to the top */
+.emoji-scroll.emoji-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.emoji-scroll.emoji-empty .emoji-note { padding: 0 22px; }
+
+/* the menu a long press on the send control opens: the controls the wide row
+   has, nothing else */
+.nk-hold-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 172px;
+  padding: 6px;
+  background: var(--panel-2, #1d1d21);
+  border: 1px solid var(--line, #2a2723);
+  border-radius: 14px;
+  box-shadow: var(--shadow, 0 18px 40px rgba(0, 0, 0, .5));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: emoji-in 120ms ease-out;
+}
+.nk-hold-item {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  padding: 10px 10px;
+  border-radius: 9px;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.nk-hold-item:hover, .nk-hold-item:focus-visible { background: var(--hover, rgba(127, 127, 127, .14)); }
+.nk-hold-item:active { transform: scale(.98); }

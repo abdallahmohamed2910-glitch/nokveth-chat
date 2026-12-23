@@ -225,30 +225,29 @@
     var box = document.createElement('div');
     box.className = 'emoji-pop';
     box.setAttribute('role', 'dialog');
-    /* one continuous list: no tab strip, every category in order, each with a
-       header that sticks while its own cells go past */
+    /* three sections and nothing else at the top. Inside each one it is a
+       single continuous scroll whose only divider is the group's own word; the
+       switch is the one thing that stays put, at the bottom of the sheet. */
     box.innerHTML =
       '<div class="emoji-search"><input type="search" placeholder="بحث" aria-label="بحث"></div>' +
-      '<div class="emoji-scroll"></div>';
+      '<div class="emoji-scroll"></div>' +
+      '<div class="emoji-switch" role="tablist">' +
+        '<button type="button" class="emoji-sw" role="tab" data-sw="emoji">إيموجيز</button>' +
+        '<button type="button" class="emoji-sw" role="tab" data-sw="sticker">ستيكرات</button>' +
+        '<button type="button" class="emoji-sw" role="tab" data-sw="gif">GIF</button>' +
+      '</div>';
     document.body.appendChild(box);
     pop = box;
     /* the panel and the keyboard take turns: opening the panel puts the
        keyboard away, and touching the field gives the keyboard back */
     try { if (ta) ta.blur(); } catch (e) {}
 
-    var tabs = null;
     var scroll = box.querySelector('.emoji-scroll');
     var search = box.querySelector('.emoji-search input');
-
-    function addTab() { return null; }
-
-    addTab('mine', '<span class="emoji-tab-n">\u2605</span>', 'ماي إيموجيز');
-    addTab('recent', '<img alt="" src="' + IMG + '1f551.png">', 'مستخدمة حديثًا');
-    addTab('gif', '<span class="emoji-tab-g">GIF</span>', 'صور متحركة GIF');
-    GROUPS.forEach(function (g) {
-      addTab(g.id, '<img alt="" src="' + IMG + (TAB_ICON[g.id] || '1f600.png') + '">', g.label);
-    });
-    if (customAllowed()) addTab('nok', '<span class="emoji-tab-n">N</span>', 'إيموجيز نوكفيث');
+    var switchEl = box.querySelector('.emoji-switch');
+    /* which of the three is open; activeTab follows it so the GIF code and the
+       Nokveth refresh keep asking the same question they always asked */
+    var TOP = 'emoji';
 
     function pick(value) {
       pushRecent(value);
@@ -433,94 +432,160 @@
       return wrap;
     }
 
-    function gifShelf() {
+    function gifMessage(html) {
+      scroll.innerHTML = '';
+      scroll.classList.add('emoji-empty');
       var sec = document.createElement('div');
       sec.className = 'emoji-sec';
       sec.setAttribute('data-sec', 'gif');
+      sec.innerHTML = '<div class="emoji-note">' + html + '</div>';
+      scroll.appendChild(sec);
+    }
+
+    /* one scroll of groups, each group GIPHY's own category under its word.
+       Nothing is fetched until the GIF section is open, and a group only asks
+       for its own gifs when it comes into view, three at a time. */
+    var gifCats = null, gifQueue = [], gifBusy = 0;
+    function gifFetch(q, n, cb) {
+      gifQueue.push({ q: q, n: n, cb: cb });
+      pumpGifs();
+    }
+    function pumpGifs() {
+      while (gifBusy < 3 && gifQueue.length) {
+        (function (job) {
+          gifBusy++;
+          fetch(GIPHY + 'search?api_key=' + encodeURIComponent(GIPHY_KEY) +
+                '&q=' + encodeURIComponent(job.q) + '&limit=' + job.n + '&rating=pg-13&lang=ar')
+            .then(function (r) { return r.json(); })
+            .then(function (j) { job.cb((j && j.data) || []); })
+            .catch(function () { job.cb([]); })
+            .then(function () { gifBusy--; pumpGifs(); });
+        })(gifQueue.shift());
+      }
+    }
+
+    function gifGroup(label, q) {
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', 'gif-' + q);
       var h = document.createElement('div');
       h.className = 'emoji-h';
-      h.textContent = 'صور متحركة GIF';
+      h.textContent = label;
       sec.appendChild(h);
-      var ph = document.createElement('div');
-      ph.className = 'emoji-note';
-      ph.textContent = 'بتحمّل…';
-      sec.appendChild(ph);
+      var slot = document.createElement('div');
+      slot.className = 'emoji-note';
+      slot.textContent = 'بيحمّل…';
+      sec.appendChild(slot);
+      var done = false;
+      function fillIt() {
+        if (done) return;
+        done = true;
+        if (gifCache['cat:' + q]) { swap(gifCache['cat:' + q]); return; }
+        gifFetch(q, 8, function (list) {
+          gifCache['cat:' + q] = list;
+          swap(list);
+        });
+      }
+      function swap(list) {
+        var g = document.createElement('div');
+        g.className = 'emoji-gifs';
+        (list || []).forEach(function (it) {
+          var url = it.images && (it.images.fixed_height_small || it.images.fixed_height || it.images.original);
+          if (!url) return;
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'emoji-gif';
+          b.setAttribute('data-gif', url.url);
+          b.setAttribute('data-full', (it.images.original && it.images.original.url) || url.url);
+          b.title = it.title || 'GIF';
+          b.innerHTML = '<img loading="lazy" decoding="async" alt="" src="' + esc(url.url) + '">';
+          g.appendChild(b);
+        });
+        if (!g.children.length) {
+          var p = document.createElement('div');
+          p.className = 'emoji-note';
+          p.textContent = 'مفيش صور في التصنيف ده';
+          sec.replaceChild(p, slot);
+          return;
+        }
+        sec.replaceChild(g, slot);
+        if (box._place) box._place();
+      }
+      sec._fill = fillIt;
       return sec;
     }
 
-    function gifMessage(html) {
-      scroll.innerHTML = '';
-      var sec = document.createElement('div');
-      sec.className = 'emoji-sec';
-      sec.setAttribute('data-sec', 'gif');
-      sec.innerHTML = '<div class="emoji-note">' + html + '</div>';
-      scroll.appendChild(sec);
-    }
-
-    /* gifs paint into their own shelf, never over the rest of the list */
-    function gifInto(html) {
-      var sec = scroll.querySelector('[data-sec="gif"]');
-      if (!sec) return;
-      sec.innerHTML = '<div class="emoji-h">صور متحركة GIF</div>' + html;
-    }
-
     function paintGifs(q) {
-      var key = q ? 'q:' + q : 'trending';
-      if (gifCache[key]) { gifInto(gifGrid(gifCache[key]).outerHTML); return; }
-      if (!GIPHY_KEY) {
-        gifInto('<div class="emoji-note">تصنيف الـGIF جاهز — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيف يشتغل من غير أي تعديل تاني.</div>');
-        return;
-      }
-      gifInto('<div class="emoji-note">بيحمّل…</div>');
-      var url = GIPHY + (q ? 'search' : 'trending') +
-        '?api_key=' + encodeURIComponent(GIPHY_KEY) + '&limit=30&rating=pg-13' +
-        (q ? '&q=' + encodeURIComponent(q) + '&lang=ar' : '');
-      fetch(url).then(function (r) { return r.json(); }).then(function (j) {
-        var list = (j && j.data) || [];
-        gifCache[key] = list;
-        if (!list.length) { gifInto('<div class="emoji-note">مفيش نتايج للكلمة دي</div>'); return; }
-        gifInto(gifGrid(list).outerHTML);
-        if (box._place) box._place();
-      }).catch(function () {
-        gifInto('<div class="emoji-note">مش قادر أوصل لـGIPHY دلوقتي</div>');
-      });
-    }
-
-    function gifMessage(html) {
-      scroll.innerHTML = '';
-      var sec = document.createElement('div');
-      sec.className = 'emoji-sec';
-      sec.setAttribute('data-sec', 'gif');
-      sec.innerHTML = '<div class="emoji-note">' + html + '</div>';
-      scroll.appendChild(sec);
-    }
-
-    function paintGifs(q) {
-      var key = q ? 'q:' + q : 'trending';
-      if (gifCache[key]) {
-        scroll.innerHTML = '';
-        scroll.appendChild(gifGrid(gifCache[key]));
+      scroll.classList.remove('emoji-empty');
+      if (q) {
+        var key = 'q:' + q;
+        if (gifCache[key]) {
+          scroll.innerHTML = '';
+          scroll.appendChild(gifGrid(gifCache[key]));
+          return;
+        }
+        if (!GIPHY_KEY) {
+          gifMessage('تصنيف الـGIF جاهز — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيف يشتغل من غير أي تعديل تاني.');
+          return;
+        }
+        gifMessage('بيحمّل…');
+        fetch(GIPHY + 'search?api_key=' + encodeURIComponent(GIPHY_KEY) + '&limit=30&rating=pg-13&lang=ar&q=' + encodeURIComponent(q))
+          .then(function (r) { return r.json(); }).then(function (j) {
+            var list = (j && j.data) || [];
+            gifCache[key] = list;
+            if (activeTab !== 'gif') return;
+            if (!list.length) { gifMessage('مفيش نتايج للكلمة دي'); if (box._place) box._place(); return; }
+            scroll.innerHTML = '';
+            scroll.appendChild(gifGrid(list));
+            if (box._place) box._place();
+          }).catch(function () {
+            if (activeTab === 'gif') gifMessage('مش قادر أوصل لـGIPHY دلوقتي');
+          });
         return;
       }
       if (!GIPHY_KEY) {
-        gifMessage('تصنيف الـGIF جاهز — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيف يشتغل من غير أي تعديل تاني.');
+        gifMessage('صور متحركة GIF — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيفات تظهر هنا، كل تصنيف تحت كلمته، في نفس القائمة.');
         return;
       }
+      if (gifCats) { paintCatList(); return; }
       gifMessage('بيحمّل…');
-      var url = GIPHY + (q ? 'search' : 'trending') +
-        '?api_key=' + encodeURIComponent(GIPHY_KEY) + '&limit=30&rating=pg-13' +
-        (q ? '&q=' + encodeURIComponent(q) + '&lang=ar' : '');
-      fetch(url).then(function (r) { return r.json(); }).then(function (j) {
-        var list = (j && j.data) || [];
-        gifCache[key] = list;
-        if (activeTab !== 'gif') return;
-        if (!list.length) { gifMessage('مفيش نتايج للكلمة دي'); if (box._place) box._place(); return; }
-        scroll.innerHTML = '';
-        scroll.appendChild(gifGrid(list));
-        if (box._place) box._place();
-      }).catch(function () {
-        if (activeTab === 'gif') gifMessage('مش قادر أوصل لـGIPHY دلوقتي');
+      fetch(GIPHY + 'categories?api_key=' + encodeURIComponent(GIPHY_KEY))
+        .then(function (r) { return r.json(); }).then(function (j) {
+          gifCats = ((j && j.data) || []).slice(0, 14);
+          if (activeTab !== 'gif') return;
+          paintCatList();
+        }).catch(function () {
+          if (activeTab === 'gif') gifMessage('مش قادر أوصل لـGIPHY دلوقتي');
+        });
+    }
+
+    function paintCatList() {
+      scroll.innerHTML = '';
+      scroll.classList.remove('emoji-empty');
+      var trend = gifGroup('الأكثر رواجًا', 'trending');
+      trend.setAttribute('data-sec', 'gif-trending');
+      scroll.appendChild(trend);
+      trend._fill();
+      (gifCats || []).forEach(function (c) {
+        var name = c.name || '';
+        if (!name) return;
+        scroll.appendChild(gifGroup(name, name));
       });
+      if (!('IntersectionObserver' in window)) {
+        Array.prototype.forEach.call(scroll.querySelectorAll('.emoji-sec'), function (s) { if (s._fill) s._fill(); });
+        return;
+      }
+      var io2 = new IntersectionObserver(function (es) {
+        es.forEach(function (en) {
+          if (!en.isIntersecting) return;
+          io2.unobserve(en.target);
+          if (en.target._fill) en.target._fill();
+        });
+      }, { root: scroll, rootMargin: '260px 0px' });
+      Array.prototype.forEach.call(scroll.querySelectorAll('.emoji-sec'), function (s) {
+        if (s.getAttribute('data-sec') !== 'gif-trending') io2.observe(s);
+      });
+      if (box._place) box._place();
     }
 
     function paintRecent() {
@@ -607,9 +672,10 @@
       return sec;
     }
 
-    function build() {
-      activeTab = 'recent';
+    function buildEmoji() {
+      activeTab = 'emoji';
       scroll.innerHTML = '';
+      scroll.classList.remove('emoji-empty');
       /* most used first, then his own emoji, then the Nokveth set, then every
          other category in its own order */
       scroll.appendChild(section('recent', 'الأكثر استخدامًا', [], false, ''));
@@ -617,7 +683,6 @@
       GROUPS.forEach(function (g) {
         scroll.appendChild(section(g.id, g.label, byGroup[g.id] || [], false, ''));
       });
-      scroll.appendChild(gifShelf());
       nokSec = null;
       if (customAllowed()) {
         nokSec = section('nok', 'إيموجيز نوكفيث', customList(), true,
@@ -628,16 +693,151 @@
       }
       paintRecent();
       observe();
-      setActive('mine');
-      /* open on the emoji list itself: the empty "recent" strip and the GIF
-         shelf are not what a person expects to see when the picker opens */
-      var openOn = GROUPS.length ? scroll.querySelector('[data-sec="' + GROUPS[0].id + '"]') : null;
-      if (openOn) {
-        scroll.scrollTop = topOf(openOn) - 2;
-        setActive(GROUPS[0].id);
-        activeTab = GROUPS[0].id;
-      }
       if (!customList().length) onSetReady(refreshNok);
+    }
+
+    /* ---- ستيكرات -------------------------------------------------------------
+       Same shape as the emoji list: the stickers the app has, grouped, most
+       used first when there is a record of it, one scroll, word headers only.
+       The app keeps its sticker list to itself, so it is asked for it if it
+       will say, and the pack that ships with the site is always there. */
+    var ST_RECENT = 'nok_sticker_recent_v1';
+    function stickerRecents() {
+      try { return JSON.parse(localStorage.getItem(ST_RECENT) || '[]') || []; } catch (e) { return []; }
+    }
+    function pushStickerRecent(id) {
+      var l = stickerRecents().filter(function (x) { return x !== id; });
+      l.unshift(id);
+      try { localStorage.setItem(ST_RECENT, JSON.stringify(l.slice(0, 12))); } catch (e) {}
+    }
+    function stickerList() {
+      if (window.NOK_STICKERS && window.NOK_STICKERS.length) return window.NOK_STICKERS.slice();
+      var out = (window.NOKVETH_STICKERS || []).map(function (s) {
+        return {
+          id: s.id, name: s.name, builtin: true, shared: true,
+          url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.svg)
+        };
+      });
+      var grid = document.getElementById('stickerGrid');
+      if (grid) {
+        Array.prototype.forEach.call(grid.querySelectorAll('[data-sticker]'), function (t) {
+          var img = t.querySelector('img');
+          if (!img) return;
+          out.push({
+            id: t.getAttribute('data-sticker'),
+            name: t.getAttribute('title') || '',
+            url: img.getAttribute('src'),
+            builtin: false,
+            shared: !!t.querySelector('.sticker-badge')
+          });
+        });
+      }
+      return out;
+    }
+
+    function stickerGrid(items, addTile) {
+      var g = document.createElement('div');
+      g.className = 'emoji-grid nk-st-grid';
+      items.forEach(function (s) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'emoji-cell nk-st';
+        b.setAttribute('data-sticker-id', s.id);
+        b.title = s.name || 'sticker';
+        b.innerHTML = '<img src="' + esc(s.url) + '" alt="" loading="lazy" decoding="async">';
+        g.appendChild(b);
+      });
+      if (addTile) {
+        var a = document.createElement('button');
+        a.type = 'button';
+        a.className = 'emoji-cell nk-st-add';
+        a.setAttribute('data-sticker-add', '1');
+        a.title = 'ستيكر جديد من صورة';
+        a.textContent = '+';
+        g.appendChild(a);
+      }
+      return g;
+    }
+
+    function stickerSec(id, label, items, addTile) {
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', id);
+      var h = document.createElement('div');
+      h.className = 'emoji-h';
+      h.textContent = label;
+      sec.appendChild(h);
+      sec.appendChild(stickerGrid(items, addTile));
+      return sec;
+    }
+
+    var stLoadAsked = false;
+    function buildStickers() {
+      activeTab = 'sticker';
+      scroll.innerHTML = '';
+      scroll.classList.remove('emoji-empty');
+      /* the app keeps its sticker list to itself; if it offers a way to ask for
+         it, ask once and redraw when the list lands */
+      if (!stLoadAsked && typeof window.NOK_LOAD_STICKERS === 'function') {
+        stLoadAsked = true;
+        try {
+          var pr = window.NOK_LOAD_STICKERS();
+          if (pr && pr.then) pr.then(function () { if (TOP === 'sticker') buildStickers(); }, function () {});
+        } catch (e) {}
+      }
+      var all = stickerList();
+      var byId = {};
+      all.forEach(function (s) { byId[s.id] = s; });
+      var recent = stickerRecents().map(function (id) { return byId[id]; }).filter(Boolean);
+      if (recent.length) scroll.appendChild(stickerSec('st-recent', 'الأكثر استخدامًا', recent, false));
+      var builtin = all.filter(function (s) { return s.builtin; });
+      var mine = all.filter(function (s) { return !s.builtin && !s.shared; });
+      var shared = all.filter(function (s) { return !s.builtin && s.shared; });
+      if (builtin.length) scroll.appendChild(stickerSec('st-pack', 'ستيكرات نوكفيث', builtin, true));
+      else if (!all.length) scroll.appendChild(stickerSec('st-pack', 'ستيكرات نوكفيث', [], true));
+      if (mine.length) scroll.appendChild(stickerSec('st-mine', 'ستيكراتي', mine, true));
+      if (shared.length) scroll.appendChild(stickerSec('st-shared', 'مشتركة', shared, false));
+      if (box._place) box._place();
+    }
+
+    /* a sticker leaves through the app's own send, so nothing here has to know
+       how a sticker message is built */
+    function sendSticker(id) {
+      var s = stickerList().filter(function (x) { return x.id === id; })[0];
+      pushStickerRecent(id);
+      close();
+      if (typeof window.NOK_SEND_STICKER === 'function') {
+        window.NOK_SEND_STICKER(s || { id: id });
+        return;
+      }
+      var tile = document.querySelector('#stickerGrid [data-sticker="' + id + '"]');
+      if (tile) { tile.click(); return; }
+      var b = document.getElementById('stickerBtn');
+      if (b) b.click();
+    }
+
+    function searchStickers(q) {
+      scroll.innerHTML = '';
+      scroll.classList.remove('emoji-empty');
+      var hits = stickerList().filter(function (s) { return !q || norm(s.name || '').indexOf(q) !== -1; });
+      scroll.appendChild(stickerSec('st-hits', 'نتيجة البحث (' + hits.length + ')', hits, false));
+    }
+
+    /* ---- the switch -------------------------------------------------------- */
+    function switchTo(top) {
+      TOP = top;
+      activeTab = top;
+      Array.prototype.forEach.call(switchEl.children, function (b) {
+        var on = b.getAttribute('data-sw') === top;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      search.value = '';
+      scroll.scrollTop = 0;
+      if (top === 'sticker') buildStickers();
+      else if (top === 'gif') paintGifs('');
+      else buildEmoji();
+      if (box._place) box._place();
     }
 
     var io = null;
@@ -663,7 +863,7 @@
       if (io) io.unobserve(sec);
     }
 
-    function setActive() {}
+    function setActive(top) { if (top) switchTo(top); }
 
     /* offsetTop is measured against the panel, not the scroller, so a section
        further down the list lands short of the top by the header's height */
@@ -671,44 +871,13 @@
       return sec.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
     }
 
-    /* a tab that is the last section cannot always be scrolled to the top, and
-       the scroll spy would then light up the tab above it; for a moment after a
-       tap the tap wins */
-    function goTo(id) {
-      activeTab = id;
-      setActive(id);
-      spyLock = Date.now() + 400;
-      if (id === 'gif') {
-        var s0 = scroll.querySelector('.emoji-search input');
-        paintGifs(s0 && s0.value.trim() ? s0.value.trim() : '');
-        if (box._place) box._place();
-        return;
-      }
-      var sec = scroll.querySelector('[data-sec="' + id + '"]');
-      if (!sec) return;
-      fill(sec);
-      scroll.scrollTop = topOf(sec) - 2;
-    }
-
-    /* the gif shelf paints itself the first time it comes into view */
-    if ('IntersectionObserver' in window) {
-      var gifIO = new IntersectionObserver(function (es) {
-        es.forEach(function (en) {
-          if (!en.isIntersecting) return;
-          gifIO.disconnect();
-          paintGifs('');
-        });
-      }, { root: scroll, rootMargin: '200px 0px' });
-      setTimeout(function () {
-        var g = scroll.querySelector('[data-sec="gif"]');
-        if (g) gifIO.observe(g);
-      }, 0);
-    }
-
+    /* the search is scoped to the section that is open: it searches emoji in
+       إيموجيز, sticker names in ستيكرات, and GIPHY in GIF */
     search.addEventListener('input', function () {
       var q = norm(search.value);
-      if (activeTab === 'gif') { paintGifs(q); return; }
-      if (!q) { build(); return; }
+      if (TOP === 'gif') { paintGifs(q); return; }
+      if (TOP === 'sticker') { searchStickers(q); return; }
+      if (!q) { buildEmoji(); return; }
       var hits = ALL.filter(function (e) {
         if (norm(e.n).indexOf(q) !== -1) return true;
         return (e.k || []).some(function (k) { return k.indexOf(q) !== -1; });
@@ -736,6 +905,19 @@
 
     box.addEventListener('click', function (ev) {
       ev.stopPropagation();
+      var sw = ev.target.closest('[data-sw]');
+      if (sw) { switchTo(sw.getAttribute('data-sw')); return; }
+      var stAdd = ev.target.closest('[data-sticker-add]');
+      if (stAdd) {
+        close();
+        var up = document.getElementById('stickerUpload') || document.getElementById('stickerAdd');
+        if (up) { up.click(); return; }
+        var sb = document.getElementById('stickerBtn');
+        if (sb) sb.click();
+        return;
+      }
+      var st = ev.target.closest('[data-sticker-id]');
+      if (st) { sendSticker(st.getAttribute('data-sticker-id')); return; }
       var add = ev.target.closest('[data-new-emoji]');
       if (add) {
         close();
@@ -754,7 +936,7 @@
       if (c) pick(c.getAttribute('data-e'));
     });
 
-    build();
+    switchTo('emoji');
 
     /* above the button, inside the window, on the side the button is on.
        Called again whenever the panel changes height (a tab switch, GIFs

@@ -1,0 +1,39 @@
+<!doctype html><html dir="rtl"><head><meta charset="utf-8">
+<link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/emoji.css">
+<style>
+body{background:#0f0d0e;margin:0;padding:18px;font-family:system-ui,Arial;color:#eee}
+.row{display:flex;align-items:center;gap:14px;margin:0 0 16px}
+.lbl{font-size:13px;opacity:.85;min-width:150px}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:0 10px;height:40px;min-width:56px;border-radius:12px;background:linear-gradient(180deg,#e0343f,#b81f2b);color:#fff;border:0}
+.btn svg{width:24px;height:24px;display:block;fill:currentColor}
+/* every mark is drawn the way the app draws it: mirrored in RTL, so it points
+   the way the text runs */
+[dir="rtl"] .btn svg{transform:scaleX(-1)}
+.round{width:38px;min-width:38px;height:38px;padding:0;border-radius:50%}
+.round svg{width:21px;height:21px}
+.big .btn{height:64px;min-width:88px}.big .btn svg{width:38px;height:38px}
+</style></head><body>
+<div class="row"><span class="lbl">A — folded chevron</span>
+<button class="btn"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 3.4 20.4 12 3 20.6 7.9 12z M7.9 12 3.6 11.4 3.6 12.6z"/></svg></button>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M20 4.2 4.6 12 20 19.8l-2.9-7.8 2.9-7.8z"/></svg></button>
+<span class="lbl">as shipped</span></div>
+
+<div class="row"><span class="lbl">B — monogram N</span>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M4 20V4l16 16V4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square" stroke-linejoin="miter"/></svg></button>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M4 20V4l16 16V4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"/><path d="M12 4.5 20 12" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/></svg></button>
+<span class="lbl">N as the send mark</span></div>
+
+<div class="row"><span class="lbl">C — direction arrow</span>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M21 12 12.4 3.4v5.1H3v7h9.4v5.1L21 12z"/></svg></button>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M20.5 12 13 4.5v4.6H4v5.8h9v4.6l7.5-7.5z"/><path d="M13 9.1h4" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".45"/></svg></button>
+<span class="lbl">arrow from the logo stroke</span></div>
+
+<div class="row big"><span class="lbl">at 38px</span>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M20 4.2 4.6 12 20 19.8l-2.9-7.8 2.9-7.8z"/></svg></button>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M4 20V4l16 16V4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"/></svg></button>
+<button class="btn"><svg viewBox="0 0 24 24"><path d="M21 12 12.4 3.4v5.1H3v7h9.4v5.1L21 12z"/></svg></button>
+</div>
+<div class="row"><span class="lbl">the shipped control</span>
+<button class="btn round"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 3.4 20.4 12 3 20.6 7.9 12z M7.9 12 3.6 11.4 3.6 12.6z"/></svg></button>
+<span class="lbl">38px, 21px mark</span></div>
+</body></html>

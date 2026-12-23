@@ -238,12 +238,13 @@
   }
 
   /* ---- the send mark -------------------------------------------------------
-     The button says send with a mark instead of a word: a paper plane drawn in
-     the button's own colour, mirrored in RTL so it points the way the text runs.
-     It carries its own class so the row can be restyled without touching this. */
+     The button says send with a mark instead of a word: the folded chevron, two
+     strokes meeting in a fold, drawn in the button's own colour and mirrored in
+     RTL so it points the way the text runs. It carries its own class so the row
+     can be restyled without touching this, and the whole mark is one constant:
+     swapping it is this string and nothing else. */
   var SEND_MARK = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
-    '<path d="M3.4 11.1 20.1 3.6c.9-.4 1.8.5 1.4 1.4l-7.5 16.7c-.4.9-1.7.8-1.9-.2l-1.6-6.1-6.1-1.6c-1-.2-1.1-1.5-.2-1.9z"/>' +
-    '<path d="M10.6 13.4 20 4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".55"/></svg>';
+    '<path fill-rule="evenodd" d="M3 3.4 20.4 12 3 20.6 7.9 12z M7.9 12 3.6 11.4 3.6 12.6z"/></svg>';
   function markSend() {
     Array.prototype.forEach.call(document.querySelectorAll('#sendBtn, .send-btn'), function (btn) {
       if (btn.__nkMark) return;
@@ -255,8 +256,137 @@
     });
   }
 
+  /* ---- the row, shaped like the one he uses every day ----------------------
+     One pill holds the field with a control at each end, and the send control is
+     the only thing beside it. The row is app.js's markup, so nothing is rewritten
+     there: the existing controls are moved into a pill at load and every id,
+     class and handler stays exactly where the rest of the app expects it. If any
+     piece is missing the move is skipped and the old row is left alone. */
+  function pillify(form) {
+    if (!form || form.__nkPill) return;
+    var wrap = form.querySelector('.input-wrap');
+    if (!wrap) return;
+    var attach = form.querySelector('.attach-wrap') || form.querySelector('.attach-btn');
+    if (!attach) return;
+    var emoji = form.querySelector('.emoji-btn');
+    var pill = document.createElement('div');
+    pill.className = 'nk-pill';
+    form.insertBefore(pill, wrap);
+    pill.appendChild(attach);
+    pill.appendChild(wrap);
+    if (emoji) pill.appendChild(emoji);
+    form.__nkPill = pill;
+    form.classList.add('nk-pilled');
+
+    /* the send control is the mark when there is something to send, and the
+       recorder when there is not, the way the row he sent me works */
+    var ta = form.querySelector('textarea');
+    function emptyState() {
+      var v = ta ? ta.value : '';
+      form.classList.toggle('nk-empty', !String(v).trim());
+    }
+    if (ta) {
+      ['input', 'change', 'keyup', 'paste', 'cut'].forEach(function (ev) {
+        ta.addEventListener(ev, emptyState);
+      });
+    }
+    form.addEventListener('submit', function () { setTimeout(emptyState, 0); }, true);
+    emptyState();
+  }
+
+  /* ---- the long press on the send control ---------------------------------
+     The row keeps the pill and the send control, and the controls that used to
+     sit beside them on a wide screen live here instead: whisper, send later,
+     the burning message and the recorder. A tap still sends; the menu only
+     opens when the press is held, and the click that follows a hold is
+     swallowed so a long press never sends as well. Nothing new is invented:
+     every entry presses the control the wide row already has. */
+  var HOLD_MS = 480;
+  function longPress(form) {
+    var btn = form.querySelector('.send-btn');
+    if (!btn || btn.__nkHold) return;
+    btn.__nkHold = 1;
+    var ITEMS = [
+      { sel: '.whisper-btn', label: '\u0647\u0645\u0633\u0629 \u0644\u0648\u0627\u062d\u062f' },
+      { sel: '#scheduleBtn, #dmScheduleBtn, #roomScheduleBtn', label: '\u0625\u0631\u0633\u0627\u0644 \u0641\u064a \u0648\u0642\u062a \u0644\u0627\u062d\u0642' },
+      { sel: '.burn-btn', label: '\u0631\u0633\u0627\u0644\u0629 \u062a\u062a\u062d\u0631\u0642' }
+    ];
+    var timer = null, opened = false, menu = null;
+
+    function closeMenu() {
+      if (menu && menu.parentNode) menu.parentNode.removeChild(menu);
+      menu = null;
+      document.removeEventListener('pointerdown', onDoc, true);
+      document.removeEventListener('keydown', onKey, true);
+    }
+    function onDoc(ev) { if (menu && !menu.contains(ev.target)) closeMenu(); }
+    function onKey(ev) { if (ev.key === 'Escape') closeMenu(); }
+
+    function openMenu() {
+      closeMenu();
+      var rows = [];
+      ITEMS.forEach(function (it) {
+        var ctrl = form.querySelector(it.sel);
+        if (ctrl) rows.push({ ctrl: ctrl, label: it.label });
+      });
+      if (!rows.length) return;
+      menu = document.createElement('div');
+      menu.className = 'nk-hold-menu';
+      menu.setAttribute('role', 'menu');
+      rows.forEach(function (row) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'nk-hold-item';
+        b.setAttribute('role', 'menuitem');
+        b.textContent = row.label;
+        b.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeMenu();
+          try { row.ctrl.click(); } catch (e) {}
+        });
+        menu.appendChild(b);
+      });
+      document.body.appendChild(menu);
+      var r = btn.getBoundingClientRect();
+      var h = menu.offsetHeight, w = menu.offsetWidth;
+      var top = r.top - h - 8;
+      if (top < 8) top = Math.min(window.innerHeight - h - 8, r.bottom + 8);
+      var left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), Math.max(8, window.innerWidth - w - 8));
+      menu.style.top = Math.round(top) + 'px';
+      menu.style.left = Math.round(left) + 'px';
+      setTimeout(function () {
+        document.addEventListener('pointerdown', onDoc, true);
+        document.addEventListener('keydown', onKey, true);
+      }, 0);
+    }
+
+    function down(ev) {
+      if (ev.button !== undefined && ev.button > 0) return;
+      opened = false;
+      clearTimeout(timer);
+      timer = setTimeout(function () { opened = true; openMenu(); }, HOLD_MS);
+    }
+    function up() { clearTimeout(timer); }
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('pointerleave', up);
+    btn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+    btn.addEventListener('click', function (ev) {
+      if (!opened) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      opened = false;
+    }, true);
+  }
+
   function start() {
     markSend();
+    Array.prototype.forEach.call(document.querySelectorAll('form.composer'), function (f) {
+      pillify(f);
+      longPress(f);
+    });
     document.addEventListener('submit', function (ev) {
       var form = ev.target;
       if (!form || form.id !== 'composer') return;
