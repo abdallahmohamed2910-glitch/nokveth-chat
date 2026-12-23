@@ -15,7 +15,7 @@
   'use strict';
   if (!window.NOK_EMOJIFY) return;
   var AREAS = ['input', 'dmInput', 'roomInput'];
-  var EMOJI = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*(?:[\u{1F3FB}-\u{1F3FF}])?|[\u{E000}-\u{E0FF}]/gu;
+  var EMOJI = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*(?:[\u{1F3FB}-\u{1F3FF}])?|[\u{E000}-\u{F8FF}]/gu;
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

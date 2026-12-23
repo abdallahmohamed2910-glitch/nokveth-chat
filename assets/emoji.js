@@ -41,6 +41,17 @@
   }
   function customList() { return window.NOK_CUSTOM || []; }
 
+  /* ---- the emoji people make themselves ------------------------------------
+     Each one is a picture in the sticker collection with its own character, so
+     it travels inside the message text like any other emoji. This list is the
+     maker's, newest first: the allocator hands out the next free code, so the
+     newest emoji carries the highest one. */
+  function mineList() {
+    var E = window.NokvethEmoji;
+    var list = (E && E.list) || [];
+    return list.slice().sort(function (a, b) { return (b.code || 0) - (a.code || 0); });
+  }
+
   /* ---- the plan gate -------------------------------------------------------
      The owner's plans table decides whether the set is on, under the key
      emojiCustom. It is Free by default, so this only ever closes the tab if he
@@ -170,7 +181,8 @@
     ta.value = next;
     var caret = Math.min(next.length, start + emoji.length);
     try { ta.setSelectionRange(caret, caret); } catch (e) {}
-    try { ta.focus(); } catch (e) {}
+    /* on a phone the keyboard must not jump up every time he taps an emoji */
+    try { if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) ta.focus(); } catch (e) {}
     try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
   }
 
@@ -213,28 +225,24 @@
     var box = document.createElement('div');
     box.className = 'emoji-pop';
     box.setAttribute('role', 'dialog');
+    /* one continuous list: no tab strip, every category in order, each with a
+       header that sticks while its own cells go past */
     box.innerHTML =
-      '<div class="emoji-tabs"></div>' +
       '<div class="emoji-search"><input type="search" placeholder="بحث" aria-label="بحث"></div>' +
       '<div class="emoji-scroll"></div>';
     document.body.appendChild(box);
     pop = box;
+    /* the panel and the keyboard take turns: opening the panel puts the
+       keyboard away, and touching the field gives the keyboard back */
+    try { if (ta) ta.blur(); } catch (e) {}
 
-    var tabs = box.querySelector('.emoji-tabs');
+    var tabs = null;
     var scroll = box.querySelector('.emoji-scroll');
     var search = box.querySelector('.emoji-search input');
 
-    function addTab(id, inner, label) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'emoji-tab';
-      b.setAttribute('data-tab', id);
-      b.title = label;
-      b.innerHTML = inner;
-      tabs.appendChild(b);
-      return b;
-    }
+    function addTab() { return null; }
 
+    addTab('mine', '<span class="emoji-tab-n">\u2605</span>', 'ماي إيموجيز');
     addTab('recent', '<img alt="" src="' + IMG + '1f551.png">', 'مستخدمة حديثًا');
     addTab('gif', '<span class="emoji-tab-g">GIF</span>', 'صور متحركة GIF');
     GROUPS.forEach(function (g) {
@@ -259,10 +267,9 @@
     window.__nokLottieLoading = true;
     var sc = document.createElement('script');
     sc.src = 'assets/lottie_light.min.js';
-    /* one exit for every ending: the file loads, the file is there but does
-       not define the player, or the file is missing. A queue that is never
-       flushed leaves every tile waiting for an animation that will not come,
-       and a throw here would take the picker down with it. */
+    /* one exit for every ending: the file loads, it loads without defining the
+       player, or it is missing. A queue that is never flushed leaves every tile
+       waiting for an animation that will not come. */
     var flush = function (lib) {
       window.__nokLottieLoading = false;
       LOTTIE_LIB = lib || null;
@@ -300,13 +307,6 @@
     live[key] = 1;
     LOTTIE_LIVE++;
     loadLottie(function (lib) {
-      if (!lib || typeof lib.loadAnimation !== 'function') {
-        /* no player: the tile stays the still picture it already is, and the
-           animation budget is handed back instead of being spent on nothing */
-        delete live[key];
-        LOTTIE_LIVE = Math.max(0, LOTTIE_LIVE - 1);
-        return;
-      }
       if (!live[key] || !el.parentNode) return;
       var tile = el.querySelector('i') || el.querySelector('img');
       if (!tile) return;
@@ -434,6 +434,59 @@
       return wrap;
     }
 
+    function gifShelf() {
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', 'gif');
+      var h = document.createElement('div');
+      h.className = 'emoji-h';
+      h.textContent = 'صور متحركة GIF';
+      sec.appendChild(h);
+      var ph = document.createElement('div');
+      ph.className = 'emoji-note';
+      ph.textContent = 'بتحمّل…';
+      sec.appendChild(ph);
+      return sec;
+    }
+
+    function gifMessage(html) {
+      scroll.innerHTML = '';
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', 'gif');
+      sec.innerHTML = '<div class="emoji-note">' + html + '</div>';
+      scroll.appendChild(sec);
+    }
+
+    /* gifs paint into their own shelf, never over the rest of the list */
+    function gifInto(html) {
+      var sec = scroll.querySelector('[data-sec="gif"]');
+      if (!sec) return;
+      sec.innerHTML = '<div class="emoji-h">صور متحركة GIF</div>' + html;
+    }
+
+    function paintGifs(q) {
+      var key = q ? 'q:' + q : 'trending';
+      if (gifCache[key]) { gifInto(gifGrid(gifCache[key]).outerHTML); return; }
+      if (!GIPHY_KEY) {
+        gifInto('<div class="emoji-note">تصنيف الـGIF جاهز — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيف يشتغل من غير أي تعديل تاني.</div>');
+        return;
+      }
+      gifInto('<div class="emoji-note">بيحمّل…</div>');
+      var url = GIPHY + (q ? 'search' : 'trending') +
+        '?api_key=' + encodeURIComponent(GIPHY_KEY) + '&limit=30&rating=pg-13' +
+        (q ? '&q=' + encodeURIComponent(q) + '&lang=ar' : '');
+      fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+        var list = (j && j.data) || [];
+        gifCache[key] = list;
+        if (!list.length) { gifInto('<div class="emoji-note">مفيش نتايج للكلمة دي</div>'); return; }
+        gifInto(gifGrid(list).outerHTML);
+        if (box._place) box._place();
+      }).catch(function () {
+        gifInto('<div class="emoji-note">مش قادر أوصل لـGIPHY دلوقتي</div>');
+      });
+    }
+
     function gifMessage(html) {
       scroll.innerHTML = '';
       var sec = document.createElement('div');
@@ -517,23 +570,66 @@
       if (box._place) box._place();
     }
 
+    /* his own emoji, with the tile that opens the maker at the end of the row */
+    function paintMine() {
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', 'mine');
+      var h = document.createElement('div');
+      h.className = 'emoji-h';
+      h.textContent = 'ماي إيموجيز';
+      sec.appendChild(h);
+      var list = mineList();
+      if (!list.length) {
+        var p = document.createElement('div');
+        p.className = 'emoji-note';
+        p.textContent = 'لسه مفيش إيموجيز من صورك. اضغط + وهات صورة، نقصها ونحطها هنا.';
+        sec.appendChild(p);
+      }
+      var g = document.createElement('div');
+      g.className = 'emoji-grid';
+      list.forEach(function (e) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'emoji-cell nke-cell';
+        b.setAttribute('data-e', e.char);
+        b.title = e.name || 'emoji';
+        b.innerHTML = '<img class="nke" src="' + esc(e.url) + '" alt="" loading="lazy" decoding="async">';
+        g.appendChild(b);
+      });
+      var add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'emoji-cell nke-add';
+      add.setAttribute('data-new-emoji', '1');
+      add.title = 'إيموجي جديد من صورة';
+      add.innerHTML = '+';
+      g.appendChild(add);
+      sec.appendChild(g);
+      return sec;
+    }
+
     function build() {
       activeTab = 'recent';
       scroll.innerHTML = '';
-      scroll.appendChild(section('recent', 'مستخدمة حديثًا', [], false, ''));
+      /* most used first, then his own emoji, then the Nokveth set, then every
+         other category in its own order */
+      scroll.appendChild(section('recent', 'الأكثر استخدامًا', [], false, ''));
+      scroll.appendChild(paintMine());
       GROUPS.forEach(function (g) {
         scroll.appendChild(section(g.id, g.label, byGroup[g.id] || [], false, ''));
       });
+      scroll.appendChild(gifShelf());
       nokSec = null;
       if (customAllowed()) {
         nokSec = section('nok', 'إيموجيز نوكفيث', customList(), true,
           customList().length ? '' : 'التصنيف جاهز — إيموجيز نوكفيث هتنزل هنا بعد الموافقة على تصميمها');
-        scroll.appendChild(nokSec);
+        /* straight after his own emoji, before every other category */
+        var first = GROUPS.length ? scroll.querySelector('[data-sec="' + GROUPS[0].id + '"]') : null;
+        scroll.insertBefore(nokSec, first);
       }
-      if (cutoutAllowed()) scroll.appendChild(makerSection());
       paintRecent();
       observe();
-      setActive('recent');
+      setActive('mine');
       if (!customList().length) onSetReady(refreshNok);
     }
 
@@ -552,50 +648,6 @@
       });
     }
 
-    /* the emoji somebody made from a photo, from the maker's own list */
-    function makerList() {
-      var E = window.NokvethEmoji;
-      return (E && E.list) ? E.list : [];
-    }
-
-    /* the maker's row is its own: moving the set's row must not take the
-       maker away, and the other way round */
-    function cutoutAllowed() {
-      var P = window.NokvethPlans;
-      if (!P || typeof P.allows !== 'function') return true;
-      var tier = (typeof window.NokvethTier === 'function') ? window.NokvethTier() : 'free';
-      var a = P.allows('cutout', tier);
-      return a == null ? true : !!a;
-    }
-
-    /* its own heading, at the end of the list: the emoji already made, then
-       the tile that makes another */
-    function makerSection() {
-      var sec = document.createElement('div');
-      sec.className = 'emoji-sec';
-      sec.setAttribute('data-sec', 'mine');
-      var h = document.createElement('div');
-      h.className = 'emoji-h';
-      h.textContent = (window.NokvethI18n && window.NokvethI18n.lang() === 'en')
-        ? 'Emoji from a photo' : 'إيموجي من صورة';
-      sec.appendChild(h);
-      var g = document.createElement('div');
-      g.className = 'emoji-grid';
-      makerList().forEach(function (e) { g.appendChild(imgCell(e.url, e.char, e.name, true)); });
-      var add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'emoji-cell nke-add';
-      add.setAttribute('data-new-emoji', '1');
-      var addLabel = (window.NokvethI18n && window.NokvethI18n.lang() === 'en') ? 'Emoji from a photo' : 'إيموجي من صورة';
-      add.title = addLabel;
-      add.setAttribute('aria-label', addLabel);
-      add.textContent = '＋';
-      g.appendChild(add);
-      sec.appendChild(g);
-      setTimeout(function () { watchCells(g); }, 0);
-      return sec;
-    }
-
     function fill(sec) {
       if (!sec._ph || !sec._items) return;
       var g = grid(sec._items, sec._custom);
@@ -604,11 +656,7 @@
       if (io) io.unobserve(sec);
     }
 
-    function setActive(id) {
-      Array.prototype.forEach.call(tabs.querySelectorAll('.emoji-tab'), function (b) {
-        b.classList.toggle('on', b.getAttribute('data-tab') === id);
-      });
-    }
+    function setActive() {}
 
     /* offsetTop is measured against the panel, not the scroller, so a section
        further down the list lands short of the top by the header's height */
@@ -635,21 +683,20 @@
       scroll.scrollTop = topOf(sec) - 2;
     }
 
-    tabs.addEventListener('click', function (ev) {
-      var b = ev.target.closest('.emoji-tab');
-      if (b) goTo(b.getAttribute('data-tab'));
-    });
-
-    scroll.addEventListener('scroll', function () {
-      if (spyLock && Date.now() < spyLock) return;
-      var tops = scroll.querySelectorAll('.emoji-sec');
-      var y = scroll.scrollTop + 4, cur = null;
-      Array.prototype.forEach.call(tops, function (s) {
-        if (s.offsetTop <= y) cur = s.getAttribute('data-sec');
-      });
-      /* a section with no tab of its own leaves the strip as it was */
-      if (cur && tabs.querySelector('[data-tab="' + cur + '"]')) setActive(cur);
-    }, { passive: true });
+    /* the gif shelf paints itself the first time it comes into view */
+    if ('IntersectionObserver' in window) {
+      var gifIO = new IntersectionObserver(function (es) {
+        es.forEach(function (en) {
+          if (!en.isIntersecting) return;
+          gifIO.disconnect();
+          paintGifs('');
+        });
+      }, { root: scroll, rootMargin: '200px 0px' });
+      setTimeout(function () {
+        var g = scroll.querySelector('[data-sec="gif"]');
+        if (g) gifIO.observe(g);
+      }, 0);
+    }
 
     search.addEventListener('input', function () {
       var q = norm(search.value);
@@ -658,6 +705,13 @@
       var hits = ALL.filter(function (e) {
         if (norm(e.n).indexOf(q) !== -1) return true;
         return (e.k || []).some(function (k) { return k.indexOf(q) !== -1; });
+      });
+      /* the emoji made from pictures are searched by their names too */
+      mineList().forEach(function (c) {
+        var n = norm(c.name || '');
+        if (n && n.indexOf(q) !== -1) {
+          hits.unshift({ custom: true, src: c.url, code: c.char, name: c.name, u: c.char, n: c.name, k: [] });
+        }
       });
       /* the Nokveth set is searched by the same words as the standard one */
       customList().forEach(function (c) {
@@ -675,18 +729,18 @@
 
     box.addEventListener('click', function (ev) {
       ev.stopPropagation();
+      var add = ev.target.closest('[data-new-emoji]');
+      if (add) {
+        close();
+        try { document.dispatchEvent(new CustomEvent('nokveth:new-emoji')); } catch (e) {}
+        return;
+      }
       var g = ev.target.closest('[data-gif]');
       if (g) {
         var gif = g.getAttribute('data-full') || g.getAttribute('data-gif');
         close();
         if (typeof window.NOK_INSERT_GIF === 'function') window.NOK_INSERT_GIF(gif, ta);
         else insert(ta, gif);
-        return;
-      }
-      /* the maker's tile: close the picker and let the maker open */
-      if (ev.target.closest('[data-new-emoji]')) {
-        close();
-        document.dispatchEvent(new CustomEvent('nokveth:new-emoji'));
         return;
       }
       var c = ev.target.closest('[data-e]');
@@ -724,6 +778,14 @@
   }
 
   function wire() {
+    /* touching the field closes the panel, so the keyboard can come back */
+    ['input', 'dmInput', 'roomInput'].forEach(function (id) {
+      var ta = document.getElementById(id);
+      if (!ta) return;
+      ['focus', 'pointerdown', 'click'].forEach(function (ev) {
+        ta.addEventListener(ev, function () { if (pop) close(); }, { passive: true });
+      });
+    });
     var room = document.getElementById('emojiBtn');
     var dm = document.getElementById('dmEmojiBtn');
     if (room) room.addEventListener('click', function (ev) {

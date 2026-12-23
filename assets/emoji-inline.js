@@ -20,11 +20,27 @@
 
   /* one emoji: pictographs with optional VS16, ZWJ joins, skin tones, flags,
      keycaps. Longest sensible sequence first so ZWJ families stay whole. */
-  /* the private-use characters this file claims: U+E000 to U+E0FF, the
-     product's own block. Everything above it belongs to the emoji people make
-     themselves (emoji-custom.js starts at U+E100), so this file must not touch
-     those or it will swallow them. */
-  var RE = /(\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?)*(?:\p{Emoji_Modifier})?)|[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|[\u{E000}-\u{E0FF}]/gu;
+  /* the private-use characters this file looks at: the product's own block,
+     U+E000 to U+E0FF, and above it the emoji people make themselves from their
+     own pictures, which start at U+E100. Each is resolved against its own map,
+     and a character in neither is left exactly as it arrived. */
+  var RE = /(\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?)*(?:\p{Emoji_Modifier})?)|[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|[\u{E000}-\u{F8FF}]/gu;
+
+  /* the emoji people make themselves live above our block; their picture is an
+     absolute URL published by emoji-custom.js, and they are drawn with exactly
+     the same line rules as the set so the two are indistinguishable */
+  function mineOf(ch) {
+    var E = window.NokvethEmoji;
+    var list = (E && E.list) || [];
+    if (!list.length) return null;
+    var c = ch.charCodeAt(0);
+    for (var i = 0; i < list.length; i++) if (list[i].code === c) return list[i];
+    return null;
+  }
+  function escAttr(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
 
   function isNkv(hex) { return !!(hex && window.NOK_NKV && window.NOK_NKV[hex]); }
   function nkvOf(hex) { return isNkv(hex) ? window.NOK_NKV[hex] : ''; }
@@ -34,6 +50,10 @@
     if (seq.length === 1 && seq.charCodeAt(0) >= 0xE000 && seq.charCodeAt(0) <= 0xE0FF) {
       var m = (window.NOK_NKV_MAP || {})[seq];
       if (m) return m;
+    }
+    if (seq.length === 1 && seq.charCodeAt(0) >= 0xE100 && seq.charCodeAt(0) <= 0xF8FF) {
+      var mine = mineOf(seq);
+      if (mine) return mine.url;
     }
     var file = MAP[seq];
     if (!file && seq.indexOf('\uFE0F') !== -1) file = MAP[seq.replace(/\uFE0F/g, '')];
@@ -65,7 +85,7 @@
     var sc = document.createElement('script');
     sc.src = 'assets/lottie_light.min.js';
     /* the same one exit as the picker: loaded, loaded without the player, or
-       missing. The queue is always emptied, so nothing waits for ever. */
+       missing. The queue is always emptied. */
     var flush = function (got) {
       window.__nokLibLoading = false;
       lib = got || null;
@@ -101,7 +121,8 @@
       img.__live = 1; liveCount++;
       loadLib(function (l) {
         if (!l || typeof l.loadAnimation !== 'function') return;
-        if (!img.__live || !img.parentNode) return;
+        if (!l || typeof l.loadAnimation !== 'function') return;
+      if (!img.__live || !img.parentNode) return;
         var host = document.createElement('span');
         host.className = 'nkemo-anim';
         host.setAttribute('data-e', img.getAttribute('data-e') || img.getAttribute('alt') || '');
@@ -139,7 +160,6 @@
     }
     img.__live = 1; liveCount++;
     loadLib(function (l) {
-      if (!l || typeof l.loadAnimation !== 'function') return;
       if (!img.__live || !img.parentNode) return;
       var host = document.createElement('span');
       host.className = 'nkemo-anim';
@@ -247,14 +267,46 @@
   };
 
   /* the argument is already-escaped HTML from the message renderer */
+  /* a character in the maker's block with no picture yet: keep it visible as
+     text in a marked span and come back for it when the list lands, so a
+     message never sits there as an empty box because it rendered early */
+  function healMisses() {
+    var miss = document.querySelectorAll('.nk-miss');
+    if (!miss.length) return;
+    if (!(window.NokvethEmoji && window.NokvethEmoji.list && window.NokvethEmoji.list.length)) return;
+    Array.prototype.forEach.call(miss, function (el) {
+      var ch = el.getAttribute('data-c');
+      if (!ch) return;
+      var e = mineOf(ch);
+      if (!e) return;
+      var im = document.createElement('img');
+      im.className = 'nkemo nkv';
+      im.src = e.url;
+      im.alt = e.name || '';
+      im.setAttribute('data-e', ch);
+      im.setAttribute('draggable', 'false');
+      el.parentNode.replaceChild(im, el);
+    });
+    if (window.NOK_EMOJIFY_ANIMATE) { try { window.NOK_EMOJIFY_ANIMATE(document); } catch (err) {} }
+  }
+  setInterval(healMisses, 800);
+
   window.NOK_EMOJIFY = function (html) {
     if (!html) return html;
     return String(html).replace(RE, function (m) {
       var f = tile(m);
-      if (!f) return m;
-      var pua = m.length === 1 && m.charCodeAt(0) >= 0xE000 && m.charCodeAt(0) <= 0xE0FF;
-      return '<img class="nkemo' + (pua ? ' nkv' : '') + '" src="assets/emoji/' + f + '" alt="' + m +
-        '" draggable="false" loading="lazy" decoding="async">';
+      if (!f) {
+        var c = m.length === 1 ? m.charCodeAt(0) : 0;
+        if (c >= 0xE100 && c <= 0xF8FF) {
+          return '<span class="nk-miss" data-c="' + escAttr(m) + '">' + escAttr(m) + '</span>';
+        }
+        return m;
+      }
+      var code = m.length === 1 ? m.charCodeAt(0) : 0;
+      var pua = code >= 0xE000 && code <= 0xF8FF;
+      var abs = /^(https?:|data:)/i.test(f);
+      return '<img class="nkemo' + (pua ? ' nkv' : '') + '" src="' + (abs ? escAttr(f) : 'assets/emoji/' + f) +
+        '" alt="' + escAttr(m) + '" draggable="false" loading="lazy" decoding="async">';
     });
   };
 })();

@@ -238,6 +238,35 @@
   vertical-align: -.20em;
 }
 
+/* ---- the emoji people make themselves ------------------------------------
+   emoji-custom.js draws them as .nke and knows nothing about this sheet, so
+   they are given the same size, the same margin and the same baseline as the
+   set here. If this file draws them instead, the rules are already right. */
+.msg-text img.nke {
+  display: inline-block;
+  width: auto;
+  height: 1.35em;
+  margin: 0 .02em;
+  vertical-align: -.20em;
+  line-height: 1;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.input-wrap .nk-edit img.nke {
+  display: inline-block;
+  width: auto;
+  height: 1.35em;
+  margin: 0 .02em;
+  vertical-align: -.20em;
+  line-height: 1;
+  object-fit: contain;
+}
+.msg-text.nk-big img.nke { vertical-align: middle; margin: 0 3px; }
+.msg-text.nk-big-1 img.nke { height: 88px; }
+.msg-text.nk-big-2 img.nke { height: 66px; }
+.msg-text.nk-big-3 img.nke { height: 54px; }
+
 /* ---- emoji-only messages -------------------------------------------------
    A message that carries nothing but emoji is read as a picture, the way
    Telegram treats it: one emoji big, two smaller, three smaller still. As soon
@@ -333,3 +362,8 @@
   pointer-events: none;
   overflow: hidden;
 }
+
+/* one continuous list: no tab strip to switch between, every category in order
+   under a header that already sticks (.emoji-h above) */
+.emoji-tabs { display: none; }
+.emoji-sec { position: relative; }
