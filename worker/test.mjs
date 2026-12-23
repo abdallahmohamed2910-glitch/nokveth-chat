@@ -397,5 +397,21 @@ delete fs['accounts/u7'];
 r = await call('POST', '/summary', { since: windowStart }, t7);
 ok('an unreadable table does not lock anybody out', r.status === 200, r.status);
 
+/* ---- the smart search: what the model's answer is read as ---- */
+console.log('ask');
+ok('a bare JSON array is read', JSON.stringify(__test.parsePicks('[{"n":2,"why":"it is the link"}]', 5)) === JSON.stringify([{ n: 2, why: 'it is the link' }]));
+ok('prose around the array is ignored', __test.parsePicks('Sure! Here you go:\n[{"n":1,"why":"a"}]\nhope that helps', 5).length === 1);
+ok('a numbered list still answers', __test.parsePicks('3 - the video\n4 - the fight', 5).map((p) => p.n).join(',') === '3,4');
+ok('out of range numbers are dropped', __test.parsePicks('[{"n":0},{"n":9},{"n":3,"why":"x"}]', 5).map((p) => p.n).join(',') === '3');
+ok('the same message is not returned twice', __test.parsePicks('[{"n":2},{"n":2},{"n":3}]', 5).length === 2);
+ok('an empty answer is an empty list', __test.parsePicks('[]', 5).length === 0);
+ok('nonsense answers nothing rather than guessing', __test.parsePicks('I could not find it.', 5).length === 0);
+ok('a conversation id that is not one is refused', __test.safeConv('../../accounts/x') === '' && __test.safeConv('a b c') === '');
+ok('a real conversation id passes', __test.safeConv('u1u1u1u1u1u1u1u1u1u1u1u1u1u1') === 'u1u1u1u1u1u1u1u1u1u1u1u1u1u1');
+const askNoToken = await call('POST', '/ask', { q: 'x' });
+ok('asking needs a token', askNoToken.status === 401, askNoToken.status);
+const askEmpty = await call('POST', '/ask', { q: '   ' }, t7);
+ok('an empty question is refused', askEmpty.status === 400, askEmpty.status);
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

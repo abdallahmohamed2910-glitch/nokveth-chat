@@ -647,14 +647,16 @@ function clampSince(value) {
 
 /* the room, since a moment, read as the caller: one runQuery, newest first so
    a cut-off window keeps the messages nearest to now */
-async function fsSince(env, token, sinceMs, limit) {
+async function fsSince(env, token, sinceMs, limit, convId) {
   const c = cfgOf(env);
   const url = 'https://firestore.googleapis.com/v1/projects/' + c.FIREBASE_PROJECT_ID +
     '/databases/(default)/documents:runQuery';
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-    body: JSON.stringify({
+  /* a private chat is a subcollection, so the parent moves from the database to
+     the conversation and the collection stays 'messages' */
+  const body = {
+      parent: convId
+        ? 'projects/' + c.FIREBASE_PROJECT_ID + '/databases/(default)/documents/conversations/' + convId
+        : undefined,
       structuredQuery: {
         from: [{ collectionId: 'messages' }],
         where: {
@@ -667,7 +669,11 @@ async function fsSince(env, token, sinceMs, limit) {
         orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
         limit
       }
-    })
+  };
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify(body)
   });
   if (!res.ok) throw new HttpError(res.status === 403 ? 403 : 502, 'room_read_failed');
   const rows = await res.json();
@@ -684,18 +690,19 @@ async function fsSince(env, token, sinceMs, limit) {
 /* what a recap may say about a message. A whisper is for the two people in
    it, and a burning message is sealed until somebody opens it: neither has
    any business in a paragraph somebody else may read later. */
-function summaryLines(docs, lang) {
+function summaryLines(docs, lang, perMessage) {
   const ar = lang !== 'en';
+  const cap = Number(perMessage) || SUMMARY.PER_MESSAGE;
   const out = [];
   for (const d of docs || []) {
     const v = (d && d.data) || {};
     if (v.deleted || v.whisper || v.burn) continue;
     const who = String(v.author || '').slice(0, 40) || (ar ? 'حد' : 'someone');
     let text = String(v.text || '').replace(/\s+/g, ' ').trim();
-    if (text.length > SUMMARY.PER_MESSAGE) text = text.slice(0, SUMMARY.PER_MESSAGE - 1) + '…';
+    if (text.length > cap) text = text.slice(0, cap - 1) + '…';
     const media = v.media && v.media.kind ? '[' + String(v.media.kind).slice(0, 12) + ']' : '';
     if (!text && !media) continue;
-    out.push({ who, text: (text + ' ' + media).trim(), at: v.createdAt || 0 });
+    out.push({ id: String((d && d.id) || ''), who, text: (text + ' ' + media).trim(), at: v.createdAt || 0 });
   }
   return out;
 }
@@ -759,6 +766,102 @@ function buildSummaryPrompt(lines, opts) {
   }
   bits.push(ar ? 'اكتب الملخص دلوقتي.' : 'Write the recap now.');
   return { system, user: bits.join('\n\n') };
+}
+
+/* ---------------- finding a message by what it means ---------------- */
+/*
+ * POST /ask  { q: <string>, conv?: <conversation id>, since?: <ms>, lang: 'ar'|'en' }
+ *
+ * The same shape as the recap, for a different question: the client sends the
+ * words it is looking for, the Worker reads the same capped window with the
+ * caller's token, and the model is asked which of those messages answer it.
+ * The model never sees anything the recap would not see - no whispers, no
+ * burning messages, no deleted ones - and it answers with message numbers and
+ * a reason, so the page can show which ones it picked and why.
+ */
+const ASK = {
+  MAX_MESSAGES: 300,     /* as far back as one question reads */
+  PER_MESSAGE: 300,      /* characters kept from one message */
+  MAX_CHARS: 12000,      /* characters of transcript handed to the model */
+  MAX_MATCHES: 8,        /* answers returned */
+  LIMIT: 30,             /* questions per account per hour */
+  WINDOW: 3600000
+};
+
+async function underAskLimit(env, uid) {
+  const bucket = 'ask:' + uid + ':' + Math.floor(Date.now() / ASK.WINDOW);
+  const raw = await env.SUBS.get(bucket);
+  const used = parseInt(raw || '0', 10) || 0;
+  if (used >= ASK.LIMIT) return false;
+  await env.SUBS.put(bucket, String(used + 1), { expirationTtl: ASK.WINDOW / 1000 * 2 });
+  return true;
+}
+
+/* a conversation id is two account ids: never trust the shape, only what the
+   rules will let the caller read anyway */
+function safeConv(value) {
+  const v = String(value || '').trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(v) ? v : '';
+}
+
+function buildAskPrompt(lines, opts) {
+  opts = opts || {};
+  const ar = opts.lang !== 'en';
+  const q = String(opts.q || '').slice(0, 300);
+  const system = ar
+    ? 'انت بتدور في رسايل شات صغير على الرسالة اللي الشخص قصده.\n' +
+      'هتاخد سؤال بالعامية ورسايل مرقّمة، وترجّع أرقام الرسايل اللي فعلاً بتجاوب على السؤال، حتى لو الكلمات مختلفة.\n' +
+      'قواعدك:\n' +
+      '1. المعنى أهم من الكلمات: "الفيديو اللي روكا بعتت عنه في الخناقة" يعني رسالة فيها لينك فيديو وحوالينها كلام خناقة.\n' +
+      '2. لو مفيش رسالة بتجاوب، ارجع مصفوفة فاضية.\n' +
+      '3. أقصى 6 نتايج، الأقرب للسؤال الأول.\n' +
+      '4. ردك JSON بس، من غير أي كلام حواليه: [{"n": 12, "why": "سطر واحد"}]\n' +
+      '5. الـwhy سطر واحد قصير يقول ليه الرسالة دي هي المطلوبة.'
+    : 'You are searching a small chat for the message the person means.\n' +
+      'You get a plain-language question and numbered messages, and you return the numbers of the messages that actually answer it, even when the words differ.\n' +
+      'Rules:\n' +
+      '1. Meaning beats words: "the video Roka sent about the fight" means a message with a video link and the argument around it.\n' +
+      '2. If nothing answers it, return an empty array.\n' +
+      '3. At most 6 results, closest first.\n' +
+      '4. Answer with JSON only, nothing around it: [{"n": 12, "why": "one line"}]\n' +
+      '5. The why is one short line saying why that message is the one.';
+
+  let kept = lines.slice();
+  const render = (list) => list.map((l, i) => (i + 1) + '. ' + l.who + ': ' + l.text).join('\n');
+  let transcript = render(kept);
+  while (transcript.length > ASK.MAX_CHARS && kept.length > 20) {
+    kept = kept.slice(Math.ceil(kept.length / 10));
+    transcript = render(kept);
+  }
+  const user = (ar ? 'السؤال: ' : 'The question: ') + q +
+    '\n\n' + (ar ? 'الرسايل:\n' : 'The messages:\n') + transcript +
+    '\n\n' + (ar ? 'رجّع الـJSON بس.' : 'Return the JSON only.');
+  return { system, user };
+}
+
+/* the model is asked for JSON and usually gives it; when it wraps the array in
+   prose or answers as a numbered list, the numbers are still the answer */
+function parsePicks(raw, max) {
+  const out = [];
+  const text = String(raw || '');
+  const a = text.indexOf('['), b = text.lastIndexOf(']');
+  let arr = null;
+  if (a !== -1 && b > a) { try { arr = JSON.parse(text.slice(a, b + 1)); } catch (e) { arr = null; } }
+  if (!Array.isArray(arr)) {
+    arr = [];
+    const re = /(?:^|\n)\s*#?(\d{1,4})\s*[-:.)]?\s*(.*)/g;
+    let m;
+    while ((m = re.exec(text)) !== null) arr.push({ n: Number(m[1]), why: m[2] });
+  }
+  for (const it of arr) {
+    const n = Number(it && (it.n != null ? it.n : it.index));
+    if (!Number.isFinite(n) || n < 1 || n > max) continue;
+    if (out.some((x) => x.n === n)) continue;
+    const why = String((it && (it.why || it.reason || '')) || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    out.push({ n, why });
+    if (out.length >= ASK.MAX_MATCHES) break;
+  }
+  return out;
 }
 
 /* one entry per provider. Adding one is this object plus SUMMARY_PROVIDER. */
@@ -988,7 +1091,8 @@ export default {
         const name = String(body.name || '').trim().slice(0, 60);
         if (!(await underSummaryLimit(env, who.uid))) return json({ error: 'too_many' }, 429, cors);
 
-        const docs = await fsSince(env, bearer(request), since, SUMMARY.MAX_MESSAGES);
+        const conv = safeConv(body.conv);
+        const docs = await fsSince(env, bearer(request), since, SUMMARY.MAX_MESSAGES, conv);
         const lines = summaryLines(docs, lang);
         if (!lines.length) return json({ ok: true, empty: true, count: 0, from: since }, 200, cors);
 
@@ -1001,10 +1105,35 @@ export default {
         const now = Date.now();
         const id = 's' + now.toString(36) + Math.random().toString(36).slice(2, 8);
         const saved = await saveSummary(env, bearer(request), {
-          id, uid: who.uid, text, from: since, to: now,
+          id, uid: who.uid, text, from: since, to: now, conv,
           count: lines.length, name, lang, model: provider.model(env)
         });
-        return json({ ok: true, id, saved, text, count: lines.length, from: since, to: now }, 200, cors);
+        return json({ ok: true, id, saved, text, count: lines.length, from: since, to: now, conv }, 200, cors);
+      }
+
+      if (request.method === 'POST' && route === '/ask') {
+        const who = await verifyIdToken(bearer(request), env);
+        const provider = providerFor(env);
+        if (!provider.key(env)) return json({ error: 'ask_key_missing' }, 503, cors);
+        const body = await readJson(request);
+        const q = String(body.q || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (!q) return json({ error: 'ask_empty' }, 400, cors);
+        if (!(await underAskLimit(env, who.uid))) return json({ error: 'too_many' }, 429, cors);
+        const lang = body.lang === 'en' ? 'en' : 'ar';
+        const conv = safeConv(body.conv);
+        const since = clampSince(body.since);
+        const docs = await fsSince(env, bearer(request), since, ASK.MAX_MESSAGES, conv);
+        const lines = summaryLines(docs, lang, ASK.PER_MESSAGE);
+        if (!lines.length) return json({ ok: true, count: 0, matches: [], from: since, to: Date.now() }, 200, cors);
+        const prompt = buildAskPrompt(lines, { q, lang });
+        const raw = await provider.ask(env, prompt);
+        const picks = parsePicks(raw, lines.length);
+        const matches = picks.map((p) => {
+          const l = lines[p.n - 1];
+          if (!l) return null;
+          return { id: l.id, at: l.at, who: l.who, text: l.text, why: p.why };
+        }).filter(Boolean);
+        return json({ ok: true, count: matches.length, matches, from: since, to: Date.now(), model: provider.model(env) }, 200, cors);
       }
 
       return json({ error: 'not_found' }, 404, cors);
@@ -1019,6 +1148,6 @@ export default {
 export const __test = {
   b64u, unb64u, encryptPayload, verifyIdToken, ensureVapid, vapidHeaders,
   planFor, saveSub, deliver, endpointOk, previewOf, mem,
-  SUMMARY, clampSince, summaryLines, buildSummaryPrompt, providerFor, PROVIDERS,
+  SUMMARY, ASK, clampSince, summaryLines, buildSummaryPrompt, buildAskPrompt, parsePicks, safeConv, providerFor, PROVIDERS,
   underSummaryLimit, planAllowsSummary
 };
