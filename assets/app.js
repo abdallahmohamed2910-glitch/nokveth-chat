@@ -1,4 +1,23 @@
 /* Nokveth Chat — UI controller */
+/* The emoji picker loads before this file and may reach for the GIF hook the
+   moment the page is usable. The real hook lives inside the controller below,
+   so this first piece answers for it until then: a GIF tapped in that window is
+   kept and run instead of dropped on the floor. */
+(function () {
+  var waiting = [];
+  window.NOK_INSERT_GIF = function () {
+    waiting.push([].slice.call(arguments));
+    return true;
+  };
+  window.__nokGifReady = function (fn) {
+    window.NOK_INSERT_GIF = fn;
+    var queued = waiting;
+    waiting = [];
+    queued.forEach(function (args) {
+      try { fn.apply(null, args); } catch (e) {}
+    });
+  };
+})();
 (function () {
   'use strict';
 
@@ -2811,6 +2830,106 @@
 
     return upload(file);
   }
+
+  /* ---------------- a gif from the picker ---------------- */
+
+  /* The picker calls this with two arguments: the gif's address, and the
+     composer it was opened for - a textarea, or null when it had no target.
+     The address is on Giphy, and a message may only point at our own storage,
+     so the picture is fetched, checked and uploaded, and then it is the same
+     pending media an attached picture becomes. The send path does the rest,
+     and the message shows the picture instead of the address. */
+  function gifUrl(first) {
+    if (typeof first === 'string') return first.trim();
+    if (first && typeof first === 'object') {
+      /* tolerated extra: an object instead of a bare address */
+      return String(first.url || first.src || first.gif || first.full || first.gifUrl || first.preview || '').trim();
+    }
+    return '';
+  }
+
+  function gifName(first) {
+    if (first && typeof first === 'object') {
+      var label = first.name || first.title || first.alt;
+      if (label) return String(label).slice(0, 60);
+    }
+    return 'GIF';
+  }
+
+  /* the field the gif belongs to: the one the picker was opened for, the one
+     being typed in, or the room's when a room is open */
+  function gifComposer(ta) {
+    var isField = function (el) {
+      return !!el && el.nodeType === 1 && /^(textarea|input)$/i.test(el.tagName);
+    };
+    if (isField(ta)) return ta;
+    if (isField(document.activeElement)) return document.activeElement;
+    var roomInput = document.getElementById('roomInput');
+    if (state.room.open && roomInput) return roomInput;
+    return document.getElementById('input');
+  }
+
+  function gifInRoom(ta) {
+    return !!(ta && ta.closest && ta.closest('#roomComposer'));
+  }
+
+  function holdGif(media, ta) {
+    if (gifInRoom(ta)) {
+      state.room.pending = media;
+      toast('Attached to the room message.');
+    } else {
+      state.pendingMedia = media;
+      showUploadStrip((media.name || 'GIF') + ' · GIF', 1, true);
+    }
+    if (ta && ta.focus) ta.focus();
+  }
+
+  function insertGif(first, second) {
+    var url = gifUrl(first);
+    var name = gifName(first);
+    var ta = gifComposer(second);
+    if (!url) return false;
+
+    /* already on our own storage: the message may point at it as it is */
+    if (/^https:\/\/res\.cloudinary\.com\//i.test(url)) {
+      holdGif({ url: url, name: name, kind: 'image', size: 0 }, ta);
+      return true;
+    }
+    if (!/^https:\/\//i.test(url) && !/^data:image\//i.test(url)) return false;
+
+    var M = window.NokvethMedia;
+    if (!M || !M.uploader) return false;   /* without the uploader a link can never become a picture */
+
+    showUploadStrip('Fetching the GIF…', 0.04, false);
+    fetch(url, { mode: 'cors', credentials: 'omit' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('gif_http_' + res.status);
+        return res.blob();
+      })
+      .then(function (blob) {
+        if (!blob || !blob.size) throw new Error('gif_empty');
+        if (blob.size > M.LIMITS.imageMB * 1024 * 1024) throw new Error('gif_too_big');
+        /* no compression here on purpose: re-encoding a GIF turns an animation
+           into one still frame */
+        var file = new File([blob], 'gif-' + Date.now() + '.gif', { type: blob.type || 'image/gif' });
+        var verdict = M.check ? M.check(file) : { ok: true };
+        if (verdict && verdict.ok === false) throw new Error('gif_refused');
+        return uploadWithProgress(file);
+      })
+      .then(function (media) {
+        if (!media || !media.url) throw new Error('gif_upload_empty');
+        holdGif({ url: media.url, name: name, kind: 'image', size: media.size || 0 }, ta);
+      })
+      .catch(function (err) {
+        clearPendingMedia();
+        toast(esc(ar() ? 'مش قادر أجيب الـGIF ده. جرّب واحد تاني.'
+          : 'Could not fetch that GIF. Try another one.'));
+        if (window.console && console.warn) console.warn('gif insert failed:', err && err.message);
+      });
+    return true;
+  }
+
+  window.__nokGifReady(insertGif);
 
   /* ---------------- voice notes ---------------- */
 
