@@ -538,8 +538,26 @@ async function underNotifyLimit(env, uid) {
 /* a person uploads a handful of files in an evening, not a thousand: the
    signature is minted here so the secret stays here, and it is minted for
    somebody who is signed in, a few times an hour */
-const SIGN_LIMIT = 40;
+const SIGN_LIMIT = 40;            /* a burst: a handful of files at once */
 const SIGN_WINDOW = 10 * 60 * 1000;
+/* The burst ceiling alone still lets one account park 5,760 files a day in the
+   owner's Cloudinary account. Two more ceilings: 150 uploads a day for an
+   established account, and 5 in the first hour of a new one. */
+const SIGN_DAY_LIMIT = 150;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SIGN_NEW_LIMIT = 5;
+const NEW_ACCOUNT_MS = 60 * 60 * 1000;
+
+/* one generic fixed-window counter, so a new ceiling is one call and not one
+   copy of the same code. Same KV bucket shape as the ones above. */
+async function underBucket(env, name, uid, limit, windowMs) {
+  const bucket = name + ':' + uid + ':' + Math.floor(Date.now() / windowMs);
+  const raw = await env.SUBS.get(bucket);
+  const used = parseInt(raw || '0', 10) || 0;
+  if (used >= limit) return false;
+  await env.SUBS.put(bucket, String(used + 1), { expirationTtl: Math.max(60, Math.ceil(windowMs / 1000) * 2) });
+  return true;
+}
 
 async function underSignLimit(env, uid) {
   const bucket = 'sign:' + uid + ':' + Math.floor(Date.now() / SIGN_WINDOW);
@@ -1014,7 +1032,30 @@ export default {
          secret, and the page only ever receives one signature for one upload.
          Without this, the unsigned preset let anybody upload into the account. */
       if (request.method === 'POST' && route === '/sign') {
-        const who = await verifyIdToken(bearer(request), env);
+        const token = bearer(request);
+        const who = await verifyIdToken(token, env);
+        /* A signature is for a live member, not for anybody who can hold a
+           token. Sign-up takes any address, needs no verification and has no
+           cap, so "valid token" alone let a throwaway account mint uploads
+           against the owner's Cloudinary account. The profile is read with
+           the caller's own token, so the rules answer for it. */
+        const me = await fsGet(env, 'accounts/' + encodeURIComponent(who.uid), token);
+        if (!me) throw new HttpError(403, 'not_a_member');
+        /* an account in its first hour is the shape of an abuse run, not of a
+           person: five files, then the normal ceiling applies. The clock is
+           the Worker's own first sighting, not the profile's createdAt: a
+           client writes that field and could date itself to 1970. */
+        const seenKey = 'first:' + who.uid;
+        let firstAt = parseInt((await env.SUBS.get(seenKey)) || '0', 10) || 0;
+        if (!firstAt) { firstAt = Date.now(); await env.SUBS.put(seenKey, String(firstAt)); }
+        const age = Date.now() - firstAt;
+        if (age < NEW_ACCOUNT_MS
+          && !(await underBucket(env, 'signnew', who.uid, SIGN_NEW_LIMIT, NEW_ACCOUNT_MS))) {
+          return json({ error: 'too_many' }, 429, cors);
+        }
+        if (!(await underBucket(env, 'signday', who.uid, SIGN_DAY_LIMIT, DAY_MS))) {
+          return json({ error: 'too_many' }, 429, cors);
+        }
         if (!(await underSignLimit(env, who.uid))) return json({ error: 'too_many' }, 429, cors);
         const c = cfgOf(env);
         if (!c.CLOUDINARY_API_SECRET || !c.CLOUDINARY_API_KEY || !c.CLOUDINARY_CLOUD) {
