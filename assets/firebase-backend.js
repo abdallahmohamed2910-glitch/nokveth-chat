@@ -772,7 +772,6 @@
     opts = opts || {};
     var fs = this._fs;
     var limit = opts.limit || 30;
-    var constraints = [fs.orderBy('createdAt'), fs.limitToLast(limit)];
     if (opts.beforeId) {
       return fs.getDoc(fs.doc(this.db, 'messages', opts.beforeId)).then(function (snap) {
         var q = fs.query(fs.collection(self.db, 'messages'),
@@ -784,7 +783,14 @@
         return { messages: list, hasMore: snap.docs.length === limit };
       });
     }
-    return fs.getDocs(fs.query(fs.collection(this.db, 'messages'), constraints))
+    /* the constraints go in one at a time, not as an array: a query built
+       from an array arrives at the server with no limit on it, and the room's
+       list rule refuses a query that carries no limit — which is why a member
+       saw an empty room, and why a reload dropped him on the sign-in screen
+       with "you do not have permission" while the owner (exempt from that
+       rule) saw everything. */
+    return fs.getDocs(fs.query(fs.collection(this.db, 'messages'),
+      fs.orderBy('createdAt'), fs.limitToLast(limit)))
       .then(function (snap) {
         var list = snap.docs.map(function (d) { return self._toMessage(d); });
         if (snap.docs.length) {

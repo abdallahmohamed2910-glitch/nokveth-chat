@@ -483,6 +483,38 @@
     $('#setupNeeded').hidden = false;
   }
 
+  /* A sign-out leaves the Firestore cache on the device. The SDK can only
+     clear it before a client exists or after one is terminated, so the clear
+     the sign-out path asked for always answered "Persistence can only be
+     cleared before a Firestore instance is initialized or after it is
+     terminated" and was swallowed - which means a shared phone kept the last
+     person's room, threads and member list in IndexedDB. The wipe therefore
+     happens here, at the one moment it is allowed: the next start, before the
+     store is opened, and only when a sign-out asked for it. */
+  function wipeStaleCache() {
+    var dirty = false;
+    try { dirty = localStorage.getItem('nokveth.cacheDirty') === '1'; } catch (e) {}
+    if (!dirty || !window.indexedDB || !indexedDB.databases) return Promise.resolve();
+    /* a delete that is blocked by another tab must never hold the start-up
+       still: the wipe gets a moment and then the app boots regardless */
+    var wipe = indexedDB.databases().then(function (list) {
+      var jobs = (list || []).filter(function (d) {
+        return d && /^firestore\//.test(d.name || '');
+      }).map(function (d) {
+        return new Promise(function (res) {
+          try {
+            var req = indexedDB.deleteDatabase(d.name);
+            req.onsuccess = req.onerror = req.onblocked = function () { res(null); };
+          } catch (e) { res(null); }
+        });
+      });
+      return Promise.all(jobs);
+    }).then(function () {
+      try { localStorage.removeItem('nokveth.cacheDirty'); } catch (e) {}
+    }).catch(function () {});
+    return Promise.race([wipe, new Promise(function (res) { setTimeout(res, 1500); })]);
+  }
+
   function boot() {
     initTheme();
     /* the interface language: the account's own choice, kept on the device too
@@ -510,7 +542,9 @@
     /* the opening runs straight away; the session is checked behind it, and
        where it lands is decided when both are done */
     showHero();
-    state.backend.init().then(function () {
+    wipeStaleCache().then(function () {
+      return state.backend.init();
+    }).then(function () {
       return state.backend.restore();
     }).then(function (session) {
       heroSession = session || null;
@@ -1289,7 +1323,11 @@
         renderPinned();
       });
     }
-    if (state.backend.onAdminSettings) {
+    /* the admin settings are the owner's document: a member who subscribes to
+       it gets nothing but a permission-denied warning on every load and a dead
+       listener. Only the owner listens; the send path asks for the blocked
+       words itself when it needs them. */
+    if (state.backend.onAdminSettings && (state.me.admin || isOwnerIdentity())) {
       state.backend.onAdminSettings(function (admin) { state.admin = admin || state.admin; });
     }
     if (state.backend.onMyRooms) {
@@ -1334,6 +1372,8 @@
     try { state.backend._stopRealtime(); } catch (e) {}
     if (window.NokvethPush) { try { window.NokvethPush.stop(); } catch (e) {} }
     try { state.backend.signOut(); } catch (e) {}
+    /* the store cannot be wiped while it is open, so the next start does it */
+    try { localStorage.setItem('nokveth.cacheDirty', '1'); } catch (e) {}
     /* the next person to sign in on this device registers their own push */
     state.pushReady = false;
     state.notifyReady = false;
