@@ -396,3 +396,10 @@
    height cap cannot cut it in half */
 .emoji-cell { min-width: 0; }
 .emoji-scroll { padding-bottom: 26px !important; }
+
+/* the set reads as a block: four across, two rows, at phone widths */
+@media (max-width: 560px), (pointer: coarse) {
+  .emoji-sec[data-sec="nok"] .emoji-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .emoji-sec[data-sec="nok"] .emoji-cell { height: 52px; }
+  .emoji-sec[data-sec="nok"] .emoji-cell img { width: 34px; height: 34px; }
+}
