@@ -106,6 +106,15 @@
     ed.setAttribute('role', 'textbox');
     ed.setAttribute('aria-multiline', 'true');
     ed.setAttribute('data-ph', ta.getAttribute('placeholder') || '');
+    /* this layer is what people read, and the page translates the textarea's
+       placeholder after the layer is built - which is why an Arabic page showed
+       an English "Message" in its composer. Follow the placeholder wherever it
+       goes, in both directions. */
+    if (window.MutationObserver) {
+      new MutationObserver(function () {
+        ed.setAttribute('data-ph', ta.getAttribute('placeholder') || '');
+      }).observe(ta, { attributes: true, attributeFilter: ['placeholder'] });
+    }
     ed.setAttribute('dir', ta.getAttribute('dir') || getComputedStyle(ta).direction || 'rtl');
     ta.__nkComposer = ed;
     ta.classList.add('nk-edit-src');

@@ -11,7 +11,7 @@
      stop it here first, in the person's own language. */
   var LIMITS = {
     imageMB: 10,
-    videoMB: 200,
+    videoMB: 100,   /* the backend refuses above 100 and Cloudinary's video cap is not read yet: one number, the proven one */
     fileMB: 10,
     videoSeconds: 180,
     imageEdge: 1600,      /* longest side after compression */
