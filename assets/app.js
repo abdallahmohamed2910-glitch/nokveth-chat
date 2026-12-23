@@ -2837,6 +2837,18 @@
   }
 
   /* ---- the player ---- */
+  /* the bar belongs to the conversation you are looking at: in a supervised
+     room the main composer is on a hidden screen, and a bar mounted next to it
+     was never seen at all */
+  function placeWatchBar(bar) {
+    var host = (state.room && state.room.open)
+      ? document.getElementById('roomComposer')
+      : document.getElementById('composer');
+    if (!bar) return;
+    if (!host || !host.parentNode) { if (!bar.parentNode) document.body.appendChild(bar); return; }
+    if (bar.parentNode !== host.parentNode) host.parentNode.insertBefore(bar, host);
+  }
+
   function watchBar() {
     var bar = $('#watchBar');
     if (bar) return bar;
@@ -2861,9 +2873,7 @@
           '<button type="button" id="fsExit" aria-label="Leave full screen">✕</button>' +
         '</div>' +
       '</div>';
-    var composer = document.getElementById('composer');
-    if (composer && composer.parentNode) composer.parentNode.insertBefore(bar, composer);
-    else document.body.appendChild(bar);
+    placeWatchBar(bar);
     $('#watchClose').addEventListener('click', leaveWatch);
     $('#watchFull').addEventListener('click', watchFullscreen);
     $('#watchMute').addEventListener('click', function () {
@@ -3223,6 +3233,8 @@
   }
 
   function applyWatch(doc) {
+    /* the bar follows the conversation on screen */
+    placeWatchBar(document.getElementById('watchBar'));
     var prev = watchState.lastDoc;
     watchState.doc = doc;
     watchState.lastDoc = doc;
@@ -7669,6 +7681,7 @@
   }
 
   function openRoom(id) {
+    placeWatchBar(document.getElementById('watchBar'));
     var room = roomById(id);
     if (!room) return;
     if (state.dm.open) closeDM();
