@@ -555,6 +555,10 @@
           }
         } else if (r.type === 'characterData' && r.target && r.target.parentNode) {
           pendingRoots.push(r.target.parentNode);
+        } else if (r.type === 'attributes' && r.target) {
+          /* the attribute pass reads the element's own title, so walk from its
+             parent: a root is only ever searched inside */
+          pendingRoots.push(r.target.parentNode || r.target);
         }
       }
     }
@@ -579,7 +583,11 @@
     if (!global.MutationObserver || global.__nokvethI18nWatch) return;
     global.__nokvethI18nWatch = true;
     new MutationObserver(function (records) { scheduleTranslate(records); }).observe(document.body, {
-      childList: true, subtree: true, characterData: true
+      childList: true, subtree: true, characterData: true,
+      /* a label the code rewrites after the page was painted - the sidebar's
+         fold button, the call toggles, the block button - was English for good,
+         because a title is an attribute and nothing here was watching those */
+      attributes: true, attributeFilter: ['title', 'aria-label', 'placeholder']
     });
     document.addEventListener('DOMContentLoaded', scheduleTranslate);
     setTimeout(scheduleTranslate, 0);

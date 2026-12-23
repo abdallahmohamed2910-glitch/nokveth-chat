@@ -372,6 +372,14 @@
     LOTTIE_LIVE++;
     loadLottie(function (lib) {
       if (!live[key] || !el.parentNode) return;
+      /* a library that never arrived must not cost the character its picture:
+         the still tile stays exactly where it is, and the cell is free to try
+         again the next time it scrolls into view */
+      if (!lib || typeof lib.loadAnimation !== 'function') {
+        delete live[key];
+        LOTTIE_LIVE = Math.max(0, LOTTIE_LIVE - 1);
+        return;
+      }
       var tile = el.querySelector('i') || el.querySelector('img');
       if (!tile) return;
       var host = document.createElement('span');

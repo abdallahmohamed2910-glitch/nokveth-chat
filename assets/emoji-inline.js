@@ -160,6 +160,12 @@
     img.__live = 1; liveCount++;
     loadLib(function (l) {
       if (!img.__live || !img.parentNode) return;
+      /* the still picture stays: an animation that cannot mount is not a
+         missing emoji, and a blank box is worse than a still one */
+      if (!l || typeof l.loadAnimation !== 'function') {
+        img.__live = 0; liveCount = Math.max(0, liveCount - 1);
+        return;
+      }
       var host = document.createElement('span');
       host.className = 'nkemo-anim';
       /* the picture becomes an svg, but the character it stands for has to stay
