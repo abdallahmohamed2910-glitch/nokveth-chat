@@ -1208,10 +1208,17 @@
     if (!q || !this.session) return Promise.resolve([]);
     var me = this.session.uid;
 
+    /* one bad document must not empty the whole result list. The filter used to
+       call normalizeSearch on the author as well as the text, and a single
+       document whose author was not a plain string threw inside the .then, the
+       catch below turned that into "no results", and search looked broken for
+       every query - which is exactly what it did. */
     function hit(m) {
       if (!m || m.deleted) return false;
-      return normalizeSearch(m.text).indexOf(q) !== -1 ||
-        normalizeSearch(m.author).indexOf(q) !== -1;
+      try {
+        return normalizeSearch(m.text).indexOf(q) !== -1 ||
+          normalizeSearch(m.author).indexOf(q) !== -1;
+      } catch (e) { return false; }
     }
 
     var room = fs.getDocs(fs.query(fs.collection(this.db, 'messages'),
@@ -1220,7 +1227,7 @@
         return snap.docs.map(function (d) { return self._toMessage(d); })
           .filter(hit)
           .map(function (m) { m.place = 'room'; return m; });
-      }).catch(function () { return []; });
+      }).catch(function (err) { console.warn('[nokveth] search: room', err); return []; });
 
     var dms = fs.getDocs(fs.query(fs.collection(this.db, 'conversations'),
       fs.where('members', 'array-contains', me)))
