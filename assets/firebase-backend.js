@@ -187,18 +187,26 @@
     var fs = this._fs;
     if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
     var queue = Array.isArray(patch.queue) ? patch.queue.slice(0, 50) : [];
+    /* an entry is an address, what kind of surface it needs, and who serves
+       it. The address is the only thing that is ever stored. */
+    var clean = function (v) {
+      if (!v || typeof v !== 'object') return null;
+      return {
+        src: String(v.src || '').slice(0, 2000),
+        kind: String(v.kind || 'iframe').slice(0, 10),
+        provider: String(v.provider || '').slice(0, 20),
+        id: String(v.id || '').slice(0, 2000),
+        title: String(v.title || '').slice(0, 90)
+      };
+    };
     var data = {
-      videoId: String(patch.videoId || '').slice(0, 16),
+      src: String(patch.src || '').slice(0, 2000),
+      kind: String(patch.kind || 'iframe').slice(0, 10),
+      provider: String(patch.provider || '').slice(0, 20),
+      id: String(patch.id || '').slice(0, 2000),
       at: Math.max(0, Math.min(86400, Number(patch.at) || 0)),
       playing: !!patch.playing,
-      /* a queue entry is an id and the title YouTube gave us for it: the id
-         is what plays, the title is what the room reads */
-      queue: queue.map(function (v) {
-        if (v && typeof v === 'object') {
-          return { id: String(v.id || '').slice(0, 16), title: String(v.title || '').slice(0, 90) };
-        }
-        return { id: String(v || '').slice(0, 16), title: '' };
-      }),
+      queue: queue.map(clean).filter(Boolean),
       by: this.session.uid,
       byName: this.session.name,
       updatedAt: fs.serverTimestamp()

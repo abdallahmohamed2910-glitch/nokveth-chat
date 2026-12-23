@@ -5272,6 +5272,7 @@ body.gal-open { overflow: hidden; }
 .yt-play:hover { background: var(--hover); border-color: var(--accent-line); }
 .yt-tri { color: var(--accent); font-size: 11px; }
 .yt-open { font-size: 12px; color: var(--text-3); text-decoration: none; }
+.yt-hint { font-size: 11px; color: var(--text-3); }
 .yt-open:hover { color: var(--accent); }
 
 /* the bar sits above the composer, so the room keeps talking while it plays */
