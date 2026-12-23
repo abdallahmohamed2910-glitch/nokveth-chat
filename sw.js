@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v51';
+var CACHE = 'nokveth-shell-v52';
 var SHELL = [
   './',
   './index.html',
@@ -30,6 +30,7 @@ var SHELL = [
   './assets/firebase-backend.js',
   './assets/offline.js',
   './assets/drafts.js',
+  './assets/zoom.js',
   './assets/media.js',
   './assets/notify.js',
   './assets/push.js',
