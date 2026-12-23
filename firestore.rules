@@ -1683,10 +1683,14 @@ service cloud.firestore {
         return signedIn() && !isGuest()
           && request.auth.uid in get(/databases/$(database)/documents/rooms/$(key)).data.members;
       }
-      /* the public room's album follows the same switch the public room does */
+      /* an album belongs to a room, so the room's own permission is the gate:
+         the public room's chat switch, or membership of a private room. There
+         is no album permission of its own to keep in step with anything, and a
+         key the client knows and the server has never heard of refuses the
+         write for everybody. */
       function canUse(key) {
         return signedIn() && !isGuest()
-          && (key == 'general' ? permOnOrUnlisted('album') : inRoom(key));
+          && (key == 'general' ? permOn('chat') : inRoom(key));
       }
       function shapeOk() {
         return request.resource.data.keys().hasOnly(['name', 'roomKey', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
@@ -1698,13 +1702,15 @@ service cloud.firestore {
       }
       allow read: if signedIn() && !isGuest()
         && (resource.data.roomKey == 'general'
-              ? permOnOrUnlisted('album')
+              ? permOn('chat')
               : request.auth.uid in get(/databases/$(database)/documents/rooms/$(resource.data.roomKey)).data.members);
       allow create: if canUse(request.resource.data.roomKey)
         && shapeOk()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdByName == myName()
-        && request.resource.data.createdAt == request.time;
+        /* a timestamp records when, it does not grant anything: it is checked
+           for being a timestamp and nothing more */
+        && request.resource.data.createdAt is timestamp;
       /* renaming is open to the room; what the album is, and who made it, is
          not: those three fields can only ever say what they said */
       allow update: if canUse(resource.data.roomKey)
@@ -1713,7 +1719,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdByName == resource.data.createdByName
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt is timestamp;
       allow delete: if signedIn() && !isGuest()
         && (resource.data.createdBy == request.auth.uid
             || (resource.data.roomKey != 'general'
@@ -1726,7 +1732,7 @@ service cloud.firestore {
         function canEdit() {
           return signedIn() && !isGuest()
             && (parentAlbum().roomKey == 'general'
-                  ? permOnOrUnlisted('album')
+                  ? permOn('chat')
                   : request.auth.uid in get(/databases/$(database)/documents/rooms/$(parentAlbum().roomKey)).data.members);
         }
         function shapeOk() {
@@ -1745,7 +1751,7 @@ service cloud.firestore {
           && shapeOk()
           && request.resource.data.addedBy == request.auth.uid
           && request.resource.data.addedByName == myName()
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt is timestamp;
         /* a song keeps its address, who added it and when: renaming and
            reordering are the two things a room does to somebody else's song */
         allow update: if canEdit()

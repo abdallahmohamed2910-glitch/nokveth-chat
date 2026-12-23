@@ -4084,7 +4084,9 @@
      what comes next is the album's own list rather than a queue in the
      document. No second player is created anywhere. */
   function playAlbumSong(albumId, videoId) {
-    if (!planAllows('album', 'free')) return lockToast(planNeed('album') || 'free');
+    /* no plan key of its own: an album belongs to a room, and a room is
+       already gated on its own permissions. A key that exists in this file and
+       in nothing else is exactly how a feature gets refused for everybody. */
     if (!/^[A-Za-z0-9_-]{11}$/.test(String(videoId || ''))) return;
     var key = watchKey();
     if (watchState.key !== key) { stopWatch(); watchState.key = key; }
@@ -4108,7 +4110,6 @@
 
   /* the album's own door in the room */
   function openAlbum() {
-    if (!planAllows('album', 'free')) return lockToast(planNeed('album') || 'free');
     if (!window.NokvethAlbum) return;
     window.NokvethAlbum.open(albumKey());
   }
