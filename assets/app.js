@@ -3321,17 +3321,29 @@
     var queue = (doc.queue || []).slice();
     watchBar().hidden = false;
     if (doc.src && doc.src !== entry.src) {
-      if (!queue.some(function (q) { return q.src === entry.src; })) {
-        queue.push({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', title: '' });
-      }
-      toast(ar() ? 'اتضاف للطابور.' : 'Added to the queue.');
-      var added = writeWatch({ queue: queue });
-      videoTitle(entry).then(function (title) {
-        if (!title) return;
-        var now = (watchState.doc && watchState.doc.queue) || [];
-        writeWatch({ queue: now.map(function (q) { return q.src === entry.src ? { src: q.src, kind: q.kind, provider: q.provider, id: q.id, title: title } : q; }) });
+      /* pressing a card is a request to watch that card. It used to be read as
+         "queue it", so the stage kept the old video and the person got
+         something they did not press. What was playing goes to the top of the
+         queue instead, so nothing is lost. */
+      var was = {
+        src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '',
+        id: doc.id || '', title: watchState.title || ''
+      };
+      if (!queue.some(function (q) { return q.src === was.src; })) queue.unshift(was);
+      writeWatch({
+        src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
+        id: entry.id || '', at: 0, playing: true, queue: queue
       });
-      return added;
+      watchState.doc = {
+        src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
+        id: entry.id || '', at: 0, playing: true, queue: queue,
+        by: state.me && state.me.uid, byName: state.me && state.me.name
+      };
+      watchState.mine = true;
+      watchState.receivedAt = Date.now();
+      mountPlayer(entry, 0, true);
+      paintWatchStrip();
+      return;
     }
     var wrote = writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue });
     /* the person who pressed play sees the picture now, whatever the snapshot
