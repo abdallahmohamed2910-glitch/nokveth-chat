@@ -133,10 +133,11 @@
       });
       return;
     }
-    if (!SET[hex]) {
-      /* no Noto Lottie: use Microsoft's animated PNG (MIT) from the CDN, which
-         the browser animates on its own. Cached by the browser and by the CDN,
-         so scrolling back is free. */
+    if (apngOf(hex)) {
+      /* our own animated WebP wins over the remote Noto Lottie set, which the
+         page's policy refuses to fetch: same artwork the picker draws, one
+         renderer for all three surfaces, and Lottie only when there is no local
+         file for this character. */
       var apng = apngOf(hex);
       if (!apng) return;
       img.__live = 1; liveCount++;

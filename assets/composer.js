@@ -68,7 +68,10 @@
         var hex = mm ? mm[1] : '';
         var apng = window.NOK_APNG || {};
         var apngUrl = apng[hex] || apng[hex.replace(/-fe0f/g, '')] || '';
-        if (hex && !liveSet()[hex] && apngUrl) {
+        /* the local animated file wins over the remote Lottie set: it is the
+           same artwork the picker draws, it needs no network the page's policy
+           may forbid, and it keeps the three surfaces on one renderer */
+        if (hex && apngUrl) {
           var im = document.createElement('img');
           im.className = 'nkemo' + (/[\uE000-\uE0FF]/.test(m[0]) ? ' nkv' : '');
           im.src = apngUrl;

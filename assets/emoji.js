@@ -260,14 +260,16 @@
     var attrs = { 'data-e': value, title: label || '' };
     if (e.g) attrs['data-g'] = e.g;
     var hex = HEX[value];
-    if (hex && LOTTIE_SET[hex]) attrs['data-l'] = hex;
-    else {
-      var ap = apngFor(hex);
-      if (ap) {
-        attrs['data-a'] = ap;
-        return cell('<i style="background-position:' + p[0] + 'px ' + p[1] + 'px"></i>', attrs);
-      }
+    /* the local animated file wins over the remote Lottie set: it is the same
+       artwork the cell's own tile draws, it needs no network the page's policy
+       may forbid, and it keeps the picker, the composer and the bubbles on one
+       renderer. Lottie stays the fallback for a character we do not host. */
+    var ap = apngFor(hex);
+    if (ap) {
+      attrs['data-a'] = ap;
+      return cell('<i style="background-position:' + p[0] + 'px ' + p[1] + 'px"></i>', attrs);
     }
+    if (hex && LOTTIE_SET[hex]) attrs['data-l'] = hex;
     return cell('<i style="background-position:' + p[0] + 'px ' + p[1] + 'px"></i>', attrs);
   }
 
