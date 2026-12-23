@@ -649,14 +649,14 @@ function clampSince(value) {
    a cut-off window keeps the messages nearest to now */
 async function fsSince(env, token, sinceMs, limit, convId) {
   const c = cfgOf(env);
-  const url = 'https://firestore.googleapis.com/v1/projects/' + c.FIREBASE_PROJECT_ID +
-    '/databases/(default)/documents:runQuery';
   /* a private chat is a subcollection, so the parent moves from the database to
-     the conversation and the collection stays 'messages' */
+     the conversation. It goes in the URL, not in the body: runQuery reads the
+     parent from its path, and a body parent was quietly ignored — the recap of
+     a private chat came back with the room's messages and the room's count. */
+  const url = 'https://firestore.googleapis.com/v1/projects/' + c.FIREBASE_PROJECT_ID +
+    '/databases/(default)/documents' +
+    (convId ? '/conversations/' + encodeURIComponent(convId) : '') + ':runQuery';
   const body = {
-      parent: convId
-        ? 'projects/' + c.FIREBASE_PROJECT_ID + '/databases/(default)/documents/conversations/' + convId
-        : undefined,
       structuredQuery: {
         from: [{ collectionId: 'messages' }],
         where: {

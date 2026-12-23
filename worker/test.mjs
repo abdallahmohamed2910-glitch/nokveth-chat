@@ -142,9 +142,11 @@ let geminiAnswer = '• سارة قالت إن الحساب هيتقفل بكر�
 let geminiStatus = 200;
 const saved = [];
 
+let lastRunQueryUrl = '';
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
-  if (u.includes('documents:runQuery')) {
+  if (u.includes(':runQuery')) lastRunQueryUrl = u;
+  if (u.includes(':runQuery')) {
     const q = JSON.parse(init.body).structuredQuery;
     const since = Date.parse(q.where.fieldFilter.value.timestampValue);
     const rows = room
@@ -412,6 +414,19 @@ const askNoToken = await call('POST', '/ask', { q: 'x' });
 ok('asking needs a token', askNoToken.status === 401, askNoToken.status);
 const askEmpty = await call('POST', '/ask', { q: '   ' }, t7);
 ok('an empty question is refused', askEmpty.status === 400, askEmpty.status);
+
+/* a private chat's recap must read the conversation, not the room */
+console.log('the conversation, not the room');
+lastRunQueryUrl = '';
+const convRes = await call('POST', '/summary', { since: windowStart, conv: 'u1u1u1u1u1u1u1u1u1u1u1u1u1u1' }, t7);
+ok('a recap with a conversation answers', convRes.status === 200, convRes.status);
+ok('the read goes to that conversation', lastRunQueryUrl.indexOf('/documents/conversations/u1u1u1u1u1u1u1u1u1u1u1u1u1u1:runQuery') !== -1, lastRunQueryUrl);
+lastRunQueryUrl = '';
+await call('POST', '/summary', { since: windowStart }, t7);
+ok('a recap without one still reads the room', /\/documents:runQuery$/.test(lastRunQueryUrl), lastRunQueryUrl);
+lastRunQueryUrl = '';
+await call('POST', '/ask', { q: 'x', conv: 'u1u1u1u1u1u1u1u1u1u1u1u1u1u1' }, t7);
+ok('a question in a conversation reads it too', lastRunQueryUrl.indexOf('/conversations/u1u1u1u1u1u1u1u1u1u1u1u1u1u1:runQuery') !== -1, lastRunQueryUrl);
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
