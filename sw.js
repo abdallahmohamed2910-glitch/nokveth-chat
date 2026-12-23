@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v107';
+var CACHE = 'nokveth-shell-v108';
 /* the build number is written once, here: index.html asks for its assets with
    the same ?v= and this list precaches those same URLs, so the page and the
    precache can never drift apart, and a new build is a URL no cache answers */
@@ -30,12 +30,13 @@ var SHELL = [
   './assets/dash.js?v=' + BUILD,
   './assets/plans-owner.js?v=' + BUILD,
   './assets/guard.js?v=' + BUILD,
+  './assets/later.js?v=' + BUILD,
   './assets/emoji-data.js?v=' + BUILD,
   './assets/nokveth/data.js?v=' + BUILD,
   './assets/emoji-inline.js?v=' + BUILD,
   './assets/composer.js?v=' + BUILD,
   './assets/emoji.js?v=' + BUILD,
-  './assets/lottie_light.min.js?v=' + BUILD + BUILD,
+  './assets/lottie_light.min.js?v=' + BUILD,
   './assets/emoji.css?v=' + BUILD,
   './assets/cutout.js?v=' + BUILD,
   './assets/emoji-custom.js?v=' + BUILD,

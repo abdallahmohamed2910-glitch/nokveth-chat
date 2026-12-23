@@ -17,7 +17,7 @@
   if (window.__nokvethSplashLoaded) return;
   window.__nokvethSplashLoaded = true;
 
-  var SHOW = 5000;      /* how long the opening stays, at the very least */
+  var SHOW = 1200;      /* how long the opening stays, at the very least */
   var FADE = 240;       /* how long it takes to leave */
   var KEY = 'nokveth.splash.v2';
 
@@ -29,6 +29,16 @@
     var seen = false;
     try { seen = localStorage.getItem(KEY) === '1'; } catch (e) {}
     if (seen) { window.NokvethSplash = api; return; }
+
+    /* a first visit gets no curtain. The opening is for a device that has
+       opened the room before, where it covers the session check; on a first
+       visit the one thing on screen is the sign-in panel, and an opaque layer
+       over it is the whole of the seven seconds the audit found: the panel
+       cannot paint until the curtain lifts, and the curtain cannot lift while
+       the app's scripts are still running. */
+    var opened = false;
+    try { opened = localStorage.getItem('nokveth.seen') === '1'; } catch (e) {}
+    if (!opened) { window.NokvethSplash = api; return; }
 
     var started = Date.now();
     var el = null;
@@ -81,7 +91,7 @@
         build();
         /* one timer, no waiting on the app: the opening is decoration, and the
            app has been loading underneath it the whole time */
-        setTimeout(finish, Math.max(200, SHOW - (Date.now() - started)));
+        setTimeout(finish, Math.max(300, SHOW - (Date.now() - started)));
       } catch (e) {
         try { finish(); } catch (e2) {}
       }
@@ -89,11 +99,24 @@
 
     api = { ready: function () { /* the app's call; the opening never waits */ }, finish: finish };
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    /* this file is the first script on the page, so the body is already open:
+       build on the first frame instead of waiting for DOMContentLoaded, which
+       on a slow phone arrives after every other script has run */
+    if (document.body) start();
+    else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
   } catch (e) {
     api = { ready: function () {}, finish: function () {} };
   }
 
   window.NokvethSplash = api;
+
+  /* this file runs before the app's own scripts, and the sign-in panel is
+     readable before they have run. A tap on its button in that window would
+     reach the browser as a plain form submit, which reloads the page — the one
+     thing this site must never do. Until the app says it has wired the forms,
+     a submit is refused. */
+  document.addEventListener('submit', function (e) {
+    if (!window.__nokvethWired) e.preventDefault();
+  }, true);
 })();

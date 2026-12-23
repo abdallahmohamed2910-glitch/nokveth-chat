@@ -518,6 +518,9 @@
   }
 
   function boot() {
+    /* the opening comes down the moment the app is ready to show something,
+       not when the last script on the page has run */
+    if (window.NokvethSplash) { try { window.NokvethSplash.finish(); } catch (e) {} }
     initTheme();
     /* the interface language: the account's own choice, kept on the device too
        so the first paint is already in the right direction */
@@ -541,9 +544,14 @@
       wireStaticHandlers();
       return;
     }
-    /* the opening runs straight away; the session is checked behind it, and
-       where it lands is decided when both are done */
-    showHero();
+    /* the opening is for a device that has opened this before: it covers the
+       session check so a signed-in person never sees the sign-in form flash.
+       On a first visit there is nothing to cover and the sign-in panel is
+       already in the markup, so it is left to paint at once. */
+    var seen = false;
+    try { seen = localStorage.getItem('nokveth.seen') === '1'; } catch (e) {}
+    if (seen) showHero();
+    else { heroDone = true; heroSessionReady = true; }
     wipeStaleCache().then(function () {
       return state.backend.init();
     }).then(function () {
@@ -558,6 +566,9 @@
     });
 
     wireStaticHandlers();
+    /* the forms answer for themselves from here: the early guard in splash.js
+       stops refusing their submits */
+    window.__nokvethWired = true;
   }
 
   function showAuthError(message) {
@@ -679,6 +690,12 @@
   }
 
   function enterApp() {
+    /* the room's own scripts are not on the sign-in screen any more: they are
+       fetched here, once, and the room opens when they are in */
+    if (window.NokvethLater && !window.NokvethLater.isReady()) {
+      window.NokvethLater.load().then(enterApp, enterApp);
+      return;
+    }
     wireRoomsUI();
     /* the owner leaves no live state anywhere, including anything left from
        an older build */
@@ -703,6 +720,9 @@
        label: reading it here would hand the panel to anybody who typed
        "Nokveth" if the id in the rules ever went stale. */
     state.me.admin = !!(state.backend && state.backend.session && state.backend.session.admin);
+    /* this device has opened the room: the next visit gets the opening over
+       the session check instead of the sign-in form */
+    try { localStorage.setItem('nokveth.seen', '1'); } catch (e) {}
     $('#authScreen').hidden = true;
     var heroEl = $('#heroScreen');
     if (heroEl) heroEl.hidden = true;

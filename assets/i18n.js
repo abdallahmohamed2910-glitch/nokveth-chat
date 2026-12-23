@@ -416,11 +416,12 @@
     Array.prototype.forEach.call(scope.querySelectorAll('[data-i18n]'), function (el) {
       var key = el.getAttribute('data-i18n');
       var text = t(key);
-      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.value = text;
-      else el.textContent = text;
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') { if (el.value !== text) el.value = text; }
+      else if (el.textContent !== text) el.textContent = text;
     });
     Array.prototype.forEach.call(scope.querySelectorAll('[data-i18n-ph]'), function (el) {
-      el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph')));
+      var v = t(el.getAttribute('data-i18n-ph'));
+      if (el.getAttribute('placeholder') !== v) el.setAttribute('placeholder', v);
     });
     Array.prototype.forEach.call(scope.querySelectorAll('[data-i18n-title]'), function (el) {
       var text = t(el.getAttribute('data-i18n-title'));
@@ -440,6 +441,16 @@
    * including strings the code builds later. English is left untouched.
    */
   var LIT = global.NOKVETH_LITERALS || {};
+  /* the sign-in screen is written in Arabic in index.html so the first paint
+     is the final text: English mode needs the way back, and the literal table
+     read backwards is it */
+  var REV = null;
+  function revTable() {
+    if (REV) return REV;
+    REV = {};
+    Object.keys(LIT).forEach(function (k) { if (REV[LIT[k]] === undefined) REV[LIT[k]] = k; });
+    return REV;
+  }
   var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CODE: 1, PRE: 1 };
   /* the keys that are a label with a name glued on the end, worked out once
      instead of on every text node on the page */
@@ -527,6 +538,21 @@
         el.setAttribute('placeholder', el.__nvOrigPh);
         el.__nvOrigPh = undefined;
       }
+    });
+    /* a line that came out of the markup already in Arabic has no stored
+       original: the reverse table is its English */
+    var rev = revTable();
+    var back = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, null);
+    var n2;
+    while ((n2 = back.nextNode())) {
+      if (n2.__nvOrig !== undefined) continue;
+      var raw2 = n2.nodeValue, t2 = raw2.trim();
+      if (t2 && rev[t2] !== undefined) n2.nodeValue = raw2.replace(t2, rev[t2]);
+    }
+    Array.prototype.forEach.call(scope.querySelectorAll('[placeholder]'), function (el) {
+      if (el.__nvOrigPh !== undefined) return;
+      var v = el.getAttribute('placeholder');
+      if (v && rev[v] !== undefined) el.setAttribute('placeholder', rev[v]);
     });
     Array.prototype.forEach.call(scope.querySelectorAll('[title]'), function (el) {
       if (el.__nvOrigTitle !== undefined) {
