@@ -285,7 +285,9 @@
     if (ap) {
       if (APNG_LIVE >= APNG_MAX) return;
       var key2 = el.getAttribute('data-e');
-      var tile = el.querySelector('i');
+      /* a custom emoji cell already carries its still as an <img>, so the tile
+         to swap out is whichever of the two is there */
+      var tile = el.querySelector('i') || el.querySelector('img');
       if (!tile) return;
       var img = document.createElement('img');
       img.className = 'emoji-apng';

@@ -405,3 +405,16 @@
   .emoji-sec[data-sec="nok"] .emoji-cell { height: 52px; }
   .emoji-sec[data-sec="nok"] .emoji-cell img { width: 34px; height: 34px; }
 }
+
+/* the send mark: a plane in the button's own colour, mirrored in RTL, legible
+   at 24px because it is one solid shape and one thin fold line */
+.send-btn.nk-send { display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; }
+.send-btn.nk-send svg { width: 24px; height: 24px; display: block; fill: currentColor; }
+[dir="rtl"] .send-btn.nk-send svg { transform: scaleX(-1); }
+
+/* the sheet's rounded corner needs its own clearance, or the search field's
+   square top edge shows above it */
+@media (max-width: 560px), (pointer: coarse) {
+  .emoji-pop { padding-top: 10px !important; }
+  .emoji-search input { border-radius: 10px !important; }
+}

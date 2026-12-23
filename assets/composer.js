@@ -237,7 +237,39 @@
     return ed;
   }
 
+  /* ---- the send mark -------------------------------------------------------
+     The button says send with a mark instead of a word: a paper plane drawn in
+     the button's own colour, mirrored in RTL so it points the way the text runs.
+     It carries its own class so the row can be restyled without touching this. */
+  var SEND_MARK = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<path d="M3.4 11.1 20.1 3.6c.9-.4 1.8.5 1.4 1.4l-7.5 16.7c-.4.9-1.7.8-1.9-.2l-1.6-6.1-6.1-1.6c-1-.2-1.1-1.5-.2-1.9z"/>' +
+    '<path d="M10.6 13.4 20 4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".55"/></svg>';
+  function markSend() {
+    Array.prototype.forEach.call(document.querySelectorAll('#sendBtn, .send-btn'), function (btn) {
+      if (btn.__nkMark) return;
+      btn.__nkMark = 1;
+      btn.classList.add('nk-send');
+      btn.innerHTML = SEND_MARK;
+      if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', 'إرسال');
+      btn.setAttribute('title', 'إرسال');
+    });
+  }
+
   function start() {
+    markSend();
+    document.addEventListener('submit', function (ev) {
+      var form = ev.target;
+      if (!form || form.id !== 'composer') return;
+      /* the app reads the value in its own handler; clearing happens after it */
+      setTimeout(function () {
+        var ed = document.querySelector('.nk-edit');
+        if (ed) ed.innerHTML = '';
+        AREAS.forEach(function (id) {
+          var ta = document.getElementById(id);
+          if (ta) { ta.value = ''; try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
+        });
+      }, 0);
+    }, true);
     AREAS.forEach(function (id) {
       var ta = document.getElementById(id);
       if (!ta) return;
