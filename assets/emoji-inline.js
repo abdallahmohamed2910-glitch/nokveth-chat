@@ -279,6 +279,78 @@
 
   /* one character -> the same picture the normal pass would have drawn: the
      emoji someone made from their own photo first, then the set's own tile */
+  /* ---- standard emoji in a message bubble ----------------------------------
+     The renderer never called NOKVETH_EMOJIFY: a bubble kept the raw character
+     and drew whatever emoji font the device had, so a message and the composer
+     disagreed, and a phone without the glyph showed a box. A bubble now carries
+     the same animated file the composer draws (assets/emoji-anim/<hex>.webp).
+     There is no still PNG for the standard set on the host, so when there is no
+     local animation the character is left exactly as it arrived: a device glyph
+     is better than a request that 404s. */
+  var STD = /(\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?)*(?:\p{Emoji_Modifier})?)|[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3/gu;
+  var FAILED = {};
+  var SKIP_TAG = { A: 1, CODE: 1, PRE: 1, TEXTAREA: 1, SCRIPT: 1, STYLE: 1 };
+
+  function animImgFor(seq) {
+    var file = tile(seq);
+    if (!file) return null;
+    var hex = String(file).replace(/\.png$/i, '');
+    if (FAILED[hex]) return null;
+    var ap = apngOf(hex);
+    if (!ap) return null;
+    var im = document.createElement('img');
+    im.className = 'nkemo nkemo-apng';
+    im.src = ap;
+    im.alt = seq;
+    im.setAttribute('data-e', seq);
+    im.setAttribute('draggable', 'false');
+    im.decoding = 'async';
+    return im;
+  }
+
+  function emojifyText(root) {
+    if (!root || !root.querySelectorAll && root.nodeType !== 1) return 0;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [], n;
+    while ((n = walker.nextNode())) {
+      var par = n.parentNode;
+      if (!par || par.nodeType !== 1) continue;
+      if (SKIP_TAG[par.tagName]) continue;
+      if (par.classList && (par.classList.contains('nk-miss') || par.classList.contains('nkemo'))) continue;
+      STD.lastIndex = 0;
+      if (STD.test(n.nodeValue || '')) nodes.push(n);
+    }
+    var total = 0;
+    nodes.forEach(function (node) {
+      if (!node.parentNode) return;
+      var t = node.nodeValue, frag = document.createDocumentFragment(), last = 0, m, did = 0;
+      STD.lastIndex = 0;
+      while ((m = STD.exec(t)) !== null) {
+        var im = animImgFor(m[0]);
+        if (!im) continue;
+        if (m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
+        frag.appendChild(im);
+        last = STD.lastIndex;
+        did++;
+      }
+      if (!did) return;
+      if (last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+      total += did;
+    });
+    return total;
+  }
+
+  /* a file that fails to load puts the character back, and is not tried again */
+  document.addEventListener('error', function (ev) {
+    var t = ev.target;
+    if (!t || t.tagName !== 'IMG' || !t.classList || !t.classList.contains('nkemo')) return;
+    var ch = t.getAttribute('data-e') || t.getAttribute('alt') || '';
+    var file = tile(ch);
+    if (file) FAILED[String(file).replace(/\.png$/i, '')] = 1;
+    if (!ch || !t.parentNode) return;
+    t.parentNode.replaceChild(document.createTextNode(ch), t);
+  }, true);
+
   function picFor(ch) {
     var e = mineOf(ch);
     if (e) {
@@ -354,23 +426,31 @@
   }
   setInterval(healMisses, 800);
 
-  /* A message rendered after boot - a send, a live arrival - never goes through
-     healMisses, so its emoji images were never observed and sat still while the
-     same emoji animated in the composer. Watch for them instead of relying on
-     the caller. */
+  /* A message rendered after boot - a send, a live arrival, a re-render - never
+     goes through healMisses, so its emoji were never touched and sat still. Watch
+     for the render itself instead of relying on the caller. */
+  function scan(roots) {
+    if (!roots || !roots.length) return;
+    roots.forEach(function (el) { try { emojifyText(el); markBig(el); } catch (e) {} });
+    window.NOK_EMOJIFY_ANIMATE(document);
+  }
   try {
     var mo = new MutationObserver(function (recs) {
+      var found = [];
       for (var i = 0; i < recs.length; i++) {
         var added = recs[i].addedNodes;
         for (var j = 0; j < added.length; j++) {
           var n = added[j];
           if (!n || n.nodeType !== 1) continue;
-          if ((n.matches && n.matches('img.nkemo')) || (n.querySelector && n.querySelector('img.nkemo'))) {
-            window.NOK_EMOJIFY_ANIMATE(document);
-            return;
+          var host = n.closest ? n.closest('.msg-text') : null;
+          if (host) { if (found.indexOf(host) === -1) found.push(host); continue; }
+          if (n.querySelectorAll) {
+            var inner = n.querySelectorAll('.msg-text');
+            for (var k = 0; k < inner.length; k++) if (found.indexOf(inner[k]) === -1) found.push(inner[k]);
           }
         }
       }
+      scan(found);
     });
     mo.observe(document.documentElement, { childList: true, subtree: true });
   } catch (e) {}
@@ -389,7 +469,16 @@
       var code = m.length === 1 ? m.charCodeAt(0) : 0;
       var pua = code >= 0xE000 && code <= 0xF8FF;
       var abs = /^(https?:|data:)/i.test(f);
-      return '<img class="nkemo' + (pua ? ' nkv' : '') + '" src="' + (abs ? escAttr(f) : 'assets/emoji/' + f) +
+      if (abs) {
+        return '<img class="nkemo nkv" src="' + escAttr(f) + '" alt="' + escAttr(m) +
+          '" draggable="false" loading="lazy" decoding="async">';
+      }
+      /* the local animated file is the only artwork shipped for the standard
+         set: assets/emoji/ holds the product's own block and nothing else, so
+         assets/emoji/<hex>.png 404s for every standard emoji */
+      var ap = apngOf(String(f).replace(/\.png$/i, ''));
+      if (!ap) return m;
+      return '<img class="nkemo nkemo-apng' + (pua ? ' nkv' : '') + '" src="' + escAttr(ap) +
         '" alt="' + escAttr(m) + '" draggable="false" loading="lazy" decoding="async">';
     });
   };
