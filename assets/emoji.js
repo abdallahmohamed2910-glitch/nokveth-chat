@@ -259,12 +259,19 @@
     window.__nokLottieLoading = true;
     var sc = document.createElement('script');
     sc.src = 'assets/lottie_light.min.js';
-    sc.onload = function () {
-      LOTTIE_LIB = window.lottie;
+    /* one exit for every ending: the file loads, the file is there but does
+       not define the player, or the file is missing. A queue that is never
+       flushed leaves every tile waiting for an animation that will not come,
+       and a throw here would take the picker down with it. */
+    var flush = function (lib) {
+      window.__nokLottieLoading = false;
+      LOTTIE_LIB = lib || null;
       var q = window.__nokLottieReady || [];
       window.__nokLottieReady = [];
       q.forEach(function (f) { try { f(LOTTIE_LIB); } catch (e) {} });
     };
+    sc.onload = function () { flush(window.lottie || null); };
+    sc.onerror = function () { flush(null); };
     document.head.appendChild(sc);
   }
 
@@ -293,6 +300,13 @@
     live[key] = 1;
     LOTTIE_LIVE++;
     loadLottie(function (lib) {
+      if (!lib || typeof lib.loadAnimation !== 'function') {
+        /* no player: the tile stays the still picture it already is, and the
+           animation budget is handed back instead of being spent on nothing */
+        delete live[key];
+        LOTTIE_LIVE = Math.max(0, LOTTIE_LIVE - 1);
+        return;
+      }
       if (!live[key] || !el.parentNode) return;
       var tile = el.querySelector('i') || el.querySelector('img');
       if (!tile) return;

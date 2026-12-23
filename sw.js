@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v56';
+var CACHE = 'nokveth-shell-v57';
 var CUTTER = 'nokveth-cutter-v1';
 var CUTTER_PATH = /\/assets\/(models|ort)\//;
 var SHELL = [
@@ -31,6 +31,7 @@ var SHELL = [
   './assets/emoji-inline.js',
   './assets/composer.js',
   './assets/emoji.js',
+  './assets/lottie_light.min.js',
   './assets/emoji.css',
   './assets/cutout.js',
   './assets/emoji-custom.js',

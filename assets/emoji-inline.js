@@ -64,11 +64,16 @@
     window.__nokLibLoading = true;
     var sc = document.createElement('script');
     sc.src = 'assets/lottie_light.min.js';
-    sc.onload = function () {
-      lib = window.lottie;
+    /* the same one exit as the picker: loaded, loaded without the player, or
+       missing. The queue is always emptied, so nothing waits for ever. */
+    var flush = function (got) {
+      window.__nokLibLoading = false;
+      lib = got || null;
       var q = libWait; libWait = [];
       q.forEach(function (f) { try { f(lib); } catch (e) {} });
     };
+    sc.onload = function () { flush(window.lottie || null); };
+    sc.onerror = function () { flush(null); };
     document.head.appendChild(sc);
   }
 
@@ -95,6 +100,7 @@
     if (isNkv(hex)) {
       img.__live = 1; liveCount++;
       loadLib(function (l) {
+        if (!l || typeof l.loadAnimation !== 'function') return;
         if (!img.__live || !img.parentNode) return;
         var host = document.createElement('span');
         host.className = 'nkemo-anim';
@@ -133,6 +139,7 @@
     }
     img.__live = 1; liveCount++;
     loadLib(function (l) {
+      if (!l || typeof l.loadAnimation !== 'function') return;
       if (!img.__live || !img.parentNode) return;
       var host = document.createElement('span');
       host.className = 'nkemo-anim';
@@ -227,6 +234,7 @@
   window.NOK_LOTTIE_INTO = function (host, hex) {
     if (!host || !hex || (!SET[hex] && !isNkv(hex))) return false;
     loadLib(function (l) {
+      if (!l || typeof l.loadAnimation !== 'function') return;
       if (!host.parentNode) return;
       var a = l.loadAnimation({
         container: host, renderer: 'svg', loop: true, autoplay: true,
