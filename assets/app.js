@@ -657,6 +657,7 @@
     var heroEl = $('#heroScreen');
     if (heroEl) heroEl.hidden = true;
     $('#app').hidden = false;
+    paintPlanGates();
     startWatch();
 
     $('#meName').textContent = state.me.name;
@@ -786,6 +787,9 @@
   /* V46 — the owner's plans table decides. When it speaks about a feature,
      its column for this account's plan is the answer; when it does not, the
      rule below (the tier it needed before) stays exactly as it was. */
+  /* the plan of the account, for anything outside this file that has to ask */
+  window.NokvethTier = function () { return myTier(); };
+
   function planAllows(key, fallbackTier) {
     var answer = (window.NokvethPlans && window.NokvethPlans.allows)
       ? window.NokvethPlans.allows(key, myTier())
@@ -794,6 +798,18 @@
   }
 
   /* a locked thing opens the plans, so the way forward is one tap away */
+  /* what plan a feature lives in, asked of the owner's table: the lowest
+     column that carries it. Used only for the sentence a locked tap shows. */
+  function planNeed(key) {
+    var api = window.NokvethPlans;
+    if (api && api.allows) {
+      if (api.allows(key, 'free')) return 'free';
+      if (api.allows(key, 'pro')) return 'pro';
+      if (api.allows(key, 'max')) return 'max';
+    }
+    return 'pro';
+  }
+
   function lockToast(t) {
     toast(t === 'max' ? 'This one is in the Pro Max plan.' : 'This one is in the Pro plan.');
     openUpgrade(t);
@@ -1713,6 +1729,7 @@
      ask the same question of the same list of names. */
   function mentionUids(text) {
     var body = String(text || '');
+    if (!planAllows('mentions', 'free')) return [];
     if (body.indexOf('@') === -1) return [];
     var me = state.me && state.me.uid;
     var out = [];
@@ -1822,6 +1839,7 @@
   }
 
   function openMentions() {
+    if (!planAllows('mentions', 'free')) return lockToast(planNeed('mentions'));
     seedMentions();
     var rows = mentionLog();
     try { localStorage.setItem(MENTION_SEEN, String(Date.now())); } catch (e) {}
@@ -2191,6 +2209,7 @@
 
   function bigReaction(emoji) {
     if (!emoji || bigReactBusy) return;
+    if (!planAllows('bigReaction', 'free')) return;
     if (document.documentElement.classList.contains('reduce-motion')) return;
     var el = document.createElement('div');
     el.className = 'big-reaction';
@@ -2334,6 +2353,7 @@
   }
 
   function openPollComposer(place) {
+    if (!planAllows('polls', 'free')) return lockToast(planNeed('polls'));
     var root = $('#modalRoot');
     var count = 2;
     var draw = function () {
@@ -2425,6 +2445,7 @@
   }
 
   function ytCardHtml(msg) {
+    if (!planAllows('watch', 'free')) return '';
     var id = youTubeId(msg.text);
     if (!id) return '';
     return '<div class="yt-card">' +
@@ -2635,6 +2656,7 @@
   }
 
   function openWatch(id) {
+    if (!planAllows('watch', 'free')) return lockToast(planNeed('watch'));
     var key = watchKey();
     if (watchState.key !== key) {
       stopWatch();
@@ -2698,6 +2720,19 @@
       if (!doc) { watchState.doc = null; hideWatchBar(); return; }
       applyWatch(doc);
     });
+  }
+
+  /* the plan keys decide whether a thing has a button at all. The owner moves
+     each of these between Free, PRO and MAX from the plans screen; nothing
+     here knows or cares which plan it is on. */
+  function paintPlanGates() {
+    var pairs = [['#mentionsBtn', planAllows('mentions', 'free')], ['#pollBtn', planAllows('polls', 'free')], ['#roomPollBtn', planAllows('polls', 'free')]];
+    pairs.forEach(function (pair) {
+      var el = $(pair[0]);
+      if (el) el.hidden = !pair[1];
+    });
+    var attachPoll = document.querySelector('#attachMenu [data-kind="poll"]');
+    if (attachPoll) attachPoll.hidden = !planAllows('polls', 'free');
   }
 
   function renderMessages(opts) {
@@ -6004,6 +6039,7 @@
     input = input || $('#input');
     menu = menu || $('#mentionMenu');
     if (!input || !menu) return;
+    if (!planAllows('mentions', 'free')) { menu.hidden = true; return; }
     var caret = input.selectionStart || 0;
     var before = input.value.slice(0, caret);
     var match = /@([\p{L}\p{N}._-]*)$/u.exec(before);
