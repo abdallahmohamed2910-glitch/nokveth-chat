@@ -1552,6 +1552,8 @@
        stays quiet for it, which is the whole point of the @ */
     if (mentionUids(text).length && !mentioned) return;
     if (mentioned) rememberMention(msg, 'room');
+    /* a line that lands while the picture is up shows over the picture */
+    watchMessageToast(msg);
     var body = msg.burn ? 'Burning message'
       : (msg.text || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
     alertIncoming(msg.author, body, { place: 'room', id: msg.id });
@@ -2409,7 +2411,7 @@
      skip or reorder; the last person to touch it is the one whose position
      the room follows. */
   var YT_API = 'https://www.youtube.com/iframe_api';
-  var watchState = { key: '', doc: null, player: null, videoId: '', ready: false, mine: false, receivedAt: 0, timer: 0, queueOpen: false };
+  var watchState = { key: '', doc: null, player: null, videoId: '', ready: false, mine: false, receivedAt: 0, timer: 0, queueOpen: false, joined: false, lastDoc: null };
 
   function watchKey() {
     return state.room.open && state.room.id ? state.room.id : 'general';
@@ -2467,28 +2469,99 @@
       '<div class="watch-top">' +
         '<span class="watch-dot" aria-hidden="true"></span>' +
         '<span class="watch-now" id="watchNow">' + (ar() ? 'شغال في الروم' : 'Playing in the room') + '</span>' +
-        '<button type="button" class="icon-btn" id="watchQueueBtn" title="Queue" aria-label="Queue">☰</button>' +
+        '<button type="button" class="icon-btn" id="watchMute" aria-label="Mute me">🔊</button>' +
         '<button type="button" class="icon-btn" id="watchToggle" aria-label="Play or pause">⏸</button>' +
-        '<button type="button" class="icon-btn" id="watchClose" aria-label="Close">✕</button>' +
+        '<button type="button" class="icon-btn" id="watchFull" aria-label="Full screen">⛶</button>' +
+        '<button type="button" class="icon-btn" id="watchQueueBtn" title="Queue" aria-label="Queue">☰</button>' +
+        '<button type="button" class="icon-btn" id="watchClose" aria-label="Leave">✕</button>' +
       '</div>' +
-      '<div class="watch-stage"><div id="watchPlayer"></div></div>' +
-      '<ol class="watch-queue" id="watchQueue" hidden></ol>';
+      '<div class="watch-stage"><div id="watchPlayer"></div></div>';
     /* above the composer, inside the chat column: the room keeps its size and
        nothing is ever covered by the video */
     var composer = document.getElementById('composer');
     if (composer && composer.parentNode) composer.parentNode.insertBefore(bar, composer);
     else document.body.appendChild(bar);
-    $('#watchClose').addEventListener('click', closeWatch);
+    $('#watchClose').addEventListener('click', leaveWatch);
+    $('#watchFull').addEventListener('click', watchFullscreen);
+    $('#watchMute').addEventListener('click', function () {
+      toggleWatchMute();
+      var btn = $('#watchMute');
+      if (btn) btn.textContent = watchState.muted ? '🔇' : '🔊';
+    });
     $('#watchToggle').addEventListener('click', function () {
       if (!watchState.player) return;
       var playing = watchState.player.getPlayerState && watchState.player.getPlayerState() === 1;
       if (playing) watchState.player.pauseVideo(); else watchState.player.playVideo();
     });
-    $('#watchQueueBtn').addEventListener('click', function () {
-      watchState.queueOpen = !watchState.queueOpen;
-      paintWatchQueue();
-    });
+    $('#watchQueueBtn').addEventListener('click', openWatchEditor);
     return bar;
+  }
+
+  /* the queue is a thin line at the top of the room: what is on, and who is
+     driving. Tapping it opens the editor. Nothing about it mounts a player:
+     a person watches because they chose to, not because somebody else did. */
+  function watchStrip() {
+    var strip = $('#watchStrip');
+    if (strip) return strip;
+    strip = document.createElement('button');
+    strip.type = 'button';
+    strip.id = 'watchStrip';
+    strip.className = 'watch-strip';
+    strip.hidden = true;
+    strip.innerHTML = '<span class="watch-dot" aria-hidden="true"></span>' +
+      '<span class="watch-strip-text" id="watchStripText"></span>' +
+      '<span class="watch-strip-go" aria-hidden="true">▶</span>';
+    var host = document.querySelector('.messages-wrap');
+    if (host && host.parentNode) host.parentNode.insertBefore(strip, host);
+    else document.body.appendChild(strip);
+    strip.addEventListener('click', function () { openWatchEditor(); });
+    return strip;
+  }
+
+  function paintWatchStrip() {
+    var strip = watchStrip();
+    var doc = watchState.doc;
+    if (!doc || !doc.videoId) { strip.hidden = true; return; }
+    var label = watchState.title || doc.videoId;
+    var who = doc.byName || '';
+    var text = ar()
+      ? (who ? who + ' بيشغّل: ' + label : 'شغال: ' + label)
+      : (who ? who + ' is playing: ' + label : 'Playing: ' + label);
+    $('#watchStripText').textContent = text;
+    strip.hidden = false;
+  }
+
+  /* who did what: the notice names the person, because "paused" alone tells
+     nobody anything */
+  function watchNotice(prev, doc) {
+    if (!prev || !doc || !state.me) return;
+    if (prev.by === doc.by) return;
+    var who = doc.byName || '';
+    if (!who) return;
+    var said = '';
+    if (prev.videoId && doc.videoId && prev.videoId !== doc.videoId) {
+      said = ar() ? who + ' عدّى الفيديو' : who + ' skipped ahead';
+    } else if (prev.playing && !doc.playing) {
+      said = ar() ? who + ' وقّف التشغيل' : who + ' paused it';
+    } else if (!prev.playing && doc.playing) {
+      said = ar() ? who + ' شغّل تاني' : who + ' started it again';
+    }
+    if (said) toast(esc(said));
+  }
+
+  /* a message that lands while the picture is up shows over the picture for a
+     couple of seconds, then fades. Inside the fullscreen element, or it would
+     be behind it. */
+  function watchMessageToast(msg) {
+    if (!watchState.joined || !watchState.doc || !watchState.doc.videoId) return;
+    var host = document.fullscreenElement || document.body;
+    var el = document.createElement('div');
+    el.className = 'watch-toast';
+    el.innerHTML = '<strong>' + esc(msg.author || '') + '</strong><span>' +
+      esc(snippet(msg.text || (msg.media ? '[' + msg.media.kind + ']' : ''), 140)) + '</span>';
+    host.appendChild(el);
+    setTimeout(function () { el.classList.add('leaving'); }, 1800);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2100);
   }
 
   function paintWatchQueue() {
@@ -2513,6 +2586,75 @@
         '<button type="button" data-wq="drop" data-i="' + i + '" aria-label="Remove">✕</button>' +
       '</li>';
     }).join('');
+  }
+
+  function openWatchEditor() {
+    var doc = watchState.doc;
+    if (!doc || !doc.videoId) return;
+    var root = $('#modalRoot');
+    var rows = (doc.queue || []).map(function (entry, i) {
+      var id = queueId(entry);
+      var label = queueTitle(entry) || id;
+      return '<li class="wq-row">' +
+        '<img class="watch-thumb" src="https://i.ytimg.com/vi/' + esc(id) + '/mqdefault.jpg" alt="" loading="lazy">' +
+        '<span class="wq-name">' + esc(label) + '</span>' +
+        '<button type="button" data-wq="up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button type="button" data-wq="down" data-i="' + i + '"' + (i === doc.queue.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button type="button" data-wq="skip" data-i="' + i + '">▶</button>' +
+        '<button type="button" data-wq="drop" data-i="' + i + '">✕</button>' +
+      '</li>';
+    }).join('');
+    var nowTitle = watchState.title || doc.videoId;
+    root.innerHTML =
+      '<div class="modal-scrim" id="wqScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>' + (ar() ? 'اللي شغال والطابور' : 'Now playing and the queue') + '</h3>' +
+      '<button class="icon-btn" id="wqClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body">' +
+      '<div class="wq-now"><img class="watch-thumb" src="https://i.ytimg.com/vi/' + esc(doc.videoId) + '/mqdefault.jpg" alt="">' +
+        '<div class="wq-now-text"><strong>' + esc(nowTitle) + '</strong>' +
+        '<span>' + esc(doc.byName || '') + '</span></div></div>' +
+      '<div class="wq-controls">' +
+        '<button type="button" class="btn ghost" id="wqToggle">' + (doc.playing ? (ar() ? 'وقّف للكل' : 'Pause for everyone') : (ar() ? 'شغّل للكل' : 'Play for everyone')) + '</button>' +
+        '<button type="button" class="btn ghost" id="wqSkip">' + (ar() ? 'اللي بعده' : 'Skip') + '</button>' +
+        '<button type="button" class="btn ghost" id="wqMute">' + (watchState.muted ? (ar() ? 'سمّعني' : 'Unmute me') : (ar() ? 'اكتم عندي' : 'Mute me')) + '</button>' +
+        '<button type="button" class="btn ghost" id="wqFull">' + (ar() ? 'شاشة كاملة' : 'Full screen') + '</button>' +
+        '<button type="button" class="btn ghost" id="wqLeave">' + (ar() ? 'اطلع من المشاهدة' : 'Leave the video') + '</button>' +
+      '</div>' +
+      '<ul class="wq-list">' + (rows || '<li class="wq-empty">' + (ar() ? 'الطابور فاضي.' : 'The queue is empty.') + '</li>') + '</ul>' +
+      '</div></div></div>';
+    root.hidden = false;
+    var close = function () { root.hidden = true; root.innerHTML = ''; };
+    $('#wqClose').addEventListener('click', close);
+    $('#wqScrim').addEventListener('click', function (ev) { if (ev.target.id === 'wqScrim') close(); });
+    $('#wqToggle').addEventListener('click', function () {
+      writeWatch({ at: watchState.player && watchState.player.getCurrentTime ? watchState.player.getCurrentTime() : doc.at, playing: !doc.playing });
+      close();
+    });
+    $('#wqSkip').addEventListener('click', function () { nextInQueue(); close(); });
+    $('#wqMute').addEventListener('click', function () { toggleWatchMute(); close(); });
+    $('#wqFull').addEventListener('click', function () { close(); watchFullscreen(); });
+    $('#wqLeave').addEventListener('click', function () { close(); leaveWatch(); });
+  }
+
+  function toggleWatchMute() {
+    watchState.muted = !watchState.muted;
+    var p = watchState.player;
+    if (!p) return;
+    if (watchState.muted && p.mute) p.mute();
+    if (!watchState.muted && p.unMute) p.unMute();
+  }
+
+  function watchFullscreen() {
+    var stage = document.querySelector('.watch-stage');
+    if (!stage) return;
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
+    if (stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
+  }
+
+  function leaveWatch() {
+    watchState.joined = false;
+    hideWatchBar();
+    paintWatchStrip();
   }
 
   function writeWatch(patch) {
@@ -2614,11 +2756,37 @@
   }
 
   function applyWatch(doc) {
+    var prev = watchState.lastDoc;
     watchState.doc = doc;
-    if (!doc || !doc.videoId) { hideWatchBar(); return; }
-    watchBar().hidden = false;
+    watchState.lastDoc = doc;
+    if (!doc || !doc.videoId) {
+      watchState.lastDoc = null;
+      hideWatchBar();
+      paintWatchStrip();
+      return;
+    }
     watchState.mine = !!(state.me && doc.by === state.me.uid);
     watchState.receivedAt = Date.now();
+    /* who paused, who skipped: said by name, and never for my own hand */
+    if (!watchState.mine) watchNotice(prev, doc);
+    /* the title is asked for once per video and kept for the strip */
+    if (watchState.titleFor !== doc.videoId) {
+      watchState.titleFor = doc.videoId;
+      watchState.title = '';
+      ytTitle(doc.videoId).then(function (t) {
+        if (watchState.titleFor !== doc.videoId) return;
+        watchState.title = t || '';
+        paintWatchStrip();
+      });
+    }
+    paintWatchStrip();
+    /* watching is a choice: the strip is for everybody, the player only for
+       whoever joined */
+    if (!watchState.joined) {
+      hideWatchBar();
+      return;
+    }
+    watchBar().hidden = false;
     /* where the room should be right now: the written position plus the time
        that has passed on this device since the write arrived - never the
        difference between two clocks, which two phones never agree on */
@@ -2641,7 +2809,6 @@
         ? (ar() ? 'أنت اللي بتشغّل' : 'You are driving')
         : (ar() ? 'شغال في الروم' : 'Playing in the room');
     }
-    paintWatchQueue();
     startHeartbeat();
   }
 
@@ -2664,6 +2831,8 @@
     }
     var doc = watchState.doc || {};
     var queue = (doc.queue || []).slice();
+    /* pressing play is the choice to watch */
+    watchState.joined = true;
     watchBar().hidden = false;
     /* something is already on: the new link joins the queue instead of
        cutting the room off mid-video */
@@ -2702,6 +2871,10 @@
   }
 
   function stopWatch() {
+    watchState.joined = false;
+    watchState.title = '';
+    watchState.titleFor = '';
+    watchState.lastDoc = null;
     if (watchState.unsub) { try { watchState.unsub(); } catch (e) {} }
     watchState.unsub = null;
     if (watchState.timer) { clearInterval(watchState.timer); watchState.timer = 0; }

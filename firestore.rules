@@ -1510,7 +1510,7 @@ service cloud.firestore {
         return signedIn() && !isGuest() && (roomKey == 'general' ? permOn('chat') : inRoom());
       }
       function valid() {
-        return request.resource.data.keys().hasOnly(['videoId', 'at', 'playing', 'updatedAt', 'by', 'queue'])
+        return request.resource.data.keys().hasOnly(['videoId', 'at', 'playing', 'updatedAt', 'by', 'byName', 'queue'])
           && request.resource.data.videoId is string
           && request.resource.data.videoId.matches('^[A-Za-z0-9_-]{11}$')
           && request.resource.data.at is number
@@ -1518,6 +1518,9 @@ service cloud.firestore {
           && request.resource.data.at <= 86400
           && request.resource.data.playing is bool
           && request.resource.data.by == request.auth.uid
+          /* the name on the notice is the name the rules know, so a pause
+             can never be blamed on somebody who did not do it */
+          && request.resource.data.byName == myName()
           && request.resource.data.updatedAt == request.time
           && request.resource.data.queue is list
           && request.resource.data.queue.size() <= 50;

@@ -200,6 +200,7 @@
         return { id: String(v || '').slice(0, 16), title: '' };
       }),
       by: this.session.uid,
+      byName: this.session.name,
       updatedAt: fs.serverTimestamp()
     };
     return fs.setDoc(fs.doc(this.db, 'watch', String(key)), data);
