@@ -1337,6 +1337,7 @@
     }
     if (state.backend.onMyRooms) {
       state.backend.onMyRooms(function (list) {
+        state.roomsFailed = false;
         state.rooms = list || [];
         renderRoomsSide();
         if (state.room.open) {
@@ -1345,6 +1346,9 @@
           state.room.data = fresh;
           paintRoomHeader();
         }
+      }, function () {
+        state.roomsFailed = true;
+        renderRoomsSide();
       });
     }
     if (state.backend.onScheduledDue) {
@@ -7470,7 +7474,11 @@
       return '<li data-room-id="' + esc(r.id) + '"' + (state.room.open && state.room.id === r.id ? ' class="on"' : '') + '>' +
         '<span class="pname">' + esc(r.name) + (sup ? ' <em class="sup-tag">Supervisor</em>' : '') +
         (r.closed ? ' <em>(closed)</em>' : '') + '</span></li>';
-    }).join('') || '<li class="empty-row">No rooms yet</li>';
+    }).join('') || (state.roomsFailed
+      ? '<li class="empty-row">' + (ar()
+          ? 'الرومات مقدرتش تتقرا دلوقتي. ده مش معناه إن مفيش رومات — جرّب تحديث.'
+          : 'The rooms could not be read just now. That does not mean you have none. Reload and try again.') + '</li>'
+      : '<li class="empty-row">No rooms yet</li>');
     /* a room is a Pro thing: the button stays, with a lock, so a Free account
        can see that rooms exist */
     $('#newRoomBtn').hidden = false;
@@ -7792,8 +7800,20 @@
     });
   }
 
+  /* Two doors, and both have to be open: the account's own pro permission,
+     which is what the rules check, and the plans table's rooms row, which is
+     what the owner moves on the Plans page. The row only restricts when it
+     exists - an absent row leaves today's behaviour alone, so nobody who has
+     rooms now loses them. */
+  function roomsPlanAllows() {
+    var P = window.NokvethPlans;
+    var answer = (P && P.allows) ? P.allows('rooms', myTier()) : null;
+    return answer == null ? true : !!answer;
+  }
+
   function openCreateRoom() {
     if (!isPro()) return toast('Rooms are for Pro accounts. Ask the owner to turn it on.');
+    if (!roomsPlanAllows()) return lockToast(myTier() === 'free' ? 'pro' : 'max');
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="crScrim"><div class="modal">' +
       '<div class="modal-head"><h3>New room</h3><button class="icon-btn" id="crClose" aria-label="Close">✕</button></div>' +

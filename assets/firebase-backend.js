@@ -3122,7 +3122,7 @@
 
   /* every room I am a member of. A room I am not in never reaches me: the
      query itself is refused for it. */
-  FirebaseBackend.prototype.onMyRooms = function (cb) {
+  FirebaseBackend.prototype.onMyRooms = function (cb, onError) {
     var self = this;
     var fs = this._fs;
     if (!this.session) return function () {};
@@ -3130,7 +3130,12 @@
       fs.where('members', 'array-contains', this.session.uid));
     var unsub = fs.onSnapshot(q, function (snap) {
       try { cb(snap.docs.map(roomDoc)); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] rooms stream', err); });
+    }, function (err) {
+      /* a refused list is not an empty one: without this the sidebar said the
+         person had no rooms at all when it could not read the list */
+      console.warn('[nokveth] rooms stream', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+    });
     this._unsubs.push(unsub);
     return unsub;
   };
