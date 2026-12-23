@@ -143,7 +143,51 @@
       'common.cancel': 'إلغاء',
       'common.save': 'حفظ',
       'common.close': 'إغلاق',
-      'common.pick': 'اختار شخص…'
+      'common.pick': 'اختار شخص…',
+      /* ---- what an icon button says on hover, and what a screen reader
+         reads out: one key, both attributes, in the page's language */
+      'ui.sendMedia': 'ابعت صورة أو فيديو أو ملف',
+      'ui.sendMediaShort': 'ابعت صورة أو فيديو',
+      'ui.attach': 'إرفاق',
+      'ui.stickers': 'ستيكرز',
+      'ui.voiceNote': 'سجّل فويس نوت',
+      'ui.burn': 'رسالة محروقة: تتفتح مرة واحدة',
+      'ui.schedule': 'تبعت بعدين',
+      'ui.whisper': 'همسة لشخص واحد',
+      'ui.emoji': 'إيموجي',
+      'ui.more': 'المزيد',
+      'ui.signOut': 'تسجيل خروج',
+      'ui.menu': 'المنيو',
+      'ui.openMenu': 'افتح المنيو',
+      'ui.closeMenu': 'اقفل المنيو',
+      'ui.hideSidebar': 'اخفي القايمة الجانبية',
+      'ui.startCall': 'ابدأ مكالمة في الروم',
+      'ui.quickSearch': 'بحث سريع (Ctrl+K)',
+      'ui.searchMessages': 'دوّر في الرسايل',
+      'ui.search': 'دوّر',
+      'ui.games': 'الألعاب',
+      'ui.theme': 'الثيم',
+      'ui.cancelWhisper': 'إلغاء الهمسة',
+      'ui.closeSearch': 'اقفل البحث',
+      'ui.hide': 'اخفي',
+      'ui.unpin': 'شيل التثبيت',
+      'ui.cancelReply': 'إلغاء الرد',
+      'ui.back': 'رجوع',
+      'ui.backToRoom': 'رجوع للروم',
+      'ui.roomSettings': 'إعدادات الروم',
+      'ui.members': 'الأعضاء',
+      'ui.voiceCall': 'مكالمة صوتية',
+      'ui.videoCall': 'مكالمة فيديو',
+      'ui.block': 'احظر الشخص ده',
+      'ui.close': 'إغلاق',
+      'ui.save': 'حفظ',
+      'ui.recording': 'تسجيل',
+      'ui.camera': 'الكاميرا',
+      'ui.speaker': 'السماعة',
+      'ui.shareScreen': 'شارك الشاشة',
+      'ui.addToCall': 'ضيف حد للمكالمة',
+      'ui.endCall': 'اقفل المكالمة',
+      'ui.searchEverything': 'دوّر في كل حاجة',
     },
     en: {
       'app.tagline': 'One public room. Name and password, nothing else.',
@@ -283,7 +327,51 @@
       'common.cancel': 'Cancel',
       'common.save': 'Save',
       'common.close': 'Close',
-      'common.pick': 'Pick a person…'
+      'common.pick': 'Pick a person…',
+      /* ---- what an icon button says on hover, and what a screen reader
+         reads out: one key, both attributes, in the page's language */
+      'ui.sendMedia': 'Send a photo, video or file',
+      'ui.sendMediaShort': 'Send a photo or video',
+      'ui.attach': 'Attach',
+      'ui.stickers': 'Stickers',
+      'ui.voiceNote': 'Record a voice note',
+      'ui.burn': 'Burning message: opens once',
+      'ui.schedule': 'Send later',
+      'ui.whisper': 'Whisper to one person',
+      'ui.emoji': 'Emoji',
+      'ui.more': 'More',
+      'ui.signOut': 'Sign out',
+      'ui.menu': 'Menu',
+      'ui.openMenu': 'Open menu',
+      'ui.closeMenu': 'Close menu',
+      'ui.hideSidebar': 'Hide the sidebar',
+      'ui.startCall': 'Start a call in the room',
+      'ui.quickSearch': 'Quick search (Ctrl+K)',
+      'ui.searchMessages': 'Search messages',
+      'ui.search': 'Search',
+      'ui.games': 'Games',
+      'ui.theme': 'Theme',
+      'ui.cancelWhisper': 'Cancel whisper',
+      'ui.closeSearch': 'Close search',
+      'ui.hide': 'Hide',
+      'ui.unpin': 'Unpin',
+      'ui.cancelReply': 'Cancel reply',
+      'ui.back': 'Back',
+      'ui.backToRoom': 'Back to the room',
+      'ui.roomSettings': 'Room settings',
+      'ui.members': 'Members',
+      'ui.voiceCall': 'Voice call',
+      'ui.videoCall': 'Video call',
+      'ui.block': 'Block this person',
+      'ui.close': 'Close',
+      'ui.save': 'Save',
+      'ui.recording': 'Recording',
+      'ui.camera': 'Camera',
+      'ui.speaker': 'Speaker',
+      'ui.shareScreen': 'Share the screen',
+      'ui.addToCall': 'Add somebody to this call',
+      'ui.endCall': 'End the call',
+      'ui.searchEverything': 'Search everything',
     }
   };
 
@@ -336,6 +424,11 @@
       var text = t(el.getAttribute('data-i18n-title'));
       el.setAttribute('title', text);
       el.setAttribute('aria-label', text);
+    });
+    /* a container that has a name for a screen reader but no tooltip of its
+       own: the dialog box around the search palette, for one */
+    Array.prototype.forEach.call(scope.querySelectorAll('[data-i18n-aria]'), function (el) {
+      el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria')));
     });
   }
 

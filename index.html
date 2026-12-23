@@ -8,7 +8,7 @@
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<link rel="icon" href="assets/favicon.svg?v=75" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.svg?v=76" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
@@ -16,9 +16,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nokveth">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="assets/app.css?v=75">
-<link rel="stylesheet" href="assets/emoji.css?v=75">
-<link rel="stylesheet" href="assets/cutout.css?v=75">
+<link rel="stylesheet" href="assets/app.css?v=76">
+<link rel="stylesheet" href="assets/emoji.css?v=76">
+<link rel="stylesheet" href="assets/cutout.css?v=76">
 </head>
 <body>
 
@@ -26,7 +26,7 @@
 <!-- the opening: one screen, one button, nothing to fill in -->
 <div id="heroScreen" class="hero-screen" hidden>
   <div class="hero-inner">
-    <span class="hero-mark"><img src="assets/favicon.svg?v=75" alt="" width="96" height="96"></span>
+    <span class="hero-mark"><img src="assets/favicon.svg?v=76" alt="" width="96" height="96"></span>
     <h1 class="hero-title">Nokveth Chat</h1>
     <p class="hero-line" data-i18n="hero.line">One public room. Everybody sees every message.</p>
     <!-- the name sits where the button used to be: readable, not a whisper -->
@@ -37,7 +37,7 @@
 <div id="authScreen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="mark"><img src="assets/favicon.svg?v=75" alt="" width="34" height="34"></span>
+      <span class="mark"><img src="assets/favicon.svg?v=76" alt="" width="34" height="34"></span>
       <div>
         <h1>Nokveth Chat</h1>
         <p data-i18n="app.tagline">One public room. Name and password only.</p>
@@ -107,13 +107,13 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="brand">
-        <span class="mark"><img src="assets/favicon.svg?v=75" alt="" width="34" height="34"></span>
+        <span class="mark"><img src="assets/favicon.svg?v=76" alt="" width="34" height="34"></span>
         <div class="brand-text">
           <strong>Nokveth Chat</strong>
           <span class="room" data-i18n="side.publicRoom">Public room</span>
         </div>
       </div>
-      <button class="icon-btn" id="closeDrawer" aria-label="Close menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button class="icon-btn" id="closeDrawer" aria-label="Close menu" data-i18n-title="ui.closeMenu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
 
     <div class="side-section side-grow">
@@ -148,30 +148,30 @@
         <strong id="meName">Nokveth</strong>
         <span id="meRole">Owner</span>
       </div>
-      <button class="icon-btn" id="moreBtn" title="More" aria-label="More" aria-expanded="false" aria-controls="sideActions"><svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></svg></button>
-      <button class="icon-btn" id="signOutBtn" title="Sign out" aria-label="Sign out"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg></button>
+      <button class="icon-btn" id="moreBtn" title="More" aria-label="More" aria-expanded="false" aria-controls="sideActions" data-i18n-title="ui.more"><svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></svg></button>
+      <button class="icon-btn" id="signOutBtn" title="Sign out" aria-label="Sign out" data-i18n-title="ui.signOut"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg></button>
     </div>
   </aside>
 
   <main class="chat">
     <header class="chat-head">
-      <button class="icon-btn" id="menuBtn" aria-label="Open menu" title="Menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <button class="icon-btn side-toggle" id="sideToggle" title="Hide the sidebar" aria-label="Hide the sidebar" aria-expanded="true">
+      <button class="icon-btn" id="menuBtn" aria-label="Open menu" title="Menu" data-i18n-title="ui.menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button class="icon-btn side-toggle" id="sideToggle" title="Hide the sidebar" aria-label="Hide the sidebar" aria-expanded="true" data-i18n-title="ui.hideSidebar">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
       <div class="head-info">
-        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=75" alt="" width="26" height="26"></span>
+        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=76" alt="" width="26" height="26"></span>
         <div class="head-text">
           <h2 id="headTitle">Nokveth Chat</h2>
           <span id="headSub" data-i18n="head.sub">Everyone sees everything</span>
         </div>
       </div>
       <div class="head-actions">
-        <button class="icon-btn" id="roomCallBtn" title="Start a call in the room" aria-label="Start a call in the room"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/></svg></button>
-        <button class="icon-btn" id="paletteBtn" title="Quick search (Ctrl+K)" aria-label="Quick search, Ctrl K"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.6 9l5.4 1.6-5.4 1.6L12 17.6 10.4 12.2 5 10.6 10.4 9z"/><path d="M18.5 15.5 19.2 18l2.3.8-2.3.7-.7 2.5-.7-2.5-2.3-.7 2.3-.8z"/></svg></button>
-        <button class="icon-btn" id="searchBtn" title="Search messages" aria-label="Search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
-        <button class="icon-btn" id="gamesBtn" title="Games" aria-label="Games"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 7h9A5.5 5.5 0 0 1 22 12.5c0 2.5-1.7 4.5-3.6 4.5-1.6 0-2.4-1-3.2-2H8.8c-.8 1-1.6 2-3.2 2C3.7 17 2 15 2 12.5A5.5 5.5 0 0 1 7.5 7Z"/><path d="M7 11v3M5.5 12.5h3M16 11.5h.01M18 13.5h.01"/></svg></button>
-      <button class="icon-btn" id="themeBtn" title="Theme" aria-label="Theme"><span id="themeIco"></span></button>
+        <button class="icon-btn" id="roomCallBtn" title="Start a call in the room" aria-label="Start a call in the room" data-i18n-title="ui.startCall"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/></svg></button>
+        <button class="icon-btn" id="paletteBtn" title="Quick search (Ctrl+K)" aria-label="Quick search, Ctrl K" data-i18n-title="ui.quickSearch"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.6 9l5.4 1.6-5.4 1.6L12 17.6 10.4 12.2 5 10.6 10.4 9z"/><path d="M18.5 15.5 19.2 18l2.3.8-2.3.7-.7 2.5-.7-2.5-2.3-.7 2.3-.8z"/></svg></button>
+        <button class="icon-btn" id="searchBtn" title="Search messages" aria-label="Search" data-i18n-title="ui.searchMessages"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+        <button class="icon-btn" id="gamesBtn" title="Games" aria-label="Games" data-i18n-title="ui.games"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 7h9A5.5 5.5 0 0 1 22 12.5c0 2.5-1.7 4.5-3.6 4.5-1.6 0-2.4-1-3.2-2H8.8c-.8 1-1.6 2-3.2 2C3.7 17 2 15 2 12.5A5.5 5.5 0 0 1 7.5 7Z"/><path d="M7 11v3M5.5 12.5h3M16 11.5h.01M18 13.5h.01"/></svg></button>
+      <button class="icon-btn" id="themeBtn" title="Theme" aria-label="Theme" data-i18n-title="ui.theme"><span id="themeIco"></span></button>
       </div>
     </header>
 
@@ -182,28 +182,28 @@
 
     <div class="whisper-chip" id="whisperChip" hidden>
       <span>Whisper to <strong id="whisperWho"></strong></span>
-      <button type="button" class="icon-btn" id="whisperClear" aria-label="Cancel whisper">✕</button>
+      <button type="button" class="icon-btn" id="whisperClear" aria-label="Cancel whisper" data-i18n-title="ui.cancelWhisper">✕</button>
     </div>
 
     <div class="search-panel" id="searchPanel" hidden>
       <div class="search-field">
         <span class="search-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span>
         <input id="searchInput" type="search" placeholder="Search the room and your chats" autocomplete="off">
-        <button class="icon-btn" id="searchClose" aria-label="Close search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button class="icon-btn" id="searchClose" aria-label="Close search" data-i18n-title="ui.closeSearch"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <div class="search-results" id="searchResults"></div>
     </div>
 
     <div class="announce-bar" id="announceBar" hidden>
       <strong>From the owner</strong><span id="announceText"></span>
-      <button type="button" id="announceClose" aria-label="Hide">✕</button>
+      <button type="button" id="announceClose" aria-label="Hide" data-i18n-title="ui.hide">✕</button>
     </div>
 
     <div class="pinned-bar" id="pinnedBar" hidden>
       <span class="pin-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/></svg></span>
       <div class="pin-text"><strong>Pinned</strong><span id="pinText"></span></div>
       <button type="button" class="pin-jump" id="pinJump">View</button>
-      <button type="button" class="icon-btn" id="pinUnpin" hidden aria-label="Unpin">✕</button>
+      <button type="button" class="icon-btn" id="pinUnpin" hidden aria-label="Unpin" data-i18n-title="ui.unpin">✕</button>
     </div>
 
     <div class="room-call-bar" id="roomCallBar" hidden>
@@ -219,7 +219,7 @@
       <div class="chat-fade"></div>
       <div class="messages" id="messages">
       <div class="room-intro">
-        <span class="mark big"><img src="assets/favicon.svg?v=75" alt="" width="56" height="56"></span>
+        <span class="mark big"><img src="assets/favicon.svg?v=76" alt="" width="56" height="56"></span>
         <h3>Welcome</h3>
         <p>One room. Everyone who opens Nokveth Chat sees every message here.</p>
       </div>
@@ -244,12 +244,12 @@
         <strong id="replyWho">Nokveth</strong>
         <span id="replySnippet">…</span>
       </div>
-      <button class="icon-btn" id="replyCancel" aria-label="Cancel reply"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button class="icon-btn" id="replyCancel" aria-label="Cancel reply" data-i18n-title="ui.cancelReply"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
 
     <form class="composer" id="composer">
       <div class="attach-wrap">
-        <button type="button" class="icon-btn attach-btn" id="attachBtn" title="Attach" aria-label="Attach"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+        <button type="button" class="icon-btn attach-btn" id="attachBtn" title="Attach" aria-label="Attach" data-i18n-title="ui.attach"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
         <div class="attach-menu" id="attachMenu" hidden>
           <button type="button" data-kind="image"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15.5l-4.5-4.5L7 20"/></svg> Photo</button>
           <button type="button" data-kind="video"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg> Video</button>
@@ -265,7 +265,7 @@
       </div>
 
       <div class="sticker-wrap">
-        <button type="button" class="icon-btn sticker-btn" id="stickerBtn" title="Stickers" aria-label="Stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
+        <button type="button" class="icon-btn sticker-btn" id="stickerBtn" title="Stickers" aria-label="Stickers" data-i18n-title="ui.stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
         <div class="sticker-panel" id="stickerPanel" hidden>
           <div class="sticker-head">
             <strong>Stickers</strong>
@@ -276,11 +276,11 @@
         </div>
       </div>
 
-      <button type="button" class="icon-btn mic-btn" id="voiceBtn" title="Record a voice note" aria-label="Record voice note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
-      <button type="button" class="icon-btn burn-btn" id="burnBtn" title="Burning message: opens once" aria-label="Burning message"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4.2 5 8.4a5 5 0 0 1-10 0C7 8.6 9.5 6.6 12 3z"/><path d="M12 20a2.6 2.6 0 0 0 2.6-2.6c0-1.6-2.6-4-2.6-4s-2.6 2.4-2.6 4A2.6 2.6 0 0 0 12 20z"/></svg></button>
-      <button type="button" class="icon-btn" id="scheduleBtn" title="Send later" aria-label="Send later"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
-        <button type="button" class="icon-btn whisper-btn" id="whisperBtn" title="Whisper to one person" aria-label="Whisper to one person"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
-      <button type="button" class="icon-btn emoji-btn" id="emojiBtn" title="Emoji" aria-label="Emoji"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
+      <button type="button" class="icon-btn mic-btn" id="voiceBtn" title="Record a voice note" aria-label="Record voice note" data-i18n-title="ui.voiceNote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+      <button type="button" class="icon-btn burn-btn" id="burnBtn" title="Burning message: opens once" aria-label="Burning message" data-i18n-title="ui.burn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4.2 5 8.4a5 5 0 0 1-10 0C7 8.6 9.5 6.6 12 3z"/><path d="M12 20a2.6 2.6 0 0 0 2.6-2.6c0-1.6-2.6-4-2.6-4s-2.6 2.4-2.6 4A2.6 2.6 0 0 0 12 20z"/></svg></button>
+      <button type="button" class="icon-btn" id="scheduleBtn" title="Send later" aria-label="Send later" data-i18n-title="ui.schedule"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+        <button type="button" class="icon-btn whisper-btn" id="whisperBtn" title="Whisper to one person" aria-label="Whisper to one person" data-i18n-title="ui.whisper"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button type="button" class="icon-btn emoji-btn" id="emojiBtn" title="Emoji" aria-label="Emoji" data-i18n-title="ui.emoji"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
       <button type="submit" class="send-btn" id="sendBtn" data-i18n="composer.send">Send</button>
 
       <div class="recording" id="recording" hidden>
@@ -297,10 +297,10 @@
 
     <div class="lightbox" id="lightbox" hidden>
       <div class="lightbox-bar">
-        <button type="button" class="lightbox-btn" id="lightboxClose" aria-label="Close">
+        <button type="button" class="lightbox-btn" id="lightboxClose" aria-label="Close" data-i18n-title="ui.close">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
-        <a class="lightbox-btn lightbox-save" id="lightboxSave" href="#" download aria-label="Save">
+        <a class="lightbox-btn lightbox-save" id="lightboxSave" href="#" download aria-label="Save" data-i18n-title="ui.save">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
         </a>
       </div>
@@ -312,7 +312,7 @@
 
     <section class="dm-view" id="dmView" hidden>
       <header class="chat-head">
-        <button type="button" class="icon-btn" id="dmBack" aria-label="Back to the room" title="Back to the room">←</button>
+        <button type="button" class="icon-btn" id="dmBack" aria-label="Back to the room" title="Back to the room" data-i18n-title="ui.backToRoom">←</button>
         <div class="head-info">
           <span class="head-avatar" id="dmAvatar" aria-hidden="true">M</span>
           <div class="head-text">
@@ -321,8 +321,8 @@
           </div>
         </div>
         <div class="head-actions">
-          <button type="button" class="icon-btn call-door" id="dmCall" title="Voice call" aria-label="Voice call"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 3.5h2.2l1.5 4-2 1.4a12 12 0 0 0 6.8 6.8l1.4-2 4 1.5v2.2a2.3 2.3 0 0 1-2.5 2.3A17.5 17.5 0 0 1 4.3 6a2.3 2.3 0 0 1 2.3-2.5z"/></svg></button>
-          <button type="button" class="icon-btn call-door" id="dmVideo" title="Video call" aria-label="Video call"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/></svg></button>
+          <button type="button" class="icon-btn call-door" id="dmCall" title="Voice call" aria-label="Voice call" data-i18n-title="ui.voiceCall"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 3.5h2.2l1.5 4-2 1.4a12 12 0 0 0 6.8 6.8l1.4-2 4 1.5v2.2a2.3 2.3 0 0 1-2.5 2.3A17.5 17.5 0 0 1 4.3 6a2.3 2.3 0 0 1 2.3-2.5z"/></svg></button>
+          <button type="button" class="icon-btn call-door" id="dmVideo" title="Video call" aria-label="Video call" data-i18n-title="ui.videoCall"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/></svg></button>
           <button type="button" class="icon-btn" id="dmBlock" title="Block this person" aria-label="Block"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg></button>
         </div>
       </header>
@@ -337,15 +337,15 @@
         <button type="button" class="rec-stop" id="dmRecSend">Send</button>
       </div>
       <form class="composer" id="dmComposer">
-        <button type="button" class="icon-btn attach-btn" id="dmAttach" title="Send a photo, video or file" aria-label="Send a photo, video or file"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+        <button type="button" class="icon-btn attach-btn" id="dmAttach" title="Send a photo, video or file" aria-label="Send a photo, video or file" data-i18n-title="ui.sendMedia"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
         <div class="input-wrap">
           <textarea id="dmInput" rows="1" maxlength="4000" placeholder="Private message" data-i18n-ph="composer.dmPlaceholder" autocomplete="off"></textarea>
         </div>
-        <button type="button" class="icon-btn sticker-btn" id="dmStickerBtn" title="Stickers" aria-label="Stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
-        <button type="button" class="icon-btn mic-btn" id="dmVoiceBtn" title="Record a voice note" aria-label="Record voice note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
-        <button type="button" class="icon-btn" id="dmScheduleBtn" title="Send later" aria-label="Send later"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
-        <button type="button" class="icon-btn burn-btn" id="dmBurnBtn" title="Burning message: opens once" aria-label="Burning message"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4.2 5 8.4a5 5 0 0 1-10 0C7 8.6 9.5 6.6 12 3z"/><path d="M12 20a2.6 2.6 0 0 0 2.6-2.6c0-1.6-2.6-4-2.6-4s-2.6 2.4-2.6 4A2.6 2.6 0 0 0 12 20z"/></svg></button>
-        <button type="button" class="icon-btn emoji-btn" id="dmEmojiBtn" title="Emoji" aria-label="Emoji"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
+        <button type="button" class="icon-btn sticker-btn" id="dmStickerBtn" title="Stickers" aria-label="Stickers" data-i18n-title="ui.stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
+        <button type="button" class="icon-btn mic-btn" id="dmVoiceBtn" title="Record a voice note" aria-label="Record voice note" data-i18n-title="ui.voiceNote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+        <button type="button" class="icon-btn" id="dmScheduleBtn" title="Send later" aria-label="Send later" data-i18n-title="ui.schedule"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+        <button type="button" class="icon-btn burn-btn" id="dmBurnBtn" title="Burning message: opens once" aria-label="Burning message" data-i18n-title="ui.burn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4.2 5 8.4a5 5 0 0 1-10 0C7 8.6 9.5 6.6 12 3z"/><path d="M12 20a2.6 2.6 0 0 0 2.6-2.6c0-1.6-2.6-4-2.6-4s-2.6 2.4-2.6 4A2.6 2.6 0 0 0 12 20z"/></svg></button>
+        <button type="button" class="icon-btn emoji-btn" id="dmEmojiBtn" title="Emoji" aria-label="Emoji" data-i18n-title="ui.emoji"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
         <button type="submit" class="send-btn">Send</button>
       </form>
     </section>
@@ -353,13 +353,13 @@
     <!-- a user room (Pro): same shape as a private chat, with its own members -->
     <section class="dm-view" id="roomView" hidden>
       <header class="dm-head">
-        <button type="button" class="icon-btn" id="roomBack" aria-label="Back" title="Back">←</button>
+        <button type="button" class="icon-btn" id="roomBack" aria-label="Back" title="Back" data-i18n-title="ui.back">←</button>
         <div class="dm-who">
           <h2 id="roomTitle">Room</h2>
           <span id="roomSub">Room</span>
         </div>
-        <button type="button" class="icon-btn" id="roomMembersBtn" title="Members" aria-label="Members"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.4 6-5.4s6 2.2 6 5.4"/><path d="M16 5.5a3 3 0 0 1 0 5.6"/><path d="M17.5 14.6c2.1.6 3.5 2.3 3.5 4.4"/></svg></button>
-        <button type="button" class="icon-btn" id="roomSettingsBtn" title="Room settings" aria-label="Room settings" hidden><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+        <button type="button" class="icon-btn" id="roomMembersBtn" title="Members" aria-label="Members" data-i18n-title="ui.members"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.4 6-5.4s6 2.2 6 5.4"/><path d="M16 5.5a3 3 0 0 1 0 5.6"/><path d="M17.5 14.6c2.1.6 3.5 2.3 3.5 4.4"/></svg></button>
+        <button type="button" class="icon-btn" id="roomSettingsBtn" title="Room settings" aria-label="Room settings" hidden data-i18n-title="ui.roomSettings"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </header>
       <div class="messages" id="roomMsgs">
         <div id="roomMsgList"></div>
@@ -374,16 +374,16 @@
       <div class="typing-row" id="roomNotice" hidden></div>
       <div class="reply-bar" id="roomReplyBar" hidden>
         <div class="reply-who">Replying to <strong id="roomReplyWho"></strong><span id="roomReplySnippet"></span></div>
-        <button type="button" class="icon-btn" id="roomReplyCancel" aria-label="Cancel reply">✕</button>
+        <button type="button" class="icon-btn" id="roomReplyCancel" aria-label="Cancel reply" data-i18n-title="ui.cancelReply">✕</button>
       </div>
       <form class="composer" id="roomComposer">
-        <button type="button" class="icon-btn attach-btn" id="roomAttach" title="Send a photo or video" aria-label="Attach"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+        <button type="button" class="icon-btn attach-btn" id="roomAttach" title="Send a photo or video" aria-label="Attach" data-i18n-title="ui.sendMediaShort"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
         <div class="input-wrap">
           <textarea id="roomInput" rows="1" maxlength="4000" placeholder="Message the room" data-i18n-ph="composer.roomPlaceholder" autocomplete="off"></textarea>
         </div>
-        <button type="button" class="icon-btn sticker-btn" id="roomStickerBtn" title="Stickers" aria-label="Stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
-        <button type="button" class="icon-btn" id="roomVoiceBtn" title="Record a voice note" aria-label="Record a voice note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
-        <button type="button" class="icon-btn" id="roomScheduleBtn" title="Send later" aria-label="Send later"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+        <button type="button" class="icon-btn sticker-btn" id="roomStickerBtn" title="Stickers" aria-label="Stickers" data-i18n-title="ui.stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
+        <button type="button" class="icon-btn" id="roomVoiceBtn" title="Record a voice note" aria-label="Record a voice note" data-i18n-title="ui.voiceNote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+        <button type="button" class="icon-btn" id="roomScheduleBtn" title="Send later" aria-label="Send later" data-i18n-title="ui.schedule"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
         <button type="submit" class="send-btn" id="roomSend" data-i18n="composer.send">Send</button>
       </form>
     </section>
@@ -403,7 +403,7 @@
   <!-- Recording is never hidden: this chip is on both screens for as long as
        either side records. It is drawn from the call document, not from this
        device, so the other person's recording shows up here too. -->
-  <span class="call-rec" id="callRec" hidden title="Recording" aria-label="Recording"><i class="call-rec-dot" aria-hidden="true"></i><span class="call-rec-t">REC</span></span>
+  <span class="call-rec" id="callRec" hidden title="Recording" aria-label="Recording" data-i18n-title="ui.recording"><i class="call-rec-dot" aria-hidden="true"></i><span class="call-rec-t">REC</span></span>
 
   <div class="call-stage" id="callStage" data-count="0"></div>
 
@@ -423,7 +423,7 @@
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/><path class="slash" d="M4 4l16 16"/></svg></span>
         <span class="call-btn-t" id="callCamLabel">Camera</span>
       </button>
-      <button type="button" class="call-btn" id="callSpeaker" title="Speaker" aria-label="Speaker" hidden>
+      <button type="button" class="call-btn" id="callSpeaker" title="Speaker" aria-label="Speaker" hidden data-i18n-title="ui.speaker">
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3l4.5-4v13L7 14.5H4z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg></span>
         <span class="call-btn-t">Speaker</span>
       </button>
@@ -435,15 +435,15 @@
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/></svg></span>
         <span class="call-btn-t" id="callVideoToggleLabel">Audio only</span>
       </button>
-      <button type="button" class="call-btn" id="callShare" hidden title="Share the screen">
+      <button type="button" class="call-btn" id="callShare" hidden title="Share the screen" data-i18n-title="ui.shareScreen">
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8.5 20.5h7"/><path d="M12 16.5v4"/><path d="M12 12.5V7.5"/><path d="M9.5 10L12 7.5l2.5 2.5"/></svg></span>
         <span class="call-btn-t" id="callShareLabel">Share</span>
       </button>
-      <button type="button" class="call-btn" id="callAdd" hidden title="Add somebody to this call">
+      <button type="button" class="call-btn" id="callAdd" hidden title="Add somebody to this call" data-i18n-title="ui.addToCall">
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.4 6-5.4s6 2.2 6 5.4"/><path d="M18 8v6M15 11h6"/></svg></span>
         <span class="call-btn-t">Add</span>
       </button>
-      <button type="button" class="call-btn danger" id="callHang" title="End the call" aria-label="End the call">
+      <button type="button" class="call-btn danger" id="callHang" title="End the call" aria-label="End the call" data-i18n-title="ui.endCall">
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.6 14.4a2 2 0 0 1 .5-2.1 12.5 12.5 0 0 1 15.8 0 2 2 0 0 1 .5 2.1l-.6 2a1.4 1.4 0 0 1-1.6 1l-2.9-.6a1.4 1.4 0 0 1-1.1-1.2l-.2-1.6a9.6 9.6 0 0 0-3.8 0l-.2 1.6a1.4 1.4 0 0 1-1.1 1.2l-2.9.6a1.4 1.4 0 0 1-1.6-1z"/></svg></span>
         <span class="call-btn-t" id="callHangLabel">End</span>
       </button>
@@ -462,7 +462,7 @@
 <!-- ============ Command palette ============ -->
 <div class="palette" id="palette" hidden>
   <div class="palette-scrim" id="paletteScrim"></div>
-  <div class="palette-box" role="dialog" aria-modal="true" aria-label="Search everything">
+  <div class="palette-box" role="dialog" aria-modal="true" aria-label="Search everything" data-i18n-aria="ui.searchEverything">
     <div class="palette-field">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="paletteInput" type="text" autocomplete="off" spellcheck="false" placeholder="Search messages, people and rooms" data-i18n-ph="palette.ph">
@@ -478,39 +478,39 @@
 
 <input type="file" id="filePicker" hidden>
 
-<script defer src="assets/guard.js?v=75"></script>
-<script defer src="assets/emoji-data.js?v=75"></script>
-<script defer src="assets/lottie-index.js?v=75"></script>
-<script defer src="assets/anim-index.js?v=75"></script>
-<script defer src="assets/emoji-inline.js?v=75"></script>
-<script defer src="assets/composer.js?v=75"></script>
-<script defer src="assets/emoji.js?v=75"></script>
-<script defer src="assets/i18n-literals.js?v=75"></script>
-<script defer src="assets/i18n.js?v=75"></script>
-<script defer src="assets/config.js?v=75"></script>
-<script defer src="assets/stickers.js?v=75"></script>
-<script defer src="assets/firebase-backend.js?v=75"></script>
-<script defer src="assets/offline.js?v=75"></script>
-<script defer src="assets/media.js?v=75"></script>
-<script defer src="assets/notify.js?v=75"></script>
-<script defer src="assets/push.js?v=75"></script>
-<script defer src="assets/lock.js?v=75"></script>
-  <script defer src="assets/dash.js?v=75"></script>
-  <script defer src="assets/plans-owner.js?v=75"></script>
-<script defer src="assets/recorder.js?v=75"></script>
-<script defer src="assets/calls.js?v=75"></script>
-<script defer src="assets/emoji-custom.js?v=75"></script>
-<script defer src="assets/cutout.js?v=75"></script>
-<script defer src="assets/app.js?v=75"></script>
-<script defer src="assets/drafts.js?v=75"></script>
-<script defer src="assets/zoom.js?v=75"></script>
-<script defer src="assets/player.js?v=75"></script>
-<script defer src="assets/gallery.js?v=75"></script>
-<script defer src="assets/sound.js?v=75"></script>
-<script defer src="assets/splash.js?v=75"></script>
-<script defer src="assets/games.js?v=75"></script>
-<script defer src="assets/games-solo.js?v=75"></script>
-<script defer src="assets/games-online.js?v=75"></script>
-<script defer src="assets/games-owner.js?v=75"></script>
+<script defer src="assets/guard.js?v=76"></script>
+<script defer src="assets/emoji-data.js?v=76"></script>
+<script defer src="assets/lottie-index.js?v=76"></script>
+<script defer src="assets/anim-index.js?v=76"></script>
+<script defer src="assets/emoji-inline.js?v=76"></script>
+<script defer src="assets/composer.js?v=76"></script>
+<script defer src="assets/emoji.js?v=76"></script>
+<script defer src="assets/i18n-literals.js?v=76"></script>
+<script defer src="assets/i18n.js?v=76"></script>
+<script defer src="assets/config.js?v=76"></script>
+<script defer src="assets/stickers.js?v=76"></script>
+<script defer src="assets/firebase-backend.js?v=76"></script>
+<script defer src="assets/offline.js?v=76"></script>
+<script defer src="assets/media.js?v=76"></script>
+<script defer src="assets/notify.js?v=76"></script>
+<script defer src="assets/push.js?v=76"></script>
+<script defer src="assets/lock.js?v=76"></script>
+  <script defer src="assets/dash.js?v=76"></script>
+  <script defer src="assets/plans-owner.js?v=76"></script>
+<script defer src="assets/recorder.js?v=76"></script>
+<script defer src="assets/calls.js?v=76"></script>
+<script defer src="assets/emoji-custom.js?v=76"></script>
+<script defer src="assets/cutout.js?v=76"></script>
+<script defer src="assets/app.js?v=76"></script>
+<script defer src="assets/drafts.js?v=76"></script>
+<script defer src="assets/zoom.js?v=76"></script>
+<script defer src="assets/player.js?v=76"></script>
+<script defer src="assets/gallery.js?v=76"></script>
+<script defer src="assets/sound.js?v=76"></script>
+<script defer src="assets/splash.js?v=76"></script>
+<script defer src="assets/games.js?v=76"></script>
+<script defer src="assets/games-solo.js?v=76"></script>
+<script defer src="assets/games-online.js?v=76"></script>
+<script defer src="assets/games-owner.js?v=76"></script>
 </body>
 </html>

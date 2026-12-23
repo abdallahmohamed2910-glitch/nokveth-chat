@@ -1097,5 +1097,19 @@
     'Empty seat': 'كرسي فاضي',
     'This table is full.': 'الطاولة كملت.',
     'Share the link in the room instead.': 'ابعت اللينك في الروم بدل كده.',
+    // ---- buttons that build their own markup, so they carry no key
+    'Stop': 'وقّف',
+    'Start recording': 'ابدأ التسجيل',
+    'Play voice note': 'شغّل الفويس نوت',
+    'Play or pause': 'شغّل أو وقّف',
+    'Open the video full screen': 'افتح الفيديو على شاشة كاملة',
+    'Leave full screen': 'اخرج من الشاشة الكاملة',
+    'Back to portrait': 'رجوع للوضع الطولي',
+    'Discard': 'امسح',
+    'Upload a sticker': 'ارفع ستيكر',
+    'Allow calls for this account': 'اسمح بالمكالمات للحساب ده',
+    'Mute me': 'اكتم المايك',
+    'Microphone on': 'المايك شغال',
+    'Block': 'احظر',
   };
 })(window);
