@@ -32,6 +32,8 @@
     albums: [],
     items: [],
     open: false,
+    /* the delete question is asked in the sheet, not in a browser dialog */
+    confirmDelete: false,
     unsubAlbums: null,
     unsubItems: null,
     /* the album the room is playing right now, kept subscribed even with the
@@ -482,8 +484,14 @@
             ? '<ul class="al-list" id="alList">' + (rows || '<li class="al-empty">' + esc(T('الألبوم فاضي. حط أول لينك.', 'The album is empty. Add the first link.')) + '</li>') + '</ul>'
             : '') +
           (album && canDelete
-            ? '<div class="al-foot"><button type="button" class="al-btn danger" id="alDelete">' +
-                esc(T('امسح الألبوم', 'Delete the album')) + '</button></div>'
+            ? (state.confirmDelete
+                ? '<div class="al-foot al-confirm">' +
+                    '<span>' + esc(T('تمسح الألبوم ده لكل الروم؟', 'Delete this album for the whole room?')) + '</span>' +
+                    '<button type="button" class="al-btn danger" id="alDeleteYes">' + esc(T('امسح', 'Delete')) + '</button>' +
+                    '<button type="button" class="al-btn" id="alDeleteNo">' + esc(T('إلغاء', 'Cancel')) + '</button>' +
+                  '</div>'
+                : '<div class="al-foot"><button type="button" class="al-btn danger" id="alDelete">' +
+                    esc(T('امسح الألبوم', 'Delete the album')) + '</button></div>')
             : '') +
         '</div>' +
       '</div></div>';
@@ -505,6 +513,7 @@
 
     Array.prototype.forEach.call(r.querySelectorAll('[data-album]'), function (btn) {
       btn.addEventListener('click', function () {
+        state.confirmDelete = false;
         state.albumId = btn.getAttribute('data-album');
         subscribeItems(state.albumId);
         render();
@@ -585,17 +594,47 @@
       wireDrag(list);
     }
 
+    /* deleting asks inside the sheet, never in a browser dialog: a native
+       confirm is dropped by some browsers and by anything driving the page, and
+       a dropped dialog looks exactly like a button that does nothing */
     var del = document.getElementById('alDelete');
     if (del) del.addEventListener('click', function () {
+      state.confirmDelete = true;
+      render();
+    });
+    var delYes = document.getElementById('alDeleteYes');
+    if (delYes) delYes.addEventListener('click', function () {
       if (!album) return;
-      if (!window.confirm(T('تمسح الألبوم ده لكل الروم؟', 'Delete this album for the whole room?'))) return;
       var b = backend();
-      if (!b) return;
-      b.deleteAlbum(album.id).then(function () {
+      if (!b || !b.deleteAlbum) {
+        toast(T('مش قادر أمسح الألبوم دلوقتي.', 'Could not delete the album right now.'));
+        return;
+      }
+      delYes.disabled = true;
+      var gone = function () {
+        state.confirmDelete = false;
         state.albumId = '';
         state.items = [];
         render();
-      }).catch(function (err) { toast(friendly(err)); });
+        toast(T('الألبوم اتمسح.', 'The album is deleted.'));
+      };
+      var failed = function (err) {
+        state.confirmDelete = false;
+        render();
+        toast(friendly(err));
+      };
+      /* a throw here would leave the button looking inert, which is the whole
+         defect: every failure ends in something the person can read */
+      try {
+        b.deleteAlbum(album.id).then(gone).catch(failed);
+      } catch (err) {
+        failed(err);
+      }
+    });
+    var delNo = document.getElementById('alDeleteNo');
+    if (delNo) delNo.addEventListener('click', function () {
+      state.confirmDelete = false;
+      render();
     });
 
     /* the playing song's real name arrives from the room's own lookup; until
@@ -726,6 +765,7 @@
   /* ---- opening ----------------------------------------------------------- */
   A.openSheet = function (albumId) {
     if (albumId && albumId !== state.albumId) {
+      state.confirmDelete = false;
       state.albumId = albumId;
       subscribeItems(albumId);
     }
