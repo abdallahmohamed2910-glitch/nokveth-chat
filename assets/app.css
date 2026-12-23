@@ -45,3 +45,9 @@
 /* the plans screen: neutral ticks, and a calmer stack on a phone */
 .pcard-ic{background:var(--line-soft);color:var(--text-3)}
 @media (max-width:780px){.pcards{gap:10px}.pcard{padding:16px 14px 14px}}
+/* sidebar and search: a darker drawer, the danger row on its own, one close
+   button in the search field, and the searched word marked in the hits */
+.drawer-scrim{background:rgba(0,0,0,.72)}
+.side-link.side-danger{margin-top:6px;border-top:1px solid var(--line);color:var(--accent-strong)}
+.search-field input[type=search]::-webkit-search-cancel-button,.search-field input[type=search]::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+.search-hit mark.hl{background:var(--accent-soft);color:inherit;border-radius:3px;padding:0 2px}

@@ -5234,7 +5234,7 @@
     /* the list stays: a closed account still reads what reaches it */
     var dmBox = $('#dmThreads');
     if (dmBox && state.me && !canDm() && !(list || []).length) {
-      dmBox.innerHTML = '<li class="empty-row">Private chats are off for your account</li>';
+      dmBox.innerHTML = '<li class="empty-row">' + T('الخاص مقفول على حسابك.', 'Private chats are off for your account') + '</li>';
     }
     /* the other side's read mark moves the ticks in an open thread */
     if (state.dm && state.dm.open && state.dm.convId) {
@@ -5245,14 +5245,19 @@
     var box = $('#dmThreads');
     if (!box) return;
     $('#dmCount').textContent = state.threads.length;
+    /* an empty section is not a section: the heading and a bare 0 drew a
+       line of nothing above the action list. It stays when the account is
+       refused private chats, because then the empty row is the explanation. */
+    var dmSection = $('#dmSection');
+    if (dmSection) dmSection.hidden = !state.threads.length && !(state.me && !canDm());
     box.innerHTML = state.threads.map(function (t) {
       return '<li class="dm-thread" data-dm-uid="' + esc(t.otherUid) + '" data-dm-name="' + esc(t.otherName) + '" data-conv="' + esc(t.id) + '">' +
         avatarTag(t.otherName) +
-        '<span><strong>' + esc(t.otherName || 'Unknown') + '</strong>' +
-        '<span class="dm-last">' + esc(t.lastText || 'No messages yet') + '</span></span>' +
+        '<span><strong>' + esc(t.otherName || T('حساب مش معروف', 'Unknown')) + '</strong>' +
+        '<span class="dm-last">' + esc(t.lastText || T('مفيش رسائل لسه', 'No messages yet')) + '</span></span>' +
         (t.unread ? '<span class="unread-badge">' + (t.unread > 99 ? '99+' : t.unread) + '</span>' : '') +
         (canDeleteThread(t)
-          ? '<button type="button" class="dm-del" data-dm-del="' + esc(t.id) + '" title="Delete the conversation" aria-label="Delete the conversation">' +
+          ? '<button type="button" class="dm-del" data-dm-del="' + esc(t.id) + '" title="' + T('امسح المحادثة', 'Delete the conversation') + '" aria-label="' + T('امسح المحادثة', 'Delete the conversation') + '">' +
             '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M6.5 7l.8 12a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.8-12"/><path d="M10 11v6M14 11v6"/></svg>' +
             '</button>'
           : '') + '</li>';
@@ -6298,28 +6303,43 @@
     });
   }
 
+  /* the word you searched for is marked in the row, so a flat list of
+     sentences shows why each one is there. The text is escaped first and the
+     escaped needle is marked, so markup can never come out of a message. */
+  function markHit(text, q) {
+    var safe = esc(String(text == null ? '' : text));
+    var needle = esc(String(q == null ? '' : q).trim());
+    if (!needle) return safe;
+    var i = safe.toLowerCase().indexOf(needle.toLowerCase());
+    if (i < 0) return safe;
+    return safe.slice(0, i) + '<mark class="hl">' + safe.slice(i, i + needle.length) + '</mark>' +
+      safe.slice(i + needle.length);
+  }
+
   function runSearch(query) {
     var box = $('#searchResults');
     if (!query.trim()) { box.innerHTML = ''; return; }
     if (searchMode() === 'smart') return runSmartSearch(query);
     state.backend.searchMessages(query).then(function (hits) {
       var partialNote = hits && hits.partial
-        ? '<div class="search-empty">Some places could not be read just now, so this list may be short.</div>'
+        ? '<div class="search-empty">' + T('فيه أماكن ماعرفناش نقراها دلوقتي، فالقايمة دي ممكن تكون ناقصة.',
+            'Some places could not be read just now, so this list may be short.') + '</div>'
         : '';
-      if (!hits.length) { box.innerHTML = searchModeNote('words') + '<div class="search-empty">No messages match “' + esc(query) + '”.</div>'; return; }
+      if (!hits.length) { box.innerHTML = searchModeNote('words') + '<div class="search-empty">' + T('مفيش رسالة فيها «', 'No messages match “') + esc(query) + T('».', '”.') + '</div>'; return; }
       box.innerHTML = searchModeNote('words') + partialNote + hits.map(function (m) {
-        var where = m.place === 'dm' ? (m.otherName || 'Private chat') : 'Public room';
+        var where = m.place === 'dm' ? (m.otherName || T('خاص', 'Private chat')) : T('الروم العام', 'Public room');
         return '<button type="button" class="search-hit" data-id="' + esc(m.id) + '" data-place="' + esc(m.place || 'room') + '"' +
           (m.place === 'dm' ? ' data-conv="' + esc(m.conv) + '" data-uid="' + esc(m.otherUid) + '" data-name="' + esc(m.otherName || '') + '"' : '') + '>' +
           '<span class="where">' + esc(where) + '</span>' +
           '<strong>' + esc(m.author) + '</strong>' +
-          '<span>' + esc(snippet(m.text || '[' + (m.media ? m.media.kind : 'message') + ']', 90)) + '</span>' +
+          '<span>' + markHit(snippet(m.text || '[' + (m.media ? m.media.kind : 'message') + ']', 90), query) + '</span>' +
           '<span class="t">' + esc(formatTime(m.createdAt)) + '</span></button>';
       }).join('');
     }).catch(function () {
       /* the read failed. "No messages match" is a different sentence, and it
          must not be used to cover for a read that never happened. */
-      box.innerHTML = '<div class="search-empty">The search could not read the room just now. That is not an empty result — try again.</div>';
+      box.innerHTML = '<div class="search-empty">' + T('البحث ماعرفش يقرا الروم دلوقتي. دي مش نتيجة فاضية — جرّب تاني.',
+        'The search could not read the room just now. That is not an empty result — try again.') + '</div>';
     });
   }
 
