@@ -659,7 +659,7 @@
   function signIn() {
     var name = $('#inName').value.trim();
     var pass = $('#inPass').value;
-    if (!name || !pass) return showAuthError('Enter your name and password.');
+    if (!name || !pass) return showAuthError(T('اكتب الاسم والباسورد.', 'Enter your name and password.'));
     showAuthError('');
     state.backend.signIn(name, pass)
       .then(enterApp)
@@ -670,8 +670,14 @@
     var name = $('#upName').value.trim();
     var pass = $('#upPass').value;
     var pass2 = $('#upPass2').value;
-    if (pass.length < 6) return showAuthError('Password must be at least 6 characters.');
-    if (pass !== pass2) return showAuthError('The two passwords do not match.');
+    if (pass.length < 6) return showAuthError(T('الباسورد لازم ٦ حروف على الأقل.', 'Password must be at least 6 characters.'));
+    /* a typo in the second box must not cost the person the name and the
+       password they already typed: only the confirmation is cleared */
+    if (pass !== pass2) {
+      var p2 = $('#upPass2');
+      if (p2) { p2.value = ''; p2.focus(); }
+      return showAuthError(T('الباسوردين مش زي بعض. اكتب التأكيد تاني.', 'The two passwords do not match.'));
+    }
     showAuthError('');
     state.backend.signUp(name, pass)
       .then(enterApp)
@@ -6780,14 +6786,15 @@
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="delScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Delete my account</h3><button class="icon-btn" id="delClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>' + T('احذف حسابي', 'Delete my account') + '</h3><button class="icon-btn" id="delClose" aria-label="' + T('اقفل', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
-      '<p class="hint">This removes <strong>' + esc(state.me.name) + '</strong> for good: your messages in the room, your stickers, and the name itself, which becomes free for someone else to take. It cannot be undone.</p>' +
-      '<div class="field"><label for="delPass">Type your password to confirm</label>' +
-      '<input id="delPass" type="password" autocomplete="current-password" placeholder="Password"></div>' +
+      '<p class="hint">' + T('ده بيمسح <strong>' + esc(state.me.name) + '</strong> خالص: رسايلك في الروم، والستيكرات بتاعتك، والاسم نفسه، واللي ممكن حد تاني ياخده. ومش هينفع ترجعها.',
+        'This removes <strong>' + esc(state.me.name) + '</strong> for good: your messages in the room, your stickers, and the name itself, which becomes free for someone else to take. It cannot be undone.') + '</p>' +
+      '<div class="field"><label for="delPass">' + T('اكتب الباسورد بتاعك للتأكيد', 'Type your password to confirm') + '</label>' +
+      '<input id="delPass" type="password" autocomplete="current-password" placeholder="' + T('الباسورد', 'Password') + '"></div>' +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" id="delCancel">Keep my account</button>' +
-      '<button type="button" class="btn danger" id="delConfirm">Delete forever</button></div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="delCancel">' + T('سيب حسابي', 'Keep my account') + '</button>' +
+      '<button type="button" class="btn danger" id="delConfirm">' + T('امسح خالص', 'Delete forever') + '</button></div>' +
       '</div></div>';
 
     attachEyes(root);
@@ -6798,12 +6805,12 @@
       var password = $('#delPass').value;
       if (!password) { $('#delPass').focus(); return; }
       $('#delConfirm').disabled = true;
-      $('#delConfirm').textContent = 'Deleting…';
+      $('#delConfirm').textContent = T('بيمسح…', 'Deleting…');
       state.backend.deleteAccount(password).then(function () {
         resetToAuth('Your account was deleted.');
       }).catch(function (err) {
         $('#delConfirm').disabled = false;
-        $('#delConfirm').textContent = 'Delete forever';
+        $('#delConfirm').textContent = T('امسح خالص', 'Delete forever');
         toast(esc(err && err.code === 'auth/wrong-password' ? T('الباسورد ده مش صح.', 'That password is not right.') : (friendlyError(err) || T('مش قادر أمسح الحساب.', 'Could not delete the account.'))));
       });
     });
@@ -7036,6 +7043,15 @@
         var isSignin = tab.getAttribute('data-tab') === 'signin';
         $('#signinForm').hidden = !isSignin;
         $('#signupForm').hidden = isSignin;
+        /* the hero line promised "a name and a password, that is all" while the
+           signup form asks for the password twice; the line follows the tab */
+        var tag = $('[data-i18n="app.tagline"]');
+        if (tag) {
+          tag.textContent = isSignin
+            ? window.NokvethI18n.t('app.tagline')
+            : T('روم عام واحد. اسم وباسورد، ومرة كمان للتأكيد.',
+                'One public room. A name, a password, and the same password again.');
+        }
         showAuthError('');
       });
     });
