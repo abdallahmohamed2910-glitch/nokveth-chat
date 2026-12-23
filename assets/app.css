@@ -5354,6 +5354,18 @@ body.gal-open { overflow: hidden; }
 @keyframes watchToastIn { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes watchToastOut { to { transform: translateY(10px); opacity: 0; } }
 
+/* an album plays from the thin bar: the stage leaves the layout but keeps
+   playing, so the room stays a room while the music runs */
+.watch-bar.music .watch-stage {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+}
+.watch-bar.music #watchFull { display: none; }
+
 /* full screen: the frame fills the screen, the bar goes with it */
 .watch-stage:fullscreen { height: 100vh; background: #000; }
 .watch-stage:fullscreen iframe, .watch-stage:fullscreen > div:not(.watch-toast) { height: 100vh; }

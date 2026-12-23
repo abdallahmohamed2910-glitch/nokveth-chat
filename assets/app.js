@@ -2470,6 +2470,29 @@
     if (DIRECT_VIDEO.test(url)) {
       return { provider: 'file', kind: 'video', src: url, id: url };
     }
+    /* an album is not a video: the room should keep its messages while it
+       plays, so a link whose address is a playlist resolves to the thin bar
+       instead of the picture. A watch link with a list on it is one track in
+       a list, and a track is a video - only the music site means the album. */
+    var list = /[?&]list=([A-Za-z0-9_-]+)/i.exec(url);
+    if (list) {
+      var onMusic = /^https?:\/\/music\.youtube\.com\//i.test(url);
+      var listPage = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/playlist\?/i.test(url);
+      if (onMusic || listPage) {
+        var start = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/i.exec(url);
+        var startId = start ? start[1] : '';
+        return {
+          provider: 'youtube',
+          kind: 'iframe',
+          playlist: list[1],
+          id: 'list:' + list[1],
+          start: startId,
+          src: startId
+            ? 'https://www.youtube-nocookie.com/embed/' + startId + '?list=' + list[1]
+            : 'https://www.youtube-nocookie.com/embed/videoseries?list=' + list[1]
+        };
+      }
+    }
     for (var i = 0; i < VIDEO_PROVIDERS.length; i++) {
       var p = VIDEO_PROVIDERS[i];
       var m = p.re.exec(url);
@@ -2478,6 +2501,14 @@
       return { provider: p.name, kind: 'iframe', src: p.src(id, url), id: id || url, titleFrom: p.title || '' };
     }
     return { provider: 'link', kind: 'link', src: url, id: url };
+  }
+
+  /* an entry that came from a playlist: the address carries the list, and
+     that is the only thing that decides the thin bar over the picture */
+  function isMusicEntry(entry) {
+    if (!entry) return false;
+    var src = String(entry.src || entry || '');
+    return /^https:\/\/www\.youtube-nocookie\.com\/embed\/(?:videoseries\?list=|[A-Za-z0-9_-]{11}\?list=)[A-Za-z0-9_-]+$/.test(src);
   }
 
   function watchKey() {
@@ -2504,7 +2535,14 @@
   function videoTitle(entry) {
     if (!entry || !entry.src) return Promise.resolve('');
     var url = '';
-    if (entry.provider === 'youtube') {
+    if (isMusicEntry(entry)) {
+      /* a playlist has no oEmbed of its own; the track it starts on has one,
+         and a list with no track on it says what it is */
+      /* videoseries is eleven letters too, and it is not a track */
+      var startOf = /embed\/(?!videoseries)([A-Za-z0-9_-]{11})\?list=/.exec(String(entry.src || ''));
+      if (!startOf) return Promise.resolve(ar() ? 'قائمة تشغيل' : 'A playlist');
+      url = 'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + startOf[1]);
+    } else if (entry.provider === 'youtube') {
       url = 'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + entry.id);
     } else if (entry.provider === 'vimeo') {
       url = 'https://vimeo.com/api/oembed.json?url=' + encodeURIComponent(entry.src);
@@ -2528,6 +2566,7 @@
         (ar() ? 'افتح الرابط' : 'Open the link') + '</a></div>';
     }
     var label = v.provider === 'drive' ? (ar() ? 'شغّل من درايف' : 'Play from Drive')
+      : v.playlist ? (ar() ? 'سمّع الألبوم' : 'Play the album')
       : (ar() ? 'شغّل في الروم' : 'Play in the room');
     /* a Drive file that is not shared with anyone who has the link shows
        Google's own request-access page inside the frame, and no page can look
@@ -2674,7 +2713,10 @@
      provider's own frame. Only the first two can be driven from here; a
      provider frame plays on its own and the room still shares what is on. */
   function mountPlayer(entry, startAt, playing) {
-    watchBar();
+    var bar = watchBar();
+    /* an album plays from the thin bar: the stage is taken out of the layout,
+       not out of the page, because the frame has to keep playing */
+    if (bar) bar.classList.toggle('music', isMusicEntry(entry));
     var host = document.getElementById('watchPlayer');
     if (!host) return Promise.resolve();
     if (watchState.entry && watchState.entry.src === entry.src) return Promise.resolve();
@@ -2701,7 +2743,10 @@
       return Promise.resolve();
     }
 
-    if (entry.provider === 'youtube') {
+    /* an album is a list, and the API player takes a single video id: the
+       provider's own frame is the one that can play a list, so a playlist
+       goes straight to the frame */
+    if (entry.provider === 'youtube' && !isMusicEntry(entry)) {
       return loadYouTubeApi().then(function () {
         watchState.player = new window.YT.Player('watchPlayer', {
           videoId: entry.id,
