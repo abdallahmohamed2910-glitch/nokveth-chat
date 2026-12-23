@@ -3173,24 +3173,34 @@
     }).then(function (ref) { return ref.id; });
   };
 
-  FirebaseBackend.prototype.watchRoom = function (roomId, cb) {
+  FirebaseBackend.prototype.watchRoom = function (roomId, cb, onError) {
     var self = this;
     var fs = this._fs;
     var unsub = fs.onSnapshot(fs.doc(this.db, 'rooms', roomId), function (snap) {
       cb(snap.exists() ? roomDoc(snap) : null);
-    }, function (err) { console.warn('[nokveth] room stream', err); cb(null); });
+    }, function (err) {
+      /* a room that could not be READ is not a room that was deleted. Answering
+         null here told the page the room was gone and closed it, which is a
+         false statement about somebody's own room. */
+      console.warn('[nokveth] room stream', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+      else { try { cb(null); } catch (e) {} }
+    });
     this._unsubs.push(unsub);
     return unsub;
   };
 
-  FirebaseBackend.prototype.onRoomMessages = function (roomId, cb) {
+  FirebaseBackend.prototype.onRoomMessages = function (roomId, cb, onError) {
     var self = this;
     var fs = this._fs;
     var q = fs.query(fs.collection(this.db, 'rooms', roomId, 'messages'),
       fs.orderBy('createdAt'), fs.limitToLast(200));
     var unsub = fs.onSnapshot(q, function (snap) {
       cb(snap.docs.map(function (d) { return self._toMessage(d); }));
-    }, function (err) { console.warn('[nokveth] room messages', err); });
+    }, function (err) {
+      console.warn('[nokveth] room messages', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+    });
     this._unsubs.push(unsub);
     return unsub;
   };

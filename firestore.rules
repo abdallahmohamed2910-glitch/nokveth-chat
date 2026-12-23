@@ -377,6 +377,11 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.nameKey == nameKey
         && request.resource.data.nameKey == request.resource.data.name.trim().lower()
+        /* the owner's own name is not a name a stranger may reserve: the
+           profile rule already refuses a profile called Nokveth, but without
+           this the claim alone could be squatted and only the owner could
+           clear it. One name, one site, and it is his. */
+        && (nameKey != 'nokveth' || isOwner())
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 24

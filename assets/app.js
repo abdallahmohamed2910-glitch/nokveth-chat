@@ -7564,8 +7564,11 @@
     var follow = state.roomAtBottom !== false && nearBottom(scroller);
     var keep = scroller ? scroller.scrollTop : 0;
     var feed = mergedFeed(state.room.messages, dueAsMessages(state.room.due));
-    box.innerHTML = feed.map(roomMsgHtml).join('') ||
-      '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>';
+    box.innerHTML = feed.map(roomMsgHtml).join('') || (state.room.readFailed
+      ? '<div class="dm-empty">' + (ar()
+          ? 'الروم دي مقدرتش تتقرا دلوقتي. ده مش معناه إنها اتمسحت — جرّب تفتحها تاني.'
+          : 'This room could not be read just now. That does not mean it was deleted. Open it again.') + '</div>'
+      : '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>');
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideRoomJump(); }
       else scroller.scrollTop = keep;
@@ -7578,7 +7581,7 @@
     if (!room) return;
     if (state.dm.open) closeDM();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null };
+    state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false };
     state.roomAtBottom = true;
     hideRoomJump();
     $('#roomView').hidden = false;
@@ -7592,17 +7595,26 @@
     state.room.unsubs.push(state.backend.watchRoom(id, function (r) {
       if (!r) { closeRoomView(); toast('That room was deleted.'); return; }
       state.room.data = r;
+      state.room.readFailed = false;
       paintRoomHeader();
       renderRoom();
       renderRoomsSide();
+    }, function () {
+      /* the read was refused, so the room is not gone: say which happened */
+      state.room.readFailed = true;
+      renderRoom();
     }));
     state.room.unsubs.push(state.backend.onRoomMessages(id, function (list) {
       var before = (state.room.messages || []).length;
       var follow = state.roomAtBottom !== false && nearBottom($('#roomMsgs'));
+      state.room.readFailed = false;
       state.room.messages = list || [];
       renderRoom();
       var added = Math.max(0, (list || []).length - before);
       if (added && !follow) showRoomJump(state.roomUnread + added);
+    }, function () {
+      state.room.readFailed = true;
+      renderRoom();
     }));
     state.room.unsubs.push(state.backend.onScheduledDue(target, function (list) {
       state.room.due = list || [];
