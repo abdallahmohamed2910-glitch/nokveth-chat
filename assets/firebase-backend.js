@@ -502,7 +502,28 @@
     /* the owner's own sign-in repairs the "is this site set up" marker */
     if (this.session.admin) this.markSetup();
     this._syncDirectory();
+    this._ensureNameClaim();
     return this.session;
+  };
+
+  /* a profile with no claim behind it is a name nobody reserved. It happens
+     whenever a claim is removed and its account is not - the purge of the test
+     accounts did exactly that to the owner's own name. Signing in puts the
+     claim back, and only when the name is free: an existing claim, whoever
+     holds it, is never touched. */
+  FirebaseBackend.prototype._ensureNameClaim = function () {
+    var s = this.session;
+    if (!s || !s.uid || !s.name || s.guest) return Promise.resolve(false);
+    var self = this;
+    var fs = this._fs, db = this.db;
+    var key = nameKey(s.name);
+    if (!key) return Promise.resolve(false);
+    return fs.getDoc(fs.doc(db, 'nameClaims', key)).then(function (snap) {
+      if (snap.exists()) return false;
+      return fs.setDoc(fs.doc(db, 'nameClaims', key), {
+        name: s.name, nameKey: key, uid: s.uid, createdAt: Date.now()
+      }).then(function () { return true; }).catch(function () { return false; });
+    }).catch(function () { return false; });
   };
 
   FirebaseBackend.prototype.createOwner = function (name, password) {
