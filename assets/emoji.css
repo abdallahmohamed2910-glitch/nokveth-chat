@@ -358,6 +358,14 @@
   content: attr(data-ph);
   color: var(--text-3, #7b7b85);
   pointer-events: none;
+  /* a pill can end up narrower than the sentence - a phone with a bigger
+     system font, the keyboard up, a private chat whose row carries more
+     controls. One line, cut with an ellipsis: never a second line half-drawn
+     under the first, which is what a wrapping placeholder looked like. */
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .input-wrap .nk-edit img.nkemo,
 .input-wrap .nk-edit .nkemo-anim {

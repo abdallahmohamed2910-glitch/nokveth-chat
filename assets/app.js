@@ -4199,8 +4199,22 @@
     localStorage.setItem('nokveth.autoCompress', on ? '1' : '0');
   }
 
-  function showUploadStrip(name, progress, done, extra) {
-    var strip = $('#uploadStrip');
+  /* one strip per view - the public room, a user room and a private chat -
+     and `where` says which one an upload or a failure belongs to. Without it
+     a failure in a private chat was drawn above the room's composer, which is
+     hidden at that moment, so it was nowhere. */
+  function stripWhere(where) {
+    return where === 'dm' ? 'dm' : where === 'room' ? 'room' : 'main';
+  }
+  function stripEl(where) {
+    var w = stripWhere(where);
+    return w === 'dm' ? $('#dmUploadStrip') : w === 'room' ? $('#roomUploadStrip') : $('#uploadStrip');
+  }
+
+  function showUploadStrip(name, progress, done, extra, where) {
+    var w = stripWhere(where);
+    var strip = stripEl(w);
+    if (!strip) return;
     var pct = Math.max(0, Math.min(1, progress || 0));
     strip.hidden = false;
     var meta = '';
@@ -4211,7 +4225,7 @@
       meta = bits.length ? '<span class="up-meta">' + esc(bits.join(' · ')) + '</span>' : '';
     }
     strip.innerHTML =
-      '<div class="up-top"><span class="up-name">' + (done ? 'Attached' : 'Uploading') + ' <strong>' + esc(name) + '</strong></span>' +
+      '<div class="up-top"><span class="up-name">' + (done ? (ar() ? 'اترفع' : 'Attached') : (ar() ? 'بيرفع' : 'Uploading')) + ' <strong>' + esc(name) + '</strong></span>' +
         '<span class="up-pct">' + (done ? '' : Math.round(pct * 100) + '%') + '</span></div>' +
       (done ? '' : '<span class="bar"><i style="width:' + Math.round(pct * 100) + '%"></i></span>' + meta) +
       (done
@@ -4219,13 +4233,13 @@
         : '<button type="button" class="up-cancel" id="cancelUpload" aria-label="إلغاء الرفع">' + window.NokvethI18n.t('Cancel') + '</button>');
     if (done) {
       var btn = $('#clearAttach');
-      if (btn) btn.addEventListener('click', clearPendingMedia);
+      if (btn) btn.addEventListener('click', function () { clearPendingMedia(w); });
     } else {
       var cancel = $('#cancelUpload');
       if (cancel) cancel.addEventListener('click', function () {
         if (state.upload && state.upload.cancel) state.upload.cancel();
         state.upload = null;
-        clearPendingMedia();
+        clearPendingMedia(w);
         toast(window.NokvethI18n.t('Upload cancelled.'));
       });
     }
@@ -4233,10 +4247,10 @@
 
   /* one place that talks to the uploader, so the strip, the cancel button and
      the chosen quality all agree */
-  function uploadWithProgress(blob) {
+  function uploadWithProgress(blob, where) {
     var M = window.NokvethMedia;
     if (!M || !M.uploader) {
-      return state.backend.uploadMedia(blob, function (p) { showUploadStrip(blob.name || 'file', p, false); });
+      return state.backend.uploadMedia(blob, function (p) { showUploadStrip(blob.name || 'file', p, false, null, where); });
     }
     var handle = M.uploader(blob, {
       folder: 'nokveth',
@@ -4245,7 +4259,7 @@
         showUploadStrip(blob.name || 'file', p.pct, false, {
           speed: M.speedText(p.bytesPerSecond),
           left: p.secondsLeft ? (window.NokvethI18n.lang() === 'ar' ? 'باقي ' : '') + M.leftText(p.secondsLeft) : ''
-        });
+        }, where);
       }
     });
     state.upload = handle;
@@ -4328,14 +4342,14 @@
     });
   }
 
-  function clearPendingMedia() {
-    state.pendingMedia = null;
-    var strip = $('#uploadStrip');
-    strip.hidden = true;
-    strip.innerHTML = '';
+  function clearPendingMedia(where) {
+    var w = stripWhere(where);
+    if (w === 'main') state.pendingMedia = null;
+    var strip = stripEl(w);
+    if (strip) { strip.hidden = true; strip.innerHTML = ''; }
     /* a note that failed is not the pending attachment: it stays until it is
        sent or thrown away */
-    if (failedSend) paintFailedSend();
+    if (failedSend && failedSend.where === w) paintFailedSend();
   }
 
   function handleFile(file) {
@@ -4348,17 +4362,23 @@
     }
     var kind = verdict.kind;
 
+    /* a private chat is the view that is open: its files go through its own
+       door, which keeps them when the upload fails */
+    if (!state.room.open && state.dm.open && state.dm.convId) return sendDmFile(file);
+
+    var where = state.room.open ? 'room' : 'main';
+
     function upload(blob) {
-      showUploadStrip(blob.name || file.name, 0.02, false);
-      return uploadWithProgress(blob)
+      showUploadStrip(blob.name || file.name, 0.02, false, null, where);
+      return uploadWithProgress(blob, where)
         .then(function (media) {
           /* the file follows the view that is open: a user room keeps its own */
           if (state.room.open) {
             state.room.pending = media;
-            toast('Attached to the room message.');
+            toast(ar() ? 'اتعلق برسالة الروم.' : 'Attached to the room message.');
           } else {
             state.pendingMedia = media;
-            showUploadStrip(media.name + ' · ' + formatBytes(media.size), 1, true);
+            showUploadStrip(media.name + ' · ' + formatBytes(media.size), 1, true, null, where);
           }
           $('#input').focus();
         })
@@ -4367,26 +4387,29 @@
              again, so it waits in the strip with one button to try once more */
           holdFailedSend({
             file: blob,
-            label: blob.name || file.name,
+            label: (blob.name || file.name) + ' · ' + formatBytes(blob.size || 0),
             seconds: 0,
+            where: where,
             retry: function () { return upload(blob); }
           }, err);
         });
     }
 
     if (kind === 'image' && M) {
-      showUploadStrip('Compressing the photo…', 0.04, false);
+      showUploadStrip(ar() ? 'بيصغّر الصورة…' : 'Compressing the photo…', 0.04, false, null, where);
       return M.compressImage(file).then(function (small) { return upload(small); })
         .catch(function () { return upload(file); });
     }
 
     if (kind === 'video' && M) {
-      showUploadStrip('Checking the video…', 0.04, false);
+      showUploadStrip(ar() ? 'بيشوف الفيديو…' : 'Checking the video…', 0.04, false, null, where);
       return M.probeVideo(file).then(function (info) {
         if (info.duration && info.duration > M.LIMITS.videoSeconds) {
-          clearPendingMedia();
-          return toast(esc('That video is ' + M.videoSecondsText(info.duration) +
-            '. The limit is ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'));
+          clearPendingMedia(where);
+          return toast(esc(ar()
+            ? 'الفيديو ده ' + M.videoSecondsText(info.duration) + '، والحد ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'
+            : 'That video is ' + M.videoSecondsText(info.duration) +
+              '. The limit is ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'));
         }
         /* a big clip is re-recorded at 720p first, but only when the switch is
            on and the file is worth the wait: below the threshold it goes up
@@ -4394,10 +4417,10 @@
         var wantsShrink = autoCompress() && M.compressVideo && M.canCompressVideo &&
           (file.size / (1024 * 1024)) > M.LIMITS.compressVideoOverMB;
         if (!wantsShrink) return upload(file);
-        showUploadStrip('Compressing the video…', 0.02, false);
+        showUploadStrip(ar() ? 'بيضغط الفيديو…' : 'Compressing the video…', 0.02, false, null, where);
         return M.compressVideo(file, {
           onProgress: function (p) {
-            showUploadStrip('Compressing the video…', p, false, { left: Math.round((1 - p) * 100) + '%' });
+            showUploadStrip(ar() ? 'بيضغط الفيديو…' : 'Compressing the video…', p, false, { left: Math.round((1 - p) * 100) + '%' }, where);
           }
         }).then(function (out) {
           return upload(out.file);
@@ -4802,8 +4825,9 @@
   function sendVoiceNote(job) {
     stopFailedAudio();
     if (failedSend && failedSend.job === job) failedSend = null;
-    showUploadStrip(ar() ? 'فويس نوت' : 'voice note', job.media ? 0.98 : 0.3, false);
-    var up = job.media ? Promise.resolve(job.media) : uploadWithProgress(job.file);
+    job.where = job.target === 'dm' ? 'dm' : job.target === 'room' ? 'room' : 'main';
+    showUploadStrip(ar() ? 'فويس نوت' : 'voice note', job.media ? 0.98 : 0.3, false, null, job.where);
+    var up = job.media ? Promise.resolve(job.media) : uploadWithProgress(job.file, job.where);
     return up.then(function (media) {
       media.kind = 'audio';
       media.duration = Math.round(job.seconds || 0);
@@ -4828,7 +4852,7 @@
       return state.backend.sendMessage({ text: '', media: media, replyTo: null });
     }).then(function () {
       if (failedSend && failedSend.job === job) failedSend = null;
-      clearPendingMedia();
+      clearPendingMedia(job.where);
     }).catch(function (err) {
       holdFailedSend(job, err);
     });
@@ -4840,21 +4864,22 @@
     var both = String((err && (err.code || err.name)) || '') + ' ' + String((err && err.message) || '');
     if (navigator.onLine === false) return ar() ? 'مفيش نت — دوس إعادة لما يرجع' : 'No connection - try again when it is back';
     if (/room-closed/i.test(both)) return ar() ? 'الروم اتقفل قبل الإرسال' : 'The room closed before it was sent';
-    if (/permission-denied|not allowed/i.test(both)) return ar() ? 'مش مسموح ترسل فويس هنا' : 'You cannot send a voice note here';
+    if (/permission-denied|not allowed|blocked/i.test(both)) return ar() ? 'مش مسموح تبعت هنا' : 'You cannot send here';
     if (/cancelled|abort/i.test(both)) return ar() ? 'الرفع اتلغى' : 'The upload was cancelled';
     return ar() ? 'الرفع فشل' : 'The upload failed';
   }
 
   function holdFailedSend(job, err) {
     stopFailedAudio();
-    failedSend = { job: job, why: failedWhy(err) };
+    failedSend = { job: job, why: failedWhy(err), where: stripWhere(job.where) };
     paintFailedSend();
   }
 
   function paintFailedSend() {
-    var strip = $('#uploadStrip');
+    var w = failedSend ? failedSend.where : 'main';
+    var strip = stripEl(w);
     if (!strip) return;
-    if (!failedSend || state.pendingMedia) {
+    if (!failedSend || (w === 'main' && state.pendingMedia)) {
       strip.hidden = true;
       strip.innerHTML = '';
       return;
@@ -4896,7 +4921,7 @@
     if (drop) drop.addEventListener('click', function () {
       stopFailedAudio();
       failedSend = null;
-      clearPendingMedia();
+      clearPendingMedia(w);
     });
   }
 
@@ -5174,40 +5199,63 @@
     setTimeout(function () { var i = $('#dmInput'); if (i) i.focus(); }, 120);
   }
 
-  /* a picture or a video in a private chat: same compression and limits */
+  /* a picture, a video, a file or a clip shot with the camera, on its way to
+     one person. It goes through the same uploader as the room - the same
+     signature, the same progress and cancel - and it is drawn in the private
+     chat's own strip. When it fails the file is held there with its name and
+     size, the reason, a retry and a dismiss: nothing is thrown away and
+     nothing is lost behind a hidden composer. */
   function sendDmFile(file) {
     var M = window.NokvethMedia;
     var verdict = M ? M.check(file) : { ok: true, kind: 'file' };
     if (!verdict.ok) return toast(esc(verdict.reason));
-    if (!state.dm.convId) return toast('Open the conversation first.');
+    if (!state.dm.convId) return toast(ar() ? 'افتح المحادثة الأول.' : 'Open the conversation first.');
+
+    var job = {
+      file: file,
+      label: (file.name || (ar() ? 'ملف' : 'file')) + ' · ' + formatBytes(file.size || 0),
+      seconds: 0,
+      where: 'dm',
+      convId: state.dm.convId,
+      uid: state.dm.uid,
+      retry: function () { return push(job); }
+    };
+
+    function push(j) {
+      stopFailedAudio();
+      if (failedSend && failedSend.job === j) failedSend = null;
+      var up = j.media ? Promise.resolve(j.media) : uploadWithProgress(j.file, 'dm');
+      if (!j.media) showUploadStrip(j.label, 0.05, false, null, 'dm');
+      return up.then(function (media) {
+        j.media = media;
+        return state.backend.sendDirect(j.convId, j.uid, { text: '', media: media });
+      }).then(function () {
+        if (failedSend && failedSend.job === j) failedSend = null;
+        clearPendingMedia('dm');
+      }).catch(function (err) {
+        holdFailedSend(j, err);
+      });
+    }
 
     function send(blob) {
-      showUploadStrip(blob.name || file.name, 0.05, false);
-      return state.backend.uploadMedia(blob, function (p) { showUploadStrip(blob.name || file.name, p, false); })
-        .then(function (media) {
-          clearPendingMedia();
-          return state.backend.sendDirect(state.dm.convId, state.dm.uid, { text: '', media: media });
-        })
-        .catch(function (err) {
-          clearPendingMedia();
-          var msg = err && err.code === 'permission-denied'
-            ? 'This person has blocked you, so the message was not delivered.'
-            : (friendlyError(err) || 'Could not send that file.');
-          toast(esc(msg));
-        });
+      job.file = blob;
+      job.label = (blob.name || file.name || (ar() ? 'ملف' : 'file')) + ' · ' + formatBytes(blob.size || 0);
+      return push(job);
     }
 
     if (verdict.kind === 'image' && M) {
-      showUploadStrip('Compressing the photo…', 0.04, false);
+      showUploadStrip(ar() ? 'بيصغّر الصورة…' : 'Compressing the photo…', 0.04, false, null, 'dm');
       return M.compressImage(file).then(send).catch(function () { return send(file); });
     }
     if (verdict.kind === 'video' && M) {
-      showUploadStrip('Checking the video…', 0.04, false);
+      showUploadStrip(ar() ? 'بيشوف الفيديو…' : 'Checking the video…', 0.04, false, null, 'dm');
       return M.probeVideo(file).then(function (info) {
         if (info.duration && info.duration > M.LIMITS.videoSeconds) {
-          clearPendingMedia();
-          return toast(esc('That video is ' + M.videoSecondsText(info.duration) +
-            '. The limit is ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'));
+          clearPendingMedia('dm');
+          return toast(esc(ar()
+            ? 'الفيديو ده ' + M.videoSecondsText(info.duration) + '، والحد ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'
+            : 'That video is ' + M.videoSecondsText(info.duration) +
+              '. The limit is ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'));
         }
         return send(file);
       });
@@ -7204,11 +7252,12 @@
       var burnDm = !!state.burnDm;
       if (burnDm) setBurnDm(false);
       state.backend.sendDirect(state.dm.convId, state.dm.uid, { text: text, burn: burnDm }).catch(function (err) {
-        var msg = err && err.code === 'permission-denied'
-          ? 'This person has blocked you, so the message was not delivered.'
-          : (friendlyError(err) || 'Could not send that message.');
-        toast(esc(msg));
+        /* the words are put back in the box, so nothing he typed is lost */
         input.value = text;
+        var blocked = err && String(err.code || '') === 'permission-denied';
+        toast(esc(ar()
+          ? (blocked ? 'مش قادر يوصله: ممكن يكون عاملك بلوك.' : 'الرسالة مش اتبعتت. النص لسه في الخانة، جرّب تاني.')
+          : (blocked ? 'This person has blocked you, so the message was not delivered.' : 'Could not send that message. Your text is back in the box.')));
       });
     });
     $('#dmAttach').addEventListener('click', function () {
@@ -7226,7 +7275,7 @@
     });
     $('#dmVoiceBtn').addEventListener('click', function () {
       if (!can('voiceNotes')) return permRefused('Voice notes');
-      if (!state.dm.convId) return toast('Open the conversation first.');
+      if (!state.dm.convId) return toast(ar() ? 'افتح المحادثة الأول.' : 'Open the conversation first.');
       recTarget = 'dm';
       startRecording();
       var bar = $('#dmRecBar');
