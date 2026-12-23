@@ -76,3 +76,7 @@
 /* the score in a solo game carries its own label */
 .g-score-wrap{display:inline-flex;align-items:baseline;gap:6px}
 .g-score-label{font-size:11.5px;font-weight:600;color:var(--text-3)}
+/* one leftovers list, and it is the one that reads the accounts: dash.js draws
+   its own «أسماء بلا حساب» from name claims and repaints it, so it is hidden by
+   rule rather than by a DOM write that a repaint can undo */
+.dash .dash-orphans:not(#dashLeftovers){display:none!important}

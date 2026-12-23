@@ -861,13 +861,11 @@
     var be = state.backend;
     if (!be || !be.listMemberRows) return;
     /* dash.js has its own «أسماء بلا حساب» section, which reads name claims and
-       therefore says «مفيش حاجة عالقة» while real leftovers sit beside it. Two
-       answers on one screen is worse than one, so that one is hidden while this
-       one paints. DEBT: when dash.js is restored, its section becomes this one
-       and both this function and that hide go away. */
-    dash.querySelectorAll('.dash-orphans').forEach(function (el) {
-      if (el.id !== 'dashLeftovers') el.hidden = true;
-    });
+       therefore says «مفيش حاجة عالقة» while real leftovers sit beside it. It is
+       hidden by a stylesheet rule, not from here: hiding the node once lost the
+       race, because dash.js repaints and puts a fresh visible one back within
+       seconds. A rule cannot be repainted away. DEBT: when dash.js is restored,
+       its section becomes this one and the rule goes away. */
     var body = dash.querySelector('#dash-body') || dash;
     var sec = document.createElement('div');
     sec.id = 'dashLeftovers';
