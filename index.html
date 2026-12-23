@@ -16,6 +16,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nokveth">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<!-- the two origins the app talks to from the first second: the Firebase
+     SDK comes from gstatic, and every picture and voice note from
+     Cloudinary. Opening the connection while the HTML is still parsing
+     saves a DNS lookup and a TLS handshake on the first request to each,
+     which is the most expensive part of a cold start on mobile data. -->
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://res.cloudinary.com">
+<link rel="dns-prefetch" href="https://firestore.googleapis.com">
+<link rel="dns-prefetch" href="https://api.cloudinary.com">
 <link rel="stylesheet" href="assets/app.css">
 <link rel="stylesheet" href="assets/emoji.css">
 </head>
