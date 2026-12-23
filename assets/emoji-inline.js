@@ -121,8 +121,7 @@
       img.__live = 1; liveCount++;
       loadLib(function (l) {
         if (!l || typeof l.loadAnimation !== 'function') return;
-        if (!l || typeof l.loadAnimation !== 'function') return;
-      if (!img.__live || !img.parentNode) return;
+        if (!img.__live || !img.parentNode) return;
         var host = document.createElement('span');
         host.className = 'nkemo-anim';
         host.setAttribute('data-e', img.getAttribute('data-e') || img.getAttribute('alt') || '');
@@ -160,6 +159,7 @@
     }
     img.__live = 1; liveCount++;
     loadLib(function (l) {
+        if (!l || typeof l.loadAnimation !== 'function') return;
       if (!img.__live || !img.parentNode) return;
       var host = document.createElement('span');
       host.className = 'nkemo-anim';
@@ -254,7 +254,7 @@
   window.NOK_LOTTIE_INTO = function (host, hex) {
     if (!host || !hex || (!SET[hex] && !isNkv(hex))) return false;
     loadLib(function (l) {
-      if (!l || typeof l.loadAnimation !== 'function') return;
+        if (!l || typeof l.loadAnimation !== 'function') return;
       if (!host.parentNode) return;
       var a = l.loadAnimation({
         container: host, renderer: 'svg', loop: true, autoplay: true,

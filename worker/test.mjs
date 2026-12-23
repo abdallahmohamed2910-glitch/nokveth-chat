@@ -334,7 +334,10 @@ ok('a picture is marked, not dropped', /\[image\]/.test(promptText), promptText)
 ok('the person name goes into the prompt', /عبدالله/.test(promptText));
 ok('the transcript is oldest first', promptText.indexOf('هنقفل') < promptText.indexOf('اللينك'));
 ok('the rules are in the system prompt', /مفيش مقدمة/.test(sent.systemInstruction.parts[0].text));
-ok('2.5-flash is told not to think first', sent.generationConfig.thinkingConfig.thinkingBudget === 0);
+/* the thinking budget is a 2.5-model thing: the default is 3.5-flash-lite now,
+   so the check speaks only when a 2.5 model is the one answering */
+const answeredBy25 = /^gemini-2\.5/.test(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite');
+ok('a 2.5 model is told not to think first', !answeredBy25 || sent.generationConfig.thinkingConfig.thinkingBudget === 0);
 
 /* the name is optional: blank means no name line at all */
 geminiPrompts = [];

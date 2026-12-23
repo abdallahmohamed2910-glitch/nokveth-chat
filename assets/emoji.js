@@ -752,8 +752,25 @@
     /* above the button, inside the window, on the side the button is on.
        Called again whenever the panel changes height (a tab switch, GIFs
        arriving), because a box measured while it was still empty lands wrong. */
+    /* on a phone the sheet is pinned to the composer's top edge, not floated */
+    function sheetMode() {
+      try {
+        return window.matchMedia('(max-width: 560px), (pointer: coarse)').matches;
+      } catch (e) { return false; }
+    }
+
     function place() {
       var rect = anchor.getBoundingClientRect();
+      if (sheetMode()) {
+        box.style.top = 'auto';
+        box.style.left = '0';
+        box.style.right = '0';
+        var bar = anchor.closest('form') || anchor;
+        var barTop = Math.round(bar.getBoundingClientRect().top);
+        box.style.bottom = Math.max(0, window.innerHeight - barTop) + 'px';
+        box.style.maxHeight = Math.max(180, barTop - 8) + 'px';
+        return;
+      }
       /* never taller than the room above the button, whatever the tab */
       box.style.maxHeight = Math.max(190, Math.round(rect.top - 16)) + 'px';
       var h = box.offsetHeight, w = box.offsetWidth;

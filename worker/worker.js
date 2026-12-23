@@ -578,7 +578,7 @@ async function deliver(env, plan) {
  * Bindings (Settings -> Variables):
  *   Secret   GEMINI_API_KEY      the key from aistudio.google.com (free tier)
  *   Var      SUMMARY_PROVIDER    default gemini
- *   Var      GEMINI_MODEL        default gemini-2.5-flash
+ *   Var      GEMINI_MODEL        default gemini-3.5-flash-lite
  *
  * With no key the route answers 503 summary_key_missing and the app says so
  * in one sentence; nothing throws and nothing half-works.
@@ -732,7 +732,7 @@ const PROVIDERS = {
   gemini: {
     name: 'gemini',
     key: (env) => String((env && env.GEMINI_API_KEY) || ''),
-    model: (env) => String((env && env.GEMINI_MODEL) || 'gemini-2.5-flash'),
+    model: (env) => String((env && env.GEMINI_MODEL) || 'gemini-3.5-flash-lite'),
     async ask(env, prompt) {
       const model = this.model(env);
       const generationConfig = { temperature: 0.35, topP: 0.9, maxOutputTokens: 800 };

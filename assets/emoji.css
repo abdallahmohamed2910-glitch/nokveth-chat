@@ -367,3 +367,24 @@
    under a header that already sticks (.emoji-h above) */
 .emoji-tabs { display: none; }
 .emoji-sec { position: relative; }
+
+/* ---- on a phone the panel is a sheet on the composer ---------------------
+   Not a floating box in the middle of the screen: it takes the full width,
+   sits flush on the input the way a keyboard does, and scrolls under a header
+   that stays put. */
+@media (max-width: 560px), (pointer: coarse) {
+  .emoji-pop {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    border-radius: 16px 16px 0 0 !important;
+    max-height: 62vh !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .emoji-scroll { max-height: none !important; }
+}
+/* a section's first row must not hide under its own pinned header */
+.emoji-scroll { scroll-padding-top: 34px; }
+.emoji-h { background: var(--panel-2, #1d1d21) !important; opacity: 1 !important; }
