@@ -8544,6 +8544,24 @@
       '</div>' + actions + '</article>';
   }
 
+  /* the shape of a conversation while it is being read: avatar, name line,
+     message line, at the rhythm the real messages land in, so the area is
+     already the right height when they arrive */
+  function roomSkeletonHtml() {
+    var rows = '';
+    for (var i = 0; i < 6; i++) {
+      rows += '<div class="sk-msg' + (i % 3 === 1 ? ' mine' : '') + '">' +
+        '<span class="sk-ava" aria-hidden="true"></span>' +
+        '<span class="sk-lines">' +
+          '<span class="sk-line" style="width:' + (46 + (i % 3) * 13) + '%"></span>' +
+          '<span class="sk-line short" style="width:' + (24 + (i % 4) * 9) + '%"></span>' +
+        '</span>' +
+      '</div>';
+    }
+    return '<div class="msg-skeleton" role="status" aria-label="' +
+      esc(T('بنجهّز الرسايل…', 'Loading the messages…')) + '">' + rows + '</div>';
+  }
+
   function renderRoom() {
     watchReactions(state.room.messages);
     var box = $('#roomMsgList');
@@ -8553,11 +8571,18 @@
     var follow = state.roomAtBottom !== false && nearBottom(scroller);
     var keep = scroller ? scroller.scrollTop : 0;
     var feed = mergedFeed(state.room.messages, dueAsMessages(state.room.due));
-    box.innerHTML = feed.map(roomMsgHtml).join('') || (state.room.readFailed
-      ? '<div class="dm-empty">' + (ar()
-          ? 'الروم دي مقدرتش تتقرا دلوقتي. ده مش معناه إنها اتمسحت — جرّب تفتحها تاني.'
-          : 'This room could not be read just now. That does not mean it was deleted. Open it again.') + '</div>'
-      : '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>');
+    /* a room being read is not an empty room: while the read is out, hold the
+       message area at its height with a skeleton and say nothing about the room
+       being empty. The empty line only belongs to a read that came back empty. */
+    var reading = !!state.room.loading && !feed.length;
+    box.setAttribute('aria-busy', reading ? 'true' : 'false');
+    box.innerHTML = feed.map(roomMsgHtml).join('') || (reading
+      ? roomSkeletonHtml()
+      : state.room.readFailed
+        ? '<div class="dm-empty">' + (ar()
+            ? 'الروم دي مقدرتش تتقرا دلوقتي. ده مش معناه إنها اتمسحت — جرّب تفتحها تاني.'
+            : 'This room could not be read just now. That does not mean it was deleted. Open it again.') + '</div>'
+        : '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>');
     fillCardTitles(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideRoomJump(); }
@@ -8573,7 +8598,7 @@
     if (!room) return;
     if (state.dm.open) closeDM();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false };
+    state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false, loading: true };
     state.roomAtBottom = true;
     hideRoomJump();
     /* a room replaces the private chat on screen. The DM panel was only closed
@@ -8588,6 +8613,13 @@
     $('#drawerScrim').hidden = true;
     paintRoomHeader();
     renderRoom();
+    /* a read that never answers must not leave the room on a skeleton for ever */
+    setTimeout(function () {
+      if (state.room.open && state.room.id === id && state.room.loading) {
+        state.room.loading = false;
+        renderRoom();
+      }
+    }, 4000);
     startWatch();
     /* the bar belongs to this room now: place it here as well, because
        startWatch() returns early when the watch is already subscribed, and the
@@ -8600,24 +8632,28 @@
       if (!r) { closeRoomView(); toast(T('الروم ده اتمسح.', 'That room was deleted.')); return; }
       state.room.data = r;
       state.room.readFailed = false;
+      state.room.loading = false;
       paintRoomHeader();
       renderRoom();
       renderRoomsSide();
     }, function () {
       /* the read was refused, so the room is not gone: say which happened */
       state.room.readFailed = true;
+      state.room.loading = false;
       renderRoom();
     }));
     state.room.unsubs.push(state.backend.onRoomMessages(id, function (list) {
       var before = (state.room.messages || []).length;
       var follow = state.roomAtBottom !== false && nearBottom($('#roomMsgs'));
       state.room.readFailed = false;
+      state.room.loading = false;
       state.room.messages = list || [];
       renderRoom();
       var added = Math.max(0, (list || []).length - before);
       if (added && !follow) showRoomJump(state.roomUnread + added);
     }, function () {
       state.room.readFailed = true;
+      state.room.loading = false;
       renderRoom();
     }));
     state.room.unsubs.push(state.backend.onScheduledDue(target, function (list) {

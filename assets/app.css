@@ -88,3 +88,12 @@
   .g-wordle{max-width:264px}
   .g-cw{max-width:300px;margin-inline:auto}
 }
+.msg-skeleton{display:flex;flex-direction:column;gap:14px;min-height:100%;padding:2px 0 8px}
+.sk-msg{display:flex;gap:10px;align-items:flex-start;max-width:min(78%,520px)}
+.sk-msg.mine{align-self:flex-end;flex-direction:row-reverse}
+.sk-ava{width:34px;height:34px;border-radius:50%;background:var(--panel-2);flex:none;animation:sk-pulse 1.4s ease-in-out infinite}
+.sk-lines{display:flex;flex-direction:column;gap:7px;flex:1;min-width:120px}
+.sk-line{height:12px;border-radius:7px;background:var(--panel-2);animation:sk-pulse 1.4s ease-in-out infinite}
+.sk-line.short{height:10px;opacity:.8}
+@keyframes sk-pulse{0%,100%{opacity:.5}50%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.sk-ava,.sk-line{animation:none}}
