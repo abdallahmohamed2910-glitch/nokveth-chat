@@ -2771,7 +2771,16 @@
     var host = document.querySelector('.messages-wrap');
     if (host && host.parentNode) host.parentNode.insertBefore(strip, host);
     else document.body.appendChild(strip);
-    strip.addEventListener('click', function () { openWatchEditor(); });
+    /* the strip is the room's only door to somebody else's video: pressing it
+       has to put the picture on this screen as well as open the queue, or the
+       other side can see that something is playing and never watch it */
+    strip.addEventListener('click', function () {
+      var doc = watchState.doc;
+      if (doc && doc.src && !watchState.joined) {
+        openWatch({ src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '', id: doc.id || '' });
+      }
+      openWatchEditor();
+    });
     return strip;
   }
 
