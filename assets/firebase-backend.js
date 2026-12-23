@@ -686,10 +686,12 @@
     if (!this.session || !this.session.admin) {
       return Promise.reject(new Error('Only the owner can change that.'));
     }
-    /* two fields on purpose: the rules read perms.calls, and an older build
-       wrote callsEnabled. Both are kept in step so neither reader is wrong. */
-    return fs.updateDoc(fs.doc(this.db, 'accounts', uid),
-      { 'perms.calls': !!on, callsEnabled: !!on });
+    /* perms.calls is the only place this lives now. The stored callsEnabled
+       field went with it: the rules let the owner change perms, guest, tier and
+       permOverrides on somebody's account and nothing else, so writing it was a
+       refused write - the checkbox answered "Could not change that" and the
+       switch never moved. Every reader already takes perms.calls first. */
+    return fs.updateDoc(fs.doc(this.db, 'accounts', uid), { 'perms.calls': !!on });
   };
 
   FirebaseBackend.prototype.permissionNames = function () { return PERM_NAMES.slice(); };

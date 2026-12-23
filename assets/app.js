@@ -6094,7 +6094,9 @@
       var uid = box.getAttribute('data-calls-uid');
       var on = box.checked;
       box.disabled = true;
-      state.backend.setCallsEnabled(uid, on).then(function () {
+      /* the same door as the other twelve switches: it writes perms.calls and
+         marks it as set by hand, so a later plan save cannot quietly undo it */
+      state.backend.setPermission(uid, 'calls', on).then(function () {
         box.disabled = false;
         toast(on ? 'Calls allowed for that account.' : 'Calls turned off for that account.');
         refreshAccounts();
