@@ -104,3 +104,9 @@ window.NOKVETH_CONFIG = {
     ]
   },
 };
+
+/* The GIF tab. A GIPHY API key is a public key by design: it names the app
+   that is making the call and nothing else, so it belongs in this file with
+   the rest of the browser-side config. Empty would leave the tab explaining
+   itself instead of showing GIFs. */
+window.NOK_GIPHY_KEY = "Lq5PuhYnZqRzRxZSsx2xju47Ni6qCaQR";

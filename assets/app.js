@@ -4890,6 +4890,10 @@
       return T('الملخص محتاج مفتاح Gemini في السيرفر، ومش متظبط لسه. المفتاح بيتحط في الـWorker باسم GEMINI_API_KEY.',
         'The summary needs a Gemini key on the server, and it is not set yet. It goes in the Worker as GEMINI_API_KEY.');
     }
+    if (c === 'not_found' || c === 'http_404') {
+      return T('الملخص لسه مش متفعّل على السيرفر: نسخة الـWorker المتشغّلة مفيهاش مسار /summary. لما تتنشر نسخة الـWorker الجديدة ويتحط مفتاح Gemini فيها، هيشتغل من غير أي تعديل في الصفحة.',
+        'The summary is not switched on at the server yet: the Worker that is deployed has no /summary route. Once the current Worker is deployed with the Gemini key set, it works with no change to the page.');
+    }
     if (c === 'too_many') return T('عملت ملخصات كتير في الساعة الأخيرة. جرب بعد شوية.', 'That is a lot of summaries in one hour. Try again shortly.');
     if (c === 'summary_busy') return T('الخدمة مشغولة دلوقتي. جرب تاني بعد دقيقة.', 'The service is busy. Try again in a minute.');
     if (c === 'summary_empty') return T('الملخص رجع فاضي. جرب تاني.', 'The summary came back empty. Try again.');
