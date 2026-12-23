@@ -6648,30 +6648,31 @@
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="profScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>My profile</h3><button class="icon-btn" id="profClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>' + T('ملفي', 'My profile') + '</h3><button class="icon-btn" id="profClose" aria-label="' + T('اقفل', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<div class="profile-top">' + avatarTag(state.me.name) +
-      '<div><strong>' + esc(state.me.name) + '</strong><span>Names cannot be changed.</span></div></div>' +
+      '<div><strong>' + esc(state.me.name) + '</strong><span>' + T('الاسم مبيتغيرش.', 'Names cannot be changed.') + '</span></div></div>' +
       '<div class="field' + (planAllows('profile', 'pro') ? '' : ' locked') + '" style="margin-top:14px"' +
-      (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>Profile picture</label>' +
-      '<div class="profile-actions"><button type="button" class="btn ghost" id="pickPhoto" style="width:auto;padding:0 14px;height:36px">Choose a picture</button>' +
-      (acct.photoURL ? '<button type="button" class="btn ghost" id="clearPhoto" style="width:auto;padding:0 14px;height:36px">Remove</button>' : '') +
-      '</div><p>The picture is uploaded to Cloudinary and shown next to your messages.</p></div>' +
+      (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>' + T('صورة البروفايل', 'Profile picture') + '</label>' +
+      '<div class="profile-actions"><button type="button" class="btn ghost" id="pickPhoto" style="width:auto;padding:0 14px;height:36px">' + T('اختار صورة', 'Choose a picture') + '</button>' +
+      (acct.photoURL ? '<button type="button" class="btn ghost" id="clearPhoto" style="width:auto;padding:0 14px;height:36px">' + T('شيلها', 'Remove') + '</button>' : '') +
+      '</div><p>' + T('الصورة بتترفع على Cloudinary وبتظهر جنب رسايلك.', 'The picture is uploaded to Cloudinary and shown next to your messages.') + '</p></div>' +
       '<div class="field' + (planAllows('profile', 'pro') ? '' : ' locked') + '"' +
-      (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>Message colour</label>' +
+      (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>' + T('لون الرسايل', 'Message colour') + '</label>' +
       '<div class="swatches" id="swatches"></div>' +
-      '<p>Your messages appear in this colour. One colour per account, and red is the owner\'s.</p></div>' +
+      '<p>' + T('رسايلك بتطلع باللون ده. لون واحد لكل حساب، والأحمر للمالك.',
+        'Your messages appear in this colour. One colour per account, and red is the owner\'s.') + '</p></div>' +
       '<div class="field"><label>' + window.NokvethI18n.t('lang.label') + '</label>' +
       '<div class="lang-row">' +
       '<button type="button" class="btn ghost lang-btn' + (window.NokvethI18n.lang() === 'ar' ? ' on' : '') + '" data-lang="ar">عربي</button>' +
       '<button type="button" class="btn ghost lang-btn' + (window.NokvethI18n.lang() === 'en' ? ' on' : '') + '" data-lang="en">English</button>' +
       '</div><p>' + window.NokvethI18n.t('lang.label') + ' · ' + esc(state.me.name) + '</p></div>' +
-      '<div class="field"><label>Change password</label>' +
-      '<input id="oldPass" type="password" placeholder="Current password" autocomplete="current-password">' +
-      '<input id="newPass" type="password" placeholder="New password (6+ characters)" autocomplete="new-password" style="margin-top:8px">' +
-      '<button type="button" class="btn ghost" id="changePass" style="width:auto;padding:0 14px;height:36px;margin-top:8px">Update password</button></div>' +
+      '<div class="field"><label>' + T('تغيير الباسورد', 'Change password') + '</label>' +
+      '<input id="oldPass" type="password" placeholder="' + T('الباسورد الحالي', 'Current password') + '" autocomplete="current-password">' +
+      '<input id="newPass" type="password" placeholder="' + T('الباسورد الجديد (٦ حروف على الأقل)', 'New password (6+ characters)') + '" autocomplete="new-password" style="margin-top:8px">' +
+      '<button type="button" class="btn ghost" id="changePass" style="width:auto;padding:0 14px;height:36px;margin-top:8px">' + T('حدّث الباسورد', 'Update password') + '</button></div>' +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn primary" id="profDone">Done</button></div>' +
+      '<div class="modal-foot"><button type="button" class="btn primary" id="profDone">' + T('تم', 'Done') + '</button></div>' +
       '</div></div>';
 
     function close() { $('#modalRoot').innerHTML = ''; }

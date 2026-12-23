@@ -65,3 +65,6 @@
    is the accent red: on the one button that must not look destructive, the
    ring goes neutral */
 .confirm-del .btn.ghost:focus-visible{outline-color:var(--line)}
+/* the colour grid fills the width instead of cutting a column in half at 320 */
+.swatches{grid-template-columns:repeat(auto-fill,minmax(28px,1fr));gap:6px}
+.modal-body .field input,.modal-body .field textarea{max-width:100%;min-width:0}
