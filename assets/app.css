@@ -80,3 +80,5 @@
    its own «أسماء بلا حساب» from name claims and repaints it, so it is hidden by
    rule rather than by a DOM write that a repaint can undo */
 .dash .dash-orphans:not(#dashLeftovers){display:none!important}
+/* the reason line above the title on a player that could not start */
+.embed-quiet-why{font-size:12.5px;line-height:1.55;color:var(--text);max-width:34ch}

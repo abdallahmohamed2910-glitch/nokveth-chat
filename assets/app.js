@@ -3363,6 +3363,20 @@
   /* three kinds of surface: YouTube's API, a plain file in a <video>, and the
      provider's own frame. Only the first two can be driven from here; a
      provider frame plays on its own and the room still shares what is on. */
+  /* the list id and the track id a YouTube entry carries, read from its embed
+     address: a bare playlist is "videoseries?list=...", a track in a list is
+     "<video id>?list=...". Anything that is not a YouTube list gives null. */
+  function youtubeList(entry) {
+    if (!entry || entry.provider !== 'youtube') return null;
+    var src = String(entry.src || '');
+    var list = /[?&]list=([A-Za-z0-9_-]+)/.exec(src);
+    if (!list) return null;
+    /* "videoseries" is eleven characters too: it has to be refused by name,
+       or a bare playlist looks like a track whose id is "videoseries" */
+    var track = /\/embed\/(?!videoseries\?)([A-Za-z0-9_-]{11})(?:\?|$)/.exec(src);
+    return { list: list[1], videoId: track ? track[1] : '' };
+  }
+
   function mountPlayer(entry, startAt, playing, force) {
     var bar = watchBar();
     /* the picture is up whenever the player is open, whatever the link was:
@@ -3398,15 +3412,50 @@
       return Promise.resolve();
     }
 
-    /* an album is a list, and the API player takes a single video id: the
-       provider's own frame is the one that can play a list, so a playlist
-       goes straight to the frame */
-    /* the API player takes one video id. A playlist entry carries "list:<id>"
-       as its id and its address is a videoseries frame, so it must not come
-       down this branch: the player was created with an empty video id and never
-       loaded. Only a real eleven-character video id belongs here; everything
-       else falls through to the frame below, which sets the address from
-       entry.src. */
+    /* a YouTube list is a list, and the API player takes one: listType
+       "playlist" with the list id, plus the video id when the link named a
+       track. Driving it here instead of through the provider's frame is what
+       lets us play, pause, mute and read the error code - a plain frame tells
+       us nothing, which is how a playlist that will not play turned into a grey
+       panel with no explanation. */
+    var ytList = youtubeList(entry);
+    if (ytList) {
+      armWatchdog(entry);
+      return loadYouTubeApi().then(function () {
+        var opts = { playerVars: {
+            list: ytList.list,
+            listType: 'playlist',
+            playsinline: 1, rel: 0, modestbranding: 1,
+            start: Math.max(0, Math.floor(startAt || 0)),
+            autoplay: playing ? 1 : 0,
+            origin: location.origin
+        }, events: {
+            onReady: function () {
+              watchState.ready = true;
+              clearWatchdog();
+              if (playing) watchState.player.playVideo();
+              if (watchState.muted) watchState.player.mute();
+            },
+            onStateChange: function (ev) {
+              setPlayingNow(ev.data === 1);
+              if (!watchState.mine) return;
+              if (ev.data === 1 || ev.data === 2) {
+                writeWatch({ at: watchState.player.getCurrentTime() || 0, playing: ev.data === 1 });
+              }
+              if (ev.data === 0) nextInQueue();
+            },
+            onError: function (ev) { playlistRefused(ev && ev.data, entry); }
+        } };
+        /* a bare list has no track to name, and the player is happier without
+           the key at all than with an empty one */
+        if (ytList.videoId) opts.videoId = ytList.videoId;
+        watchState.player = new window.YT.Player('watchPlayer', opts);
+      });
+    }
+
+    /* the API player takes one video id. Only a real eleven-character video id
+       belongs here; everything else falls through to the frame below, which
+       sets the address from entry.src. */
     if (entry.provider === 'youtube' && !isMusicEntry(entry) &&
         /^[A-Za-z0-9_-]{11}$/.test(String(entry.id || ''))) {
       armWatchdog(entry);
@@ -3545,6 +3594,28 @@
      own mark for a file that would not load. A Drive file that is not shared
      shows its own sign-in page inside the frame, which is why the card says so
      before it is pressed. */
+  /* a playlist that will not play: say only what the code establishes.
+     150 and 101 are YouTube refusing to play it outside YouTube, 100 is a list
+     that is gone or private, and anything else gets the neutral line. The two
+     are kept apart on purpose: one is fixed by making the list public, the
+     other means there is nothing there to play. */
+  function playlistRefused(code, entry) {
+    var why = (code === 150 || code === 101)
+      ? T('يوتيوب مش سامح إن البلايليست دي تتشغّل برة يوتيوب.', 'YouTube does not allow this playlist to play outside YouTube.')
+      : code === 100
+        ? T('مش لاقي البلايليست دي.', 'That playlist could not be found.')
+        : T('مش قادر يشغّل البلايليست دي.', 'Could not play that playlist here.');
+    embedUnavailable(entry);
+    var card = document.querySelector('#watchPlayer .embed-quiet');
+    if (card) {
+      var line = document.createElement('div');
+      line.className = 'embed-quiet-why';
+      line.textContent = why;
+      card.insertBefore(line, card.firstChild);
+    }
+    if (watchState.mine) setTimeout(function () { nextInQueue(); }, 3000);
+  }
+
   function embedRefused(code, entry) {
     var reasons = {
       2: ar() ? 'الرابط مش مظبوط.' : 'That link is not right.',
