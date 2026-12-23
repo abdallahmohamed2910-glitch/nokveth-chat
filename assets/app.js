@@ -1178,17 +1178,19 @@
      before they type it. */
   function dmRefused() {
     var root = $('#modalRoot');
-    if (!root) return toast('Private chats are not available for your account.');
+    if (!root) return toast(T('الخاص مش متاح لحسابك.', 'Private chats are not available for your account.'));
     root.innerHTML =
       '<div class="modal-scrim" id="dmNoScrim"><div class="modal" role="dialog" aria-modal="true">' +
-      '<div class="modal-head"><h3>Private chats are not on this account</h3>' +
-        '<button class="icon-btn" id="dmNoClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>' + T('الخاص مش متاح على حسابك', 'Private chats are not on this account') + '</h3>' +
+        '<button class="icon-btn" id="dmNoClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
-      '<p class="hint">Starting a private chat needs a higher plan. Nothing was opened, and nothing was sent.</p>' +
-      '<p class="hint">You are still in the <strong>public room</strong>. Anything you type there goes to everyone in it.</p>' +
+      '<p class="hint">' + T('بدء محادثة خاصة محتاج خطة أعلى. مفيش حاجة اتفتحت، ومفيش حاجة اتبعتت.',
+        'Starting a private chat needs a higher plan. Nothing was opened, and nothing was sent.') + '</p>' +
+      '<p class="hint">' + T('انت لسه في <strong>الروم العام</strong>. أي حاجة تكتبها هنا كل الناس شايفاها.',
+        'You are still in the <strong>public room</strong>. Anything you type there goes to everyone in it.') + '</p>' +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" id="dmNoOk">Got it</button>' +
-      '<button type="button" class="btn primary" id="dmNoPlans">See the plans</button></div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="dmNoOk">' + T('تمام', 'Got it') + '</button>' +
+      '<button type="button" class="btn primary" id="dmNoPlans">' + T('شوف الخطط', 'See the plans') + '</button></div>' +
       '</div></div>';
     var close = function () { root.innerHTML = ''; };
     var c = $('#dmNoClose'); if (c) c.addEventListener('click', close);
@@ -5405,7 +5407,7 @@
   function summaryTarget() {
     var dm = state.dm;
     if (dm && dm.open && !dm.summary && dm.convId) {
-      return { conv: '', label: T('الروم', 'the room'), dm: false, wanted: dm.name || '' };
+      return { conv: dm.convId, label: dm.name || T('المحادثة', 'this chat'), dm: true, wanted: '' };
     }
     return { conv: '', label: T('الروم', 'the room'), dm: false, wanted: '' };
   }
@@ -5479,10 +5481,6 @@
         (target.dm ? T('لخّص «' + target.label + '»', 'Summarise “' + target.label + '”') : T('لخّص اللي اتقال', 'Summarise the room')) + '</h3>' +
         '<button class="icon-btn" id="sumClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
-        (target.wanted
-          ? '<p class="hint sum-note">' + T('ملخص المحادثة الخاصة لسه مش متفعّل على السيرفر، فالملخص ده للروم.',
-              'A recap of a private chat is not switched on at the server yet, so this one is the room.') + '</p>'
-          : '') +
         '<p class="sum-when">' + (target.dm
           ? T('آخر 24 ساعة من «' + target.label + '». ', 'The last 24 hours of “' + target.label + '”. ')
           : T('آخر زيارة ليك ', 'Your last visit was ')) +
