@@ -2817,9 +2817,7 @@
     strip.innerHTML = '<span class="watch-dot" aria-hidden="true"></span>' +
       '<span class="watch-strip-text" id="watchStripText"></span>' +
       '<span class="watch-strip-go" aria-hidden="true">▶</span>';
-    var host = document.querySelector('.messages-wrap');
-    if (host && host.parentNode) host.parentNode.insertBefore(strip, host);
-    else document.body.appendChild(strip);
+    placeWatchStrip(strip);
     /* the strip is the room's only door to somebody else's video: pressing it
        has to put the picture on this screen as well as open the queue, or the
        other side can see that something is playing and never watch it */
@@ -2906,12 +2904,30 @@
      room the main composer is on a hidden screen, and a bar mounted next to it
      was never seen at all */
   function placeWatchBar(bar) {
-    var host = (state.room && state.room.open)
-      ? document.getElementById('roomComposer')
-      : document.getElementById('composer');
     if (!bar) return;
-    if (!host || !host.parentNode) { if (!bar.parentNode) document.body.appendChild(bar); return; }
-    if (bar.parentNode !== host.parentNode) host.parentNode.insertBefore(bar, host);
+    /* in a room the picture is pinned at the top of the conversation: the
+       messages scroll under it and the composer keeps its place at the bottom,
+       so watching, reading and typing happen at the same time */
+    var inRoom = !!(state.room && state.room.open);
+    var anchor = inRoom ? document.getElementById('roomMsgs') : document.getElementById('composer');
+    if (!anchor || !anchor.parentNode) { if (!bar.parentNode) document.body.appendChild(bar); return; }
+    if (bar.nextSibling !== anchor) anchor.parentNode.insertBefore(bar, anchor);
+    bar.classList.toggle('pinned', inRoom);
+  }
+
+  /* the strip sits above the picture, at the very top of the conversation */
+  function placeWatchStrip(strip) {
+    if (!strip) return;
+    var inRoom = !!(state.room && state.room.open);
+    /* above the picture, not under it: the strip is the first thing at the top
+       of the conversation, and the player sits directly beneath it */
+    var bar = document.getElementById('watchBar');
+    var anchor = (inRoom && bar && bar.parentNode)
+      ? bar
+      : (inRoom ? document.getElementById('roomMsgs') : document.querySelector('.messages-wrap'));
+    if (!anchor || !anchor.parentNode) return;
+    if (strip.nextSibling !== anchor) anchor.parentNode.insertBefore(strip, anchor);
+    strip.classList.toggle('in-room', inRoom);
   }
 
   function watchBar() {
@@ -3300,6 +3316,7 @@
   function applyWatch(doc) {
     /* the bar follows the conversation on screen */
     placeWatchBar(document.getElementById('watchBar'));
+    placeWatchStrip(document.getElementById('watchStrip'));
     var prev = watchState.lastDoc;
     watchState.doc = doc;
     watchState.lastDoc = doc;
@@ -7912,6 +7929,7 @@
   }
 
   function openRoom(id) {
+    placeWatchStrip(document.getElementById('watchStrip'));
     placeWatchBar(document.getElementById('watchBar'));
     var room = roomById(id);
     if (!room) return;
