@@ -127,6 +127,15 @@
   background-size: 1536px auto;
   background-repeat: no-repeat;
 }
+/* a cell is a button, and a button carries the browser's own padding. It was
+   eating the track before the tile saw it: the sprite tile and the Lottie host
+   were squeezed to what was left (26.8px on a desktop, 28px at 320) while the
+   animated WebP kept its full 32, so one grid drew its emoji at three sizes.
+   The tile owns its box now and nothing in it may shrink. */
+.emoji-cell { padding: 0; }
+.emoji-cell i,
+.emoji-cell .emoji-anim,
+.emoji-cell img.emoji-apng { flex: 0 0 auto; }
 .emoji-cell[data-e^=":"] img { width: 27px; height: 27px; }
 @media (max-width: 420px) {
   .emoji-scroll { max-height: min(268px, 40vh); }
