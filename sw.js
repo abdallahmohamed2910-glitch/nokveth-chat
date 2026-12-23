@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v55';
+var CACHE = 'nokveth-shell-v56';
 var CUTTER = 'nokveth-cutter-v1';
 var CUTTER_PATH = /\/assets\/(models|ort)\//;
 var SHELL = [
