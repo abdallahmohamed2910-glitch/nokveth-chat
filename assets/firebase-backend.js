@@ -2529,25 +2529,24 @@
          let a person delete their own claim only once no profile exists, and
          freeing the name is the point. A name left behind would stay reserved
          for an account that is not there any more. */
-      /* the live lists go first, and they are not allowed to fail quietly.
-         Every one of these three used to end in .catch(function () {}), so a
-         refused write left the person's name and colour in every member list
-         while the account itself disappeared, and nobody was told. A failure
-         here now stops the deletion before anything irreversible happens: the
-         account is still there, the person is told, and the owner's leftovers
-         tool can see the row. */
-      return Promise.all([
-        fs.deleteDoc(fs.doc(self.db, 'members', user.uid)),
-        fs.deleteDoc(fs.doc(self.db, 'presence', user.uid)),
-        fs.deleteDoc(fs.doc(self.db, 'typing', user.uid))
-      ]);
+      /* the profile and the three live-list rows leave in ONE batch. They used
+         to be four separate writes, three of them ending in .catch(function (){}),
+         so a refused member delete left a name and a colour in every member list
+         with no account behind them. A batch lands whole or not at all: either
+         the person is gone from the lists and the profile together, or nothing
+         changed and the error is reported. */
+      var batch = fs.writeBatch(self.db);
+      batch.delete(fs.doc(self.db, 'accounts', user.uid));
+      batch.delete(fs.doc(self.db, 'members', user.uid));
+      batch.delete(fs.doc(self.db, 'presence', user.uid));
+      batch.delete(fs.doc(self.db, 'typing', user.uid));
+      return batch.commit();
     }).then(function () {
-      /* the profile goes before the name: the rules let a person delete their
-         own claim only once no profile exists, and freeing the name is the
-         point. Neither write is swallowed: if the profile will not go, the
-         name stays reserved and the person is told. */
-      return fs.deleteDoc(fs.doc(self.db, 'accounts', user.uid));
-    }).then(function () {
+      /* the claim is a second step on purpose: the rules only let a person
+         delete their own claim once no profile exists, and a batch is judged
+         against the state before it, so it cannot ride along. If it fails the
+         name stays reserved and the person is told, rather than the failure
+         disappearing. */
       return fs.deleteDoc(fs.doc(self.db, 'nameClaims', nameKey(name)));
     }).then(function () {
       return au.deleteUser(user);
@@ -2650,12 +2649,6 @@
            next person who signs up */
         return self.releaseColour(colour);
       }).then(function () {
-        return fs.deleteDoc(fs.doc(self.db, 'members', uid)).catch(function () {});
-      }).then(function () {
-        return fs.deleteDoc(fs.doc(self.db, 'presence', uid)).catch(function () {});
-      }).then(function () {
-        return fs.deleteDoc(fs.doc(self.db, 'typing', uid)).catch(function () {});
-      }).then(function () {
         /* V15 — the profile goes together with a tombstone, in one batch, and
            the rules refuse the delete without it. The tombstone is what keeps
            a removed person out: the Firebase login still exists (a browser
@@ -2666,6 +2659,13 @@
           uid: uid, at: Date.now(), blocked: true, by: self.session.name
         });
         batch.delete(fs.doc(self.db, 'accounts', uid));
+        /* the three live-list rows ride in the same batch: they used to be
+           three separate writes, each swallowing its own failure, which is how
+           a name and a colour stayed in every member list with nothing behind
+           them. A batch lands whole or not at all. */
+        batch.delete(fs.doc(self.db, 'members', uid));
+        batch.delete(fs.doc(self.db, 'presence', uid));
+        batch.delete(fs.doc(self.db, 'typing', uid));
         return batch.commit();
       }).then(function () {
         /* the name goes with the account, so somebody else can take it: a

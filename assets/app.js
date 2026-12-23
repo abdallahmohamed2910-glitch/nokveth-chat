@@ -823,6 +823,34 @@
   /* calls live in their own file: all they need is the backend, a way to shout
      at the user, and the block list */
   /* the owner's dashboard: a page of its own, with the bridges it needs */
+  /* Removing a leftover name takes it out of every non-owner's member list, and
+     the owner's rule is that a delete asks first. Same shape as the message
+     delete: the safe answer in the ghost style, the destructive one in red. */
+  function askRemoveName(name) {
+    return new Promise(function (resolve) {
+      var root = $('#modalRoot');
+      var settled = false;
+      function done(v) { if (settled) return; settled = true; root.innerHTML = ''; resolve(v); }
+      root.innerHTML = '<div class="modal-scrim" id="rnScrim"><div class="modal confirm-del">' +
+        '<div class="modal-head"><h3>' + T('تشيل «' + esc(name) + '» من قايمة الأعضاء؟', 'Remove “' + esc(name) + '” from the member list?') + '</h3></div>' +
+        '<div class="modal-body"><p class="hint">' +
+        T('الاسم ده هيختفي من قايمة الأعضاء عند كل الناس اللي مش المالك. حسابه مش موجود أصلاً، فاللي بيختفي هو الاسم بس.',
+          'That name leaves the member list for everyone who is not the owner. Its account is already gone, so only the name goes.') +
+        '</p></div>' +
+        '<div class="modal-foot"><button type="button" class="btn ghost" id="rnNo">' + T('سيبها', 'Keep it') + '</button>' +
+        '<button type="button" class="btn danger" id="rnYes">' + T('شيلها', 'Remove') + '</button></div>' +
+        '</div></div>';
+      $('#rnNo').addEventListener('click', function () { done(false); });
+      $('#rnYes').addEventListener('click', function () { done(true); });
+      $('#rnScrim').addEventListener('click', function (ev) { if (ev.target.id === 'rnScrim') done(false); });
+      document.addEventListener('keydown', function onEsc(ev) {
+        if (ev.key === 'Escape') { document.removeEventListener('keydown', onEsc); done(false); }
+      });
+      var no = $('#rnNo');
+      if (no) no.focus();
+    });
+  }
+
   /* the owner's leftovers: member rows whose account is gone. Only the owner
      can read both collections, so this only ever renders for him. */
   function paintDashLeftovers() {
@@ -832,6 +860,14 @@
     if (old) old.remove();
     var be = state.backend;
     if (!be || !be.listMemberRows) return;
+    /* dash.js has its own «أسماء بلا حساب» section, which reads name claims and
+       therefore says «مفيش حاجة عالقة» while real leftovers sit beside it. Two
+       answers on one screen is worse than one, so that one is hidden while this
+       one paints. DEBT: when dash.js is restored, its section becomes this one
+       and both this function and that hide go away. */
+    dash.querySelectorAll('.dash-orphans').forEach(function (el) {
+      if (el.id !== 'dashLeftovers') el.hidden = true;
+    });
     var body = dash.querySelector('#dash-body') || dash;
     var sec = document.createElement('div');
     sec.id = 'dashLeftovers';
@@ -869,13 +905,16 @@
         left.map(function (m) {
           return '<div class="hidden-row"><div class="hidden-head"><strong>' + esc(m.name || m.uid) + '</strong>' +
             '<span class="muted">' + esc(m.uid) + '</span></div>' +
-            '<div class="dash-row-actions"><button type="button" class="dash-danger" data-drop-member="' + esc(m.uid) + '">' +
+            '<div class="dash-row-actions"><button type="button" class="dash-danger" data-drop-member="' + esc(m.uid) + '" data-name="' + esc(m.name || '') + '">' +
             T('شيله', 'Remove') + '</button></div></div>';
         }).join('');
       box.querySelectorAll('[data-drop-member]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var uid = btn.getAttribute('data-drop-member');
+          var nm = btn.getAttribute('data-name') || uid;
           btn.disabled = true;
+          askRemoveName(nm).then(function (go) {
+          if (!go) { btn.disabled = false; return; }
           /* the list can be minutes old by the time he clicks, and this is the
              one button here that removes a person from everyone's view. Read
              the accounts again and refuse if that uid has one after all. */
@@ -896,6 +935,7 @@
           }).catch(function (err) {
             btn.disabled = false;
             toast(friendlyError(err) || T('مش قادر أشيله.', 'Could not remove it.'));
+          });
           });
         });
       });
