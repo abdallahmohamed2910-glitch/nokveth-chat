@@ -3814,6 +3814,11 @@ body.is-offline .send-btn { opacity: .65; }
   .app, .sidebar { transition: none; }
 }
 
+/* the plans table is a table: on a phone it is wider than the screen, and it
+   was being clipped by the page's own overflow rule instead of being pannable */
+.pf-wrap, .pf-table-wrap, .dash-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.pf-table, .pf-wrap table, .pf-table-wrap table { min-width: 560px; }
+
 /* ---------- the plans cards keep their own height ----------------------- */
 
 .plans { align-items: start; }
