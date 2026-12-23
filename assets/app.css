@@ -5689,3 +5689,17 @@ body.watching { overflow: hidden; }
 .wq-row button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .wq-row button:disabled { opacity: .35; }
 .wq-empty { font-size: 12px; color: var(--text-3); padding: 10px 4px; }
+
+/* a shared game link says what it is doing while the session comes back.
+   A strip, not a curtain: the sign-in form underneath stays visible and
+   usable, and the strip never eats a tap. */
+.game-veil {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 9998; pointer-events: none;
+  display: flex; justify-content: center; padding: 9px 16px;
+  background: rgba(12, 14, 20, .86); color: #fff; font-size: 13px;
+  border-bottom-left-radius: 12px; border-bottom-right-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+}
+.game-veil p { margin: 0; animation: gameVeilPulse 1.4s ease-in-out infinite; }
+@keyframes gameVeilPulse { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .game-veil p { animation: none; opacity: .92; } }

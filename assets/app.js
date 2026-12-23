@@ -668,6 +668,16 @@
 
   /* ------------------------------------------------------------------ app */
 
+  /* work that should start the instant a session exists, not on the next tick
+     of a timer. A shared game link uses it so the board opens with the
+     session instead of a second later. */
+  var sessionReadyQueue = [];
+  function runSessionReady() {
+    var q = sessionReadyQueue;
+    sessionReadyQueue = [];
+    q.forEach(function (fn) { try { fn(); } catch (e) {} });
+  }
+
   function enterApp() {
     wireRoomsUI();
     /* the owner leaves no live state anywhere, including anything left from
@@ -698,6 +708,7 @@
     if (heroEl) heroEl.hidden = true;
     $('#app').hidden = false;
     paintPlanGates();
+    runSessionReady();
     startWatch();
 
     $('#meName').textContent = state.me.name;
@@ -6867,12 +6878,33 @@
   (function openGameFromLink() {
     var m = /[?&]game=([a-z0-9]{4,})/i.exec(location.search || '');
     if (!m) return;
-    var tries = 0;
-    var go = function () {
-      if (!window.NokvethGames || !state.me) { if (tries++ < 40) return setTimeout(go, 250); return; }
+    /* The session takes a few seconds to come back, and a blank screen for
+       that long reads as a broken link. Say what is happening, then open the
+       board the moment the session lands. If the session never resolves, the
+       screen clears and nothing else happens — the old behaviour. */
+    var veil = document.createElement('div');
+    veil.className = 'game-veil';
+    veil.setAttribute('role', 'status');
+    veil.setAttribute('aria-live', 'polite');
+    var word = document.createElement('p');
+    word.textContent = (window.NokvethI18n && window.NokvethI18n.t)
+      ? window.NokvethI18n.t('game.opening') : 'Opening the game…';
+    veil.appendChild(word);
+    document.body.appendChild(veil);
+    var done = false;
+    var open = function () {
+      if (done || !window.NokvethGames || !state.me) return;
+      done = true;
+      veil.parentNode && veil.parentNode.removeChild(veil);
       window.NokvethGames.openById(m[1]);
     };
-    setTimeout(go, 600);
+    sessionReadyQueue.push(open);
+    setTimeout(function () {
+      if (done) return;
+      done = true;
+      veil.parentNode && veil.parentNode.removeChild(veil);
+    }, 12000);
+    if (state.me) open();
   })();
 
   var gamesBtn = $('#gamesBtn');
