@@ -8,7 +8,7 @@
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<link rel="icon" href="assets/favicon.svg?v=62" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.svg?v=63" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
@@ -16,9 +16,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nokveth">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="assets/app.css?v=62">
-<link rel="stylesheet" href="assets/emoji.css?v=62">
-<link rel="stylesheet" href="assets/cutout.css?v=62">
+<link rel="stylesheet" href="assets/app.css?v=63">
+<link rel="stylesheet" href="assets/emoji.css?v=63">
+<link rel="stylesheet" href="assets/cutout.css?v=63">
 </head>
 <body>
 
@@ -26,7 +26,7 @@
 <!-- the opening: one screen, one button, nothing to fill in -->
 <div id="heroScreen" class="hero-screen" hidden>
   <div class="hero-inner">
-    <span class="hero-mark"><img src="assets/favicon.svg?v=62" alt="" width="96" height="96"></span>
+    <span class="hero-mark"><img src="assets/favicon.svg?v=63" alt="" width="96" height="96"></span>
     <h1 class="hero-title">Nokveth Chat</h1>
     <p class="hero-line" data-i18n="hero.line">One public room. Everybody sees every message.</p>
     <!-- the name sits where the button used to be: readable, not a whisper -->
@@ -37,7 +37,7 @@
 <div id="authScreen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="mark"><img src="assets/favicon.svg?v=62" alt="" width="34" height="34"></span>
+      <span class="mark"><img src="assets/favicon.svg?v=63" alt="" width="34" height="34"></span>
       <div>
         <h1>Nokveth Chat</h1>
         <p data-i18n="app.tagline">One public room. Name and password only.</p>
@@ -107,7 +107,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="brand">
-        <span class="mark"><img src="assets/favicon.svg?v=62" alt="" width="34" height="34"></span>
+        <span class="mark"><img src="assets/favicon.svg?v=63" alt="" width="34" height="34"></span>
         <div class="brand-text">
           <strong>Nokveth Chat</strong>
           <span class="room" data-i18n="side.publicRoom">Public room</span>
@@ -130,6 +130,13 @@
     <div class="side-section">
       <div class="side-title"><span data-i18n="side.direct">Direct</span> <span class="pill" id="dmCount">0</span></div>
       <ul class="people" id="dmThreads"></ul>
+    </div>
+
+    <!-- the recaps: the ones already made, and the button that makes another -->
+    <div class="side-section" id="summarySection" hidden>
+      <div class="side-title"><span id="summaryTitle">ملخصات الروم</span> <span class="pill" id="summaryCount">0</span></div>
+      <ul class="people" id="summaryList"></ul>
+      <button class="side-link" id="summarySideBtn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11M4 11.5h7M4 17h5"/><path d="M17.6 11.8l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z"/></svg> <span id="summarySideLabel">لخّص اللي اتقال</span></button>
     </div>
 
     <div class="side-section side-actions" id="sideActions" hidden>
@@ -160,7 +167,7 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
       <div class="head-info">
-        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=62" alt="" width="26" height="26"></span>
+        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=63" alt="" width="26" height="26"></span>
         <div class="head-text">
           <h2 id="headTitle">Nokveth Chat</h2>
           <span id="headSub" data-i18n="head.sub">Everyone sees everything</span>
@@ -170,6 +177,7 @@
         <button class="icon-btn" id="roomCallBtn" title="Start a call in the room" aria-label="Start a call in the room"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 11l6-3.5v9L15.5 13z"/></svg></button>
         <button class="icon-btn" id="paletteBtn" title="Quick search (Ctrl+K)" aria-label="Quick search, Ctrl K"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.6 9l5.4 1.6-5.4 1.6L12 17.6 10.4 12.2 5 10.6 10.4 9z"/><path d="M18.5 15.5 19.2 18l2.3.8-2.3.7-.7 2.5-.7-2.5-2.3-.7 2.3-.8z"/></svg></button>
         <button class="icon-btn" id="searchBtn" title="Search messages" aria-label="Search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+        <button class="icon-btn" id="summaryBtn" title="لخّص اللي اتقال" aria-label="لخّص اللي اتقال"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11M4 11.5h7M4 17h5"/><path d="M17.6 11.8l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z"/></svg></button>
         <button class="icon-btn" id="gamesBtn" title="Games" aria-label="Games"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 7h9A5.5 5.5 0 0 1 22 12.5c0 2.5-1.7 4.5-3.6 4.5-1.6 0-2.4-1-3.2-2H8.8c-.8 1-1.6 2-3.2 2C3.7 17 2 15 2 12.5A5.5 5.5 0 0 1 7.5 7Z"/><path d="M7 11v3M5.5 12.5h3M16 11.5h.01M18 13.5h.01"/></svg></button>
       <button class="icon-btn" id="themeBtn" title="Theme" aria-label="Theme"><span id="themeIco"></span></button>
       </div>
@@ -219,7 +227,7 @@
       <div class="chat-fade"></div>
       <div class="messages" id="messages">
       <div class="room-intro">
-        <span class="mark big"><img src="assets/favicon.svg?v=62" alt="" width="56" height="56"></span>
+        <span class="mark big"><img src="assets/favicon.svg?v=63" alt="" width="56" height="56"></span>
         <h3>Welcome</h3>
         <p>One room. Everyone who opens Nokveth Chat sees every message here.</p>
       </div>
@@ -477,39 +485,39 @@
 
 <input type="file" id="filePicker" hidden>
 
-<script defer src="assets/guard.js?v=62"></script>
-<script defer src="assets/emoji-data.js?v=62"></script>
-<script defer src="assets/lottie-index.js?v=62"></script>
-<script defer src="assets/anim-index.js?v=62"></script>
-<script defer src="assets/emoji-inline.js?v=62"></script>
-<script defer src="assets/composer.js?v=62"></script>
-<script defer src="assets/emoji.js?v=62"></script>
-<script defer src="assets/i18n-literals.js?v=62"></script>
-<script defer src="assets/i18n.js?v=62"></script>
-<script defer src="assets/config.js?v=62"></script>
-<script defer src="assets/stickers.js?v=62"></script>
-<script defer src="assets/firebase-backend.js?v=62"></script>
-<script defer src="assets/offline.js?v=62"></script>
-<script defer src="assets/media.js?v=62"></script>
-<script defer src="assets/notify.js?v=62"></script>
-<script defer src="assets/push.js?v=62"></script>
-<script defer src="assets/lock.js?v=62"></script>
-  <script defer src="assets/dash.js?v=62"></script>
-  <script defer src="assets/plans-owner.js?v=62"></script>
-<script defer src="assets/recorder.js?v=62"></script>
-<script defer src="assets/calls.js?v=62"></script>
-<script defer src="assets/emoji-custom.js?v=62"></script>
-<script defer src="assets/cutout.js?v=62"></script>
-<script defer src="assets/app.js?v=62"></script>
-<script defer src="assets/drafts.js?v=62"></script>
-<script defer src="assets/zoom.js?v=62"></script>
-<script defer src="assets/player.js?v=62"></script>
-<script defer src="assets/gallery.js?v=62"></script>
-<script defer src="assets/sound.js?v=62"></script>
-<script defer src="assets/splash.js?v=62"></script>
-<script defer src="assets/games.js?v=62"></script>
-<script defer src="assets/games-solo.js?v=62"></script>
-<script defer src="assets/games-online.js?v=62"></script>
-<script defer src="assets/games-owner.js?v=62"></script>
+<script defer src="assets/guard.js?v=63"></script>
+<script defer src="assets/emoji-data.js?v=63"></script>
+<script defer src="assets/lottie-index.js?v=63"></script>
+<script defer src="assets/anim-index.js?v=63"></script>
+<script defer src="assets/emoji-inline.js?v=63"></script>
+<script defer src="assets/composer.js?v=63"></script>
+<script defer src="assets/emoji.js?v=63"></script>
+<script defer src="assets/i18n-literals.js?v=63"></script>
+<script defer src="assets/i18n.js?v=63"></script>
+<script defer src="assets/config.js?v=63"></script>
+<script defer src="assets/stickers.js?v=63"></script>
+<script defer src="assets/firebase-backend.js?v=63"></script>
+<script defer src="assets/offline.js?v=63"></script>
+<script defer src="assets/media.js?v=63"></script>
+<script defer src="assets/notify.js?v=63"></script>
+<script defer src="assets/push.js?v=63"></script>
+<script defer src="assets/lock.js?v=63"></script>
+  <script defer src="assets/dash.js?v=63"></script>
+  <script defer src="assets/plans-owner.js?v=63"></script>
+<script defer src="assets/recorder.js?v=63"></script>
+<script defer src="assets/calls.js?v=63"></script>
+<script defer src="assets/emoji-custom.js?v=63"></script>
+<script defer src="assets/cutout.js?v=63"></script>
+<script defer src="assets/app.js?v=63"></script>
+<script defer src="assets/drafts.js?v=63"></script>
+<script defer src="assets/zoom.js?v=63"></script>
+<script defer src="assets/player.js?v=63"></script>
+<script defer src="assets/gallery.js?v=63"></script>
+<script defer src="assets/sound.js?v=63"></script>
+<script defer src="assets/splash.js?v=63"></script>
+<script defer src="assets/games.js?v=63"></script>
+<script defer src="assets/games-solo.js?v=63"></script>
+<script defer src="assets/games-online.js?v=63"></script>
+<script defer src="assets/games-owner.js?v=63"></script>
 </body>
 </html>
