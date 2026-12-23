@@ -177,10 +177,12 @@
      because anyone allowed may pause, skip or reorder - the rules say so. */
   FirebaseBackend.prototype.onWatch = function (key, cb) {
     var fs = this._fs;
-    if (!fs || !this.db) return function () {};
+    /* nothing to listen with yet: say so, instead of handing back a handle
+       that looks like a subscription and never speaks */
+    if (!fs || !this.db) return null;
     return fs.onSnapshot(fs.doc(this.db, 'watch', String(key)), function (snap) {
       cb(snap && typeof snap.exists === 'function' && snap.exists() ? snap.data() : null);
-    }, function () { cb(null); });
+    }, function (err) { cb(null, err || true); });
   };
 
   FirebaseBackend.prototype.setWatch = function (key, patch) {

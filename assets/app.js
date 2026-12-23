@@ -2495,7 +2495,7 @@
   var watchState = {
     key: '', doc: null, player: null, entry: null, ready: false, mine: false,
     receivedAt: 0, timer: 0, joined: false, lastDoc: null, title: '', titleFor: '',
-    watchdog: 0, probe: null,
+    watchdog: 0, probe: null, retry: 0,
     muted: false, native: null
   };
 
@@ -3198,7 +3198,15 @@
       });
       return added;
     }
-    return writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue });
+    var wrote = writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue });
+    /* the person who pressed play sees the picture now, not when a snapshot
+       comes back: the room's own document follows and corrects the rest */
+    applyWatch({
+      src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
+      id: entry.id || '', at: 0, playing: true, queue: queue,
+      by: state.me && state.me.uid, byName: state.me && state.me.name
+    });
+    return wrote;
   }
 
   function closeWatch() {
@@ -3257,6 +3265,7 @@
   }
 
   function stopWatch() {
+    if (watchState.retry) { clearTimeout(watchState.retry); watchState.retry = 0; }
     unlockOrientation();
     if (fsIdle) { clearTimeout(fsIdle); fsIdle = 0; }
     watchState.joined = false;
@@ -3271,13 +3280,30 @@
     watchState.key = '';
   }
 
+  /* the subscription is asked for again until it is real: at boot the page has
+     a backend but no session yet, and a listener attached in that moment is
+     refused for good, which left the room with a bar and an empty picture */
+  function watchRetry() {
+    if (watchState.retry) return;
+    watchState.retry = setTimeout(function () { watchState.retry = 0; startWatch(); }, 700);
+  }
+
   function startWatch() {
     var key = watchKey();
     if (watchState.key === key && watchState.unsub) return;
     stopWatch();
     watchState.key = key;
-    if (!state.backend || !state.backend.onWatch) return;
-    watchState.unsub = state.backend.onWatch(key, function (doc) {
+    var ready = !!(state.backend && state.backend.onWatch && state.backend.db && state.me);
+    if (!ready) { watchRetry(); return; }
+    watchState.unsub = state.backend.onWatch(key, function (doc, err) {
+      if (err) {
+        /* a refused or dead listener is not a subscription: drop it and ask
+           again, so a room never sits on a bar with nothing under it */
+        watchState.unsub = null;
+        watchState.key = '';
+        watchRetry();
+        return;
+      }
       if (!doc) { watchState.doc = null; watchState.lastDoc = null; hideWatchBar(); paintWatchStrip(); return; }
       applyWatch(doc);
     });
