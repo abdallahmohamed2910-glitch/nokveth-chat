@@ -845,29 +845,67 @@
       .then(function () { return true; }).catch(function () { return false; });
   };
 
+  /* The inbox listener. A refusal here is the credential, not the rules: the
+   * first listener can be attached in the same beat the sign-in settles,
+   * before the token has reached the stream, and Firestore answers that with
+   * permission-denied. Attaching once and giving up left the section empty for
+   * the rest of the page load. So a refusal is retried a few times with a
+   * growing pause, and the canceller carries .ok (null while pending, true on
+   * the first snapshot, false once it has really given up) so the page can ask
+   * again the next time it comes back to the tab.
+   */
   FirebaseBackend.prototype.onSummaries = function (cb) {
     var fs = this._fs;
+    var self = this;
     var uid = this.session && this.session.uid;
-    if (!fs || !uid) return function () {};
-    var q = fs.query(fs.collection(this.db, 'summaries', uid, 'items'), fs.limit(30));
-    var unsub = fs.onSnapshot(q, function (snap) {
-      var list = snap.docs.map(function (d) {
-        var v = d.data() || {};
-        return {
-          id: d.id,
-          text: v.text || '',
-          name: v.name || '',
-          lang: v.lang === 'en' ? 'en' : 'ar',
-          count: Number(v.count) || 0,
-          createdAt: toMillis(v.createdAt),
-          from: toMillis(v.from),
-          to: toMillis(v.to)
-        };
-      }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-      try { cb(list); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] summaries', err); });
-    this._unsubs.push(unsub);
-    return unsub;
+    var dead = false;
+    var tries = 0;
+    var timer = null;
+    var unsub = null;
+    var cancel = function () {
+      dead = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+    };
+    cancel.ok = null;
+    if (!fs || !uid) { cancel.ok = false; return cancel; }
+    function attach() {
+      if (dead) return;
+      timer = null;
+      var q = fs.query(fs.collection(self.db, 'summaries', uid, 'items'), fs.limit(30));
+      unsub = fs.onSnapshot(q, function (snap) {
+        tries = 0;
+        cancel.ok = true;
+        var list = snap.docs.map(function (d) {
+          var v = d.data() || {};
+          return {
+            id: d.id,
+            text: v.text || '',
+            name: v.name || '',
+            lang: v.lang === 'en' ? 'en' : 'ar',
+            count: Number(v.count) || 0,
+            createdAt: toMillis(v.createdAt),
+            from: toMillis(v.from),
+            to: toMillis(v.to)
+          };
+        }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+        try { cb(list); } catch (e) { console.error(e); }
+      }, function (err) {
+        if (dead) return;
+        var code = String((err && (err.code || err.message)) || '');
+        if (tries < 3 && /permission-denied|unauthenticated/i.test(code)) {
+          tries++;
+          if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+          timer = setTimeout(attach, 700 * tries * tries);
+          return;
+        }
+        cancel.ok = false;
+        console.warn('[nokveth] summaries', uid, err);
+      });
+    }
+    attach();
+    this._unsubs.push(cancel);
+    return cancel;
   };
 
   FirebaseBackend.prototype.deleteSummary = function (id) {

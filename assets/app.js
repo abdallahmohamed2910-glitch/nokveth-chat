@@ -117,7 +117,7 @@
     /* the room summary: the inbox of recaps, when he was last here, and the
        one just made */
     summaries: [], lastVisitAt: 0, summaryBusy: false, summaryFocus: '',
-    summaryWired: false, summaryUnsub: null, summaryBeat: null
+    summaryWired: false, summaryUnsub: null, summaryBeat: null, summaryWait: null, summaryWaits: 0
   };
 
   /* ------------------------------------------------------------------ utils */
@@ -1354,6 +1354,8 @@
   function resumeLive() {
     if (!state.me) return;
     if (!state.live) wireLive();
+    /* a recap listener that ended in a refusal gets one more chance here */
+    if (!state.me.guest && state.summaryUnsub && state.summaryUnsub.ok === false) startSummary();
     if (!state.backend.isLive || !state.backend.isLive()) {
       state.live = false;
       wireLive();
@@ -1391,6 +1393,9 @@
     if (state.summaryUnsub) { try { state.summaryUnsub(); } catch (e) {} }
     state.summaryUnsub = null;
     clearInterval(state.summaryBeat);
+    clearTimeout(state.summaryWait);
+    state.summaryWait = null;
+    state.summaryWaits = 0;
     state.summaryWired = false;
     state.summaries = [];
     state.lastVisitAt = 0;
@@ -5133,26 +5138,48 @@
      arrived" */
   function startSummary() {
     var be = state.backend;
-    if (!be || state.summaryWired) return;
-    state.summaryWired = true;
-    paintSummaryLocks();
-    if (be.lastVisit) {
-      be.lastVisit().then(function (at) {
-        state.lastVisitAt = at || 0;
-        if (be.markVisit) be.markVisit();
-      }).catch(function () {});
-      clearInterval(state.summaryBeat);
-      state.summaryBeat = setInterval(function () {
-        if (document.visibilityState !== 'hidden' && be.markVisit) be.markVisit();
-      }, 120000);
-      if (!state.summaryAwayWired) {
-        state.summaryAwayWired = true;
-        window.addEventListener('pagehide', function () {
-          if (state.backend && state.backend.markVisit) state.backend.markVisit();
-        });
+    if (!be) return;
+    /* the session settles a beat after the sign-in. Asking for the recaps
+       before it lands is a read with no credential, which the rules refuse and
+       Firestore then closes the listener for good — so wait for it rather than
+       latch on the first call. */
+    if (!be.session || !be.session.uid) {
+      /* a bounded wait: if no session ever arrives, stop asking */
+      state.summaryWaits = (state.summaryWaits || 0) + 1;
+      if (!state.summaryWait && state.summaryWaits <= 40) {
+        state.summaryWait = setTimeout(function () {
+          state.summaryWait = null;
+          startSummary();
+        }, 300);
+      }
+      return;
+    }
+    state.summaryWaits = 0;
+    if (!state.summaryWired) {
+      state.summaryWired = true;
+      paintSummaryLocks();
+      if (be.lastVisit) {
+        be.lastVisit().then(function (at) {
+          state.lastVisitAt = at || 0;
+          if (be.markVisit) be.markVisit();
+        }).catch(function () {});
+        clearInterval(state.summaryBeat);
+        state.summaryBeat = setInterval(function () {
+          if (document.visibilityState !== 'hidden' && be.markVisit) be.markVisit();
+        }, 120000);
+        if (!state.summaryAwayWired) {
+          state.summaryAwayWired = true;
+          window.addEventListener('pagehide', function () {
+            if (state.backend && state.backend.markVisit) state.backend.markVisit();
+          });
+        }
       }
     }
-    if (be.onSummaries) {
+    /* a listener that ended in a refusal is replaced instead of kept: coming
+       back to the tab gets a fresh one, and so does the next room visit */
+    var stale = state.summaryUnsub && state.summaryUnsub.ok === false;
+    if (be.onSummaries && (!state.summaryUnsub || stale)) {
+      if (stale) { try { state.summaryUnsub(); } catch (e) {} }
       state.summaryUnsub = be.onSummaries(function (list) {
         state.summaries = list || [];
         paintSummarySide();
