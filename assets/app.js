@@ -5427,7 +5427,7 @@
         '<div class="modal-head"><h3>' + (on ? 'Change your PIN' : 'Set an app lock') + '</h3>' +
         '<button class="icon-btn" id="lkClose" aria-label="Close">✕</button></div>' +
         '<div class="modal-body">' +
-        '<p class="hint">4 to 6 digits. They are stored only as a scrambled hash on this device, and the lock asks for them when the app comes back after a few minutes away.</p>' +
+        '<p class="hint">Six digits. They are stored only as a scrambled hash on this device, and the lock asks for them when the app comes back after a few minutes away.</p>' +
         '<label for="lkPin1">PIN</label><input id="lkPin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="••••">' +
         '<label for="lkPin2">Repeat the PIN</label><input id="lkPin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="••••">' +
         '<p class="lock-err" id="lkErr" role="alert"></p>' +
@@ -5441,7 +5441,7 @@
       root.querySelector('#lkSave').addEventListener('click', function () {
         var p1 = root.querySelector('#lkPin1').value;
         var p2 = root.querySelector('#lkPin2').value;
-        if (!/^\d{4,6}$/.test(p1)) { err.textContent = 'Use 4 to 6 digits.'; return; }
+        if (!/^\d{6}$/.test(p1)) { err.textContent = 'Use six digits.'; return; }
         if (p1 !== p2) { err.textContent = 'The two PINs do not match.'; return; }
         Lock.enable(p1).then(function () {
           closeModal();

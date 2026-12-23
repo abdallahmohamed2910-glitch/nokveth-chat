@@ -2,7 +2,7 @@
  * ---------------------------------------------------------------------------
  * A local gate on this device, not a second password for the account:
  *
- *   • a PIN of 4–6 digits, stored only as a PBKDF2-SHA-256 hash with a random
+ *   • a PIN of six digits, stored only as a PBKDF2-SHA-256 hash with a random
  *     salt, so the digits themselves are never written anywhere
  *   • a fingerprint / face unlock through the platform authenticator, when the
  *     device has one (WebAuthn, local only, no server involved)
@@ -119,7 +119,7 @@
     enable: function (pin) {
       var self = this;
       pin = String(pin || '');
-      if (!/^\d{4,6}$/.test(pin)) return Promise.reject(new Error('Use 4 to 6 digits.'));
+      if (!/^\d{6}$/.test(pin)) return Promise.reject(new Error('Use six digits.'));
       var salt = b64(rand(16));
       return hashPin(pin, salt, ITER).then(function (hash) {
         var prev = read();
