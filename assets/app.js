@@ -7639,6 +7639,9 @@
       (parsePoll(m.text) ? pollHtml(m, 'room')
         : (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '')) +
       mediaHtml(m, m.media && m.media.url) +
+      /* a video link in a room gets the same play card the main room gives it:
+         without this a room could never start a watch at all */
+      (m.text && !parsePoll(m.text) ? ytCardHtml(m) : '') +
       '</div>' +
       (reactionHtml && !parsePoll(m.text) ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
       '</div>' + actions + '</article>';

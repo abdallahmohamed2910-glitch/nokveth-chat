@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v98';
+var CACHE = 'nokveth-shell-v99';
 /* the build number is written once, here: index.html asks for its assets with
    the same ?v= and this list precaches those same URLs, so the page and the
    precache can never drift apart, and a new build is a URL no cache answers */
