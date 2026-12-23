@@ -984,14 +984,59 @@
      that is words only (no enforced key) is listed the same way, because it is
      still what the plan says. The array is the fallback for a page whose table
      has not arrived. */
+  /* is the owner's table in hand? ready() means settings/plans has been read
+     (it may be an empty table, and then the list in the code is the truth). */
+  function plansTable() {
+    return !!(window.NokvethPlans && window.NokvethPlans.ready && window.NokvethPlans.ready() &&
+      window.NOKVETH_PLANS_CFG);
+  }
+
+  /* plans-owner.js publishes the table only when somebody calls init, and on a
+     cold page that script may not have run when the screen is opened. Wait for
+     it, publish the table once, and let the open screen redraw when it lands.
+     After about six seconds of nothing, stop waiting and let the list in the
+     code stand, so a broken script never leaves the screen spinning. */
+  function startPlansCfg() {
+    if (state.plansCfgWatching) return;
+    state.plansCfgWatching = true;
+    var tries = 0;
+    (function wait() {
+      if (plansTable()) return;
+      if (window.NokvethPlans) {
+        /* init once: each call re-reads settings/plans, and this loop runs
+           every 50ms until the table is in hand */
+        if (!state.plansInitDone) {
+          state.plansInitDone = true;
+          window.NokvethPlans.init({ backend: state.backend });
+        }
+        if (!state.ownerPlansHook) {
+          state.ownerPlansHook = true;
+          window.NokvethPlans.onCfg(function () {
+            if ($('#upScrim')) openUpgrade();
+          });
+        }
+      }
+      if (++tries > 120) { state.plansCfgDead = true; if ($('#upScrim')) openUpgrade(); return; }
+      setTimeout(wait, 50);
+    })();
+  }
+
   function configFeatures(tier, ar) {
     var c = window.NOKVETH_PLANS_CFG;
-    if (!c || !Array.isArray(c.rows) || !c.rows.length) return null;
+    /* the owner's "show this table on the upgrade screen" switch still rules:
+       off means he wants the list in the code, and he gets it */
+    if (!c || !c.showOnUpgrade || !Array.isArray(c.rows) || !c.rows.length) return null;
     var below = tier === 'pro' ? 'free' : tier === 'max' ? 'pro' : null;
     var out = [];
     c.rows.forEach(function (r) {
       if (!r || !r[tier]) return;
       if (below && r[below]) return;
+      /* the card is a promise the code has to keep: when the person reading it
+         is on Free and the app refuses them this key, the row does not go on the
+         Free card, whatever the table says. The refusal comes from their own
+         account record, the same one every lock in the app checks. */
+      if (tier === 'free' && r.k && myTier() === 'free' && state.me &&
+          state.me.perms && state.me.perms[r.k] === false) return;
       var label = ar ? (r.ar || r.en) : (r.en || r.ar);
       if (label) out.push(label);
     });
@@ -1012,16 +1057,20 @@
        shows: the words and the prices come from settings/plans, and the list
        stays the one below when he has not. It is still only what the plans
        say: the locks are in the code of each feature. */
-    if (window.NokvethPlans) {
-      window.NokvethPlans.init({ backend: state.backend });
-      if (!state.ownerPlansHook) {
-        state.ownerPlansHook = true;
-        window.NokvethPlans.onCfg(function () {
-          if ($('#upScrim')) openUpgrade(focusTier);
-        });
-      }
-    }
+    startPlansCfg();
     var root = $('#modalRoot');
+    if (!plansTable() && !state.plansCfgDead) {
+      var arWait = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
+      root.innerHTML =
+        '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal v2">' +
+        '<div class="modal-head"><h3>' + (arWait ? 'ترقية الخطة' : 'Upgrade your plan') + '</h3>' +
+        '<button class="icon-btn" id="upClose" aria-label="Close">\u2715</button></div>' +
+        '<div class="modal-body"><p class="plans-lead plans-wait">' +
+        (arWait ? 'بيحمّل الخطط…' : 'Loading the plans…') + '</p></div></div></div>';
+      $('#upClose').addEventListener('click', closeModal);
+      $('#upScrim').addEventListener('click', function (ev) { if (ev.target.id === 'upScrim') closeModal(); });
+      return;
+    }
     var mine = myTier();
     var ar = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
     function L(en, arabic) { return ar ? arabic : en; }
@@ -1039,6 +1088,11 @@
           : p.features.concat(p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []);
       var price = (own && own.price != null && own.price !== '') ? own.price : p.price;
       var per = (own && own.per) ? own.per : p.per;
+      /* "forever" and "a year" were English words on an Arabic card; a unit the
+         owner types himself is left exactly as he typed it */
+      var PER = { forever: ['للأبد', 'forever'], 'a year': ['في السنة', 'a year'],
+        'a month': ['في الشهر', 'a month'], year: ['في السنة', 'a year'], month: ['في الشهر', 'a month'] };
+      if (PER[per]) per = ar ? PER[per][0] : PER[per][1];
       /* Pro and Pro Max are built on the plan below them, so the card says so
          once instead of repeating the whole list */
       if (p.id === 'pro') feats.unshift(L('Everything in Free', 'كل اللي في Free'));

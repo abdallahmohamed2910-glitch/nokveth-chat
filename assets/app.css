@@ -42,3 +42,6 @@
 }
 .watch-bar.pinned.expanded .watch-stage,
 .watch-stage:fullscreen{width:100%;max-width:none;aspect-ratio:auto;margin:0}
+/* the plans screen: neutral ticks, and a calmer stack on a phone */
+.pcard-ic{background:var(--line-soft);color:var(--text-3)}
+@media (max-width:780px){.pcards{gap:10px}.pcard{padding:16px 14px 14px}}
