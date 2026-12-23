@@ -3564,16 +3564,6 @@
     if (watchState.probe) { try { watchState.probe.abort(); } catch (e) {} watchState.probe = null; }
   }
 
-  function reachable(url) {
-    if (!window.fetch) return Promise.resolve(true);
-    var ctl = window.AbortController ? new AbortController() : null;
-    watchState.probe = ctl;
-    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 3500);
-    return fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
-      .then(function () { clearTimeout(timer); return true; })
-      .catch(function () { clearTimeout(timer); return false; });
-  }
-
   /* the address a person should get when the frame cannot play: the page
      itself, not the embed we asked for */
   function entryOpenUrl(entry) {
@@ -3620,14 +3610,18 @@
      refusing us. */
   function armWatchdog(entry) {
     clearWatchdog();
+    /* A player that came up and is merely not playing yet is not stuck: it is
+       cued, waiting on a gesture, or slow. Only one that never reached ready at
+       all may be replaced, and only after twenty seconds, with a card that
+       names no cause. The no-cors probe that used to answer this question is
+       gone: a host that cannot be reached that way is not evidence that the
+       embed cannot play, and an album has no picture of its own to lose. */
     watchState.watchdog = setTimeout(function () {
-      if (watchState.actuallyPlaying) return;
+      watchState.watchdog = 0;
+      if (watchState.ready || watchState.actuallyPlaying) return;
       embedUnavailable(entry);
-    }, 5000);
-    if (navigator.onLine === false) { embedUnavailable(entry); return; }
-    reachable('https://' + String(entry.src || '').replace(/^https?:\/\//, '').split('/')[0] + '/').then(function (ok) {
-      if (!ok) embedUnavailable(entry);
-    });
+    }, 20000);
+    if (navigator.onLine === false) { embedUnavailable(entry); }
   }
 
   /* 101 and 150: the owner does not allow embedding. 100: gone or private.
