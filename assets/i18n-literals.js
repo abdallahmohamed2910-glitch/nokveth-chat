@@ -794,6 +794,7 @@
     'Pro accounts can make rooms.': 'حسابات برو هي اللي تعمل رومات.',
     // ---- private chats, the owner thread, menus
     'Photo': 'صورة',
+    'Poll': 'استطلاع',
     'File': 'ملف',
     'Burning message': 'رسالة محروقة',
     '+ New sticker': '+ ستيكر جديد',

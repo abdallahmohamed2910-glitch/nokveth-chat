@@ -5259,6 +5259,8 @@ body.gal-open { overflow: hidden; }
 .poll-q { font-size: 14px; font-weight: 650; color: var(--text); line-height: 1.4; }
 .poll-opts { display: flex; flex-direction: column; gap: 6px; }
 .poll-opt {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: auto 1fr auto;
   grid-template-areas: "face label count" "face who who";
@@ -5272,6 +5274,21 @@ body.gal-open { overflow: hidden; }
   color: var(--text-2);
   text-align: start;
 }
+/* the share of the vote, drawn behind the option: the width comes from the
+   message itself, so the tally reads at a glance */
+.poll-opt::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--share, 0%);
+  background: var(--accent);
+  opacity: .13;
+  pointer-events: none;
+  transition: width .28s ease;
+}
+.poll-opt > * { position: relative; }
+.poll-opt.mine::before { opacity: .22; }
 .poll-opt:hover { background: var(--hover); border-color: var(--line); }
 .poll-opt.mine { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); }
 .poll-opt .poll-face { grid-area: face; font-size: 17px; }
@@ -5279,15 +5296,18 @@ body.gal-open { overflow: hidden; }
 .poll-opt .poll-count { grid-area: count; font-size: 12px; font-weight: 700; color: var(--text-3); }
 .poll-opt.mine .poll-count { color: var(--accent); }
 .poll-opt .poll-who { grid-area: who; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poll-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.poll-total { font-size: 11.5px; font-weight: 700; color: var(--text-2); }
 .poll-hint { font-size: 11.5px; color: var(--text-3); }
 .poll-row { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; }
 .poll-row .poll-face { font-size: 16px; }
 .poll-input {
   flex: 1;
-  padding: 9px 11px;
+  min-width: 0;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--panel-2);
+  background: var(--bg-2);
   color: var(--text);
   font-size: 13.5px;
 }

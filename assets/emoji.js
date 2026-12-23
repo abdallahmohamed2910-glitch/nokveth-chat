@@ -352,15 +352,10 @@
   function unmountCell(el) {
     var key = el.getAttribute('data-e');
     if (el.getAttribute('data-a')) {
-      if (!live[key]) return;
-      delete live[key]; APNG_LIVE = Math.max(0, APNG_LIVE - 1);
-      var im = el.querySelector('img.emoji-apng');
-      if (im) {
-        var p2 = POS[key] || [0, 0];
-        var t2 = document.createElement('i');
-        t2.setAttribute('style', 'background-position:' + p2[0] + 'px ' + p2[1] + 'px');
-        im.parentNode.replaceChild(t2, im);
-      }
+      /* an animated tile is left mounted. Swapping it back to the still tile
+         every time the cell crosses the observer's edge threw the moving image
+         away and built a new one, and a new one starts at its first frame —
+         so a cell that sat near the edge looked frozen. Once mounted, it stays. */
       return;
     }
     var anim = live[key];

@@ -1627,8 +1627,9 @@
       if (m.deleted || same(m.author, mine)) return;
       /* a burning message never puts its words on a lock screen: the banner
          outlives the message, and the message is meant to disappear */
+      /* a poll reads as its question, not as the marker and the dashes */
       var dmBody = m.burn ? 'Burning message'
-        : (m.text || (m.media ? '[' + m.media.kind + ']' : 'New message'));
+        : (snippet(m.text, 160) || (m.media ? '[' + m.media.kind + ']' : 'New message'));
       if (m.text && mentionsMe(m.text)) rememberMention(m, 'dm', meta);
       alertIncoming(m.author, dmBody,
         { conv: meta.convId, uid: meta.uid, name: meta.name, id: m.id });
@@ -1646,7 +1647,7 @@
     /* a line that lands while the picture is up shows over the picture */
     watchMessageToast(msg);
     var body = msg.burn ? 'Burning message'
-      : (msg.text || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
+      : (snippet(msg.text, 160) || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
     alertIncoming(msg.author, body, { place: 'room', id: msg.id });
     var replied = msg.replyTo && same(msg.replyTo.author, state.me.name);
     if (mentioned) {
@@ -1971,7 +1972,13 @@
   }
 
   function snippet(text, limit) {
-    var clean = String(text || '').replace(/\s+/g, ' ').trim();
+    /* a poll is stored as a marked line list; every preview of it (the room
+       list, the private list, a reply quote) reads as the question instead of
+       the marker and the dashes */
+    var raw = String(text || '');
+    var poll = parsePoll(raw);
+    var clean = (poll ? (ar() ? 'استطلاع: ' : 'Poll: ') + poll.question : raw)
+      .replace(/\s+/g, ' ').trim();
     if (!clean) return '';
     return clean.length > (limit || 90) ? clean.slice(0, limit || 90) + '…' : clean;
   }
@@ -2244,6 +2251,18 @@
     return found ? found.name : '';
   }
 
+  /* the names under a poll option: only the ones the page can actually name.
+     A uid that no longer resolves to an account is left out rather than shown
+     as a string of letters, and the count beside it stays the truth. */
+  function pollVoterNames(list) {
+    return (list || []).map(function (entry) {
+      var byUid = nameForUid(entry);
+      if (byUid) return byUid;
+      var byName = state.accounts.filter(function (acc) { return same(acc.name, entry); })[0];
+      return byName ? byName.name : '';
+    }).filter(Boolean);
+  }
+
   function reactorNames(list) {
     return (list || []).map(function (entry) {
       var byUid = nameForUid(entry);
@@ -2367,10 +2386,17 @@
     return { question: question, options: options };
   }
 
+  /* A vote is kept as the voter's uid in the main room and as the voter's name
+     in a room's own messages, so both spellings of "me" are checked. Without
+     the uid the card cannot tell that you already voted, and a second tap on
+     another option would add a second vote instead of moving the one you have. */
   function pollVoteOf(reactions, who) {
     var found = -1;
+    var uid = (state.me && state.me.uid) || '';
     EMOJIS.forEach(function (e, i) {
-      if ((reactions[e] || []).some(function (n) { return same(n, who); })) found = i;
+      if ((reactions[e] || []).some(function (n) {
+        return same(n, who) || (uid && same(n, uid));
+      })) found = i;
     });
     return found;
   }
@@ -2381,24 +2407,34 @@
     var me = (state.me && state.me.name) || '';
     var reactions = msg.reactions || {};
     var mine = pollVoteOf(reactions, me);
+    var total = 0;
+    poll.options.forEach(function (label, i) { total += (reactions[EMOJIS[i]] || []).length; });
     var rows = poll.options.map(function (label, i) {
       var emoji = EMOJIS[i];
       var voters = reactions[emoji] || [];
       var isMine = i === mine;
+      /* the bar behind each option is that option's share of the votes, so the
+         result reads at a glance without counting numbers */
+      var share = total ? Math.round(voters.length * 100 / total) : 0;
       return '<button type="button" class="poll-opt' + (isMine ? ' mine' : '') + '"' +
           ' data-poll="' + i + '" data-id="' + esc(msg.id) + '" data-place="' + esc(place) + '"' +
+          ' style="--share:' + share + '%"' +
           ' aria-pressed="' + (isMine ? 'true' : 'false') + '">' +
         '<span class="poll-face" aria-hidden="true">' + esc(emoji) + '</span>' +
         '<span class="poll-label">' + esc(label) + '</span>' +
         '<span class="poll-count">' + voters.length + '</span>' +
-        '<span class="poll-who">' + (voters.length ? esc(reactorNames(voters).join(' · ')) : '') + '</span>' +
+        '<span class="poll-who">' + (voters.length ? esc(pollVoterNames(voters).join(' · ')) : '') + '</span>' +
       '</button>';
     }).join('');
+    var tally = total
+      ? (ar() ? (total === 1 ? 'صوت واحد' : total + ' أصوات') : (total === 1 ? '1 vote' : total + ' votes'))
+      : (ar() ? 'لسه محدش صوّت' : 'No votes yet');
     return '<div class="poll" data-id="' + esc(msg.id) + '">' +
       '<div class="poll-q">' + esc(poll.question) + '</div>' +
       '<div class="poll-opts">' + rows + '</div>' +
-      '<div class="poll-hint">' + (ar() ? 'اضغط على اختيارك. تقدر تغيّره وقت ما تحب.'
-        : 'Tap an option to vote. You can change it any time.') + '</div>' +
+      '<div class="poll-foot"><span class="poll-total">' + esc(tally) + '</span>' +
+        '<span class="poll-hint">' + (ar() ? 'دوس على اختيارك، وتقدر تغيّره' : 'Tap an option, and you can change it') + '</span>' +
+      '</div>' +
     '</div>';
   }
 
