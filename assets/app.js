@@ -5376,13 +5376,16 @@
     return state.lastVisitAt || (Date.now() - 24 * 3600 * 1000);
   }
 
-  /* what the recap is about: the private chat that is open, or the room */
+  /* what the recap is about. The room is what the server can read today; a
+     private chat needs the /summary route to take a conversation id, and until
+     that is deployed the page says so instead of handing back a recap of the
+     room under the name of the chat. */
   function summaryTarget() {
     var dm = state.dm;
     if (dm && dm.open && !dm.summary && dm.convId) {
-      return { conv: dm.convId, label: dm.name || T('المحادثة', 'this chat'), dm: true };
+      return { conv: '', label: T('الروم', 'the room'), dm: false, wanted: dm.name || '' };
     }
-    return { conv: '', label: T('الروم', 'the room'), dm: false };
+    return { conv: '', label: T('الروم', 'the room'), dm: false, wanted: '' };
   }
 
   /* Arabic counts a noun differently at 1, 2, 3-10 and 11+, and "من 3 ساعة"
@@ -5454,6 +5457,10 @@
         (target.dm ? T('لخّص «' + target.label + '»', 'Summarise “' + target.label + '”') : T('لخّص اللي اتقال', 'Summarise the room')) + '</h3>' +
         '<button class="icon-btn" id="sumClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
+        (target.wanted
+          ? '<p class="hint sum-note">' + T('ملخص المحادثة الخاصة لسه مش متفعّل على السيرفر، فالملخص ده للروم.',
+              'A recap of a private chat is not switched on at the server yet, so this one is the room.') + '</p>'
+          : '') +
         '<p class="sum-when">' + (target.dm
           ? T('آخر 24 ساعة من «' + target.label + '». ', 'The last 24 hours of “' + target.label + '”. ')
           : T('آخر زيارة ليك ', 'Your last visit was ')) +
@@ -6086,7 +6093,11 @@
       }).join('');
     }).catch(function (err) {
       var code = (err && (err.code || err.message)) || '';
-      box.innerHTML = searchModeNote('smart') + '<div class="search-empty">' + esc(summaryErrorText(code)) + '</div>';
+      var why = (code === 'not_found' || code === 'ask_key_missing')
+        ? T('البحث بالفهم محتاج تحديث على السيرفر لسه مش متنشر. البحث بالكلمات شغال دلوقتي.',
+            'Smart search needs a server update that is not deployed yet. Keyword search works now.')
+        : summaryErrorText(code);
+      box.innerHTML = searchModeNote('smart') + '<div class="search-empty">' + esc(why) + '</div>';
     });
   }
 
