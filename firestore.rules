@@ -1371,7 +1371,7 @@ service cloud.firestore {
           && (!('scores' in st) || st.scores.size() <= 8)
           && (!('picks' in st) || st.picks.size() <= 20)
           && (!('rounds' in st) || st.rounds.size() <= 50)
-          && (!('last' in st) || st.last.size() <= 20);
+          && (!('last' in st) || st.last == null || st.last is int || st.last is float || st.last.size() <= 20);
       }
       function kindOk(k) {
         return k in ['tictactoe', 'connect4', 'memory', 'rps', 'rpslive', 'domino', 'cards'];
