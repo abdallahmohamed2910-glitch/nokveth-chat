@@ -1472,7 +1472,11 @@ service cloud.firestore {
     // a heartbeat may be written and cleared, but only ever by its own account.
     // The delete clause is separate because a delete carries no request data.
     match /presence/{uid} {
-      allow read: if member() && (!acct(uid).get('guest', false) || isOwner());
+      /* a get() on a path built from the {uid} wildcard cannot be evaluated
+         for a list, so the whole presence list was refused to every member and
+         nobody could see who was online. member() already leaves guests out,
+         and a guest never writes a presence document of its own. */
+      allow read: if member();
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'ts'])
         && request.resource.data.name == myName();
