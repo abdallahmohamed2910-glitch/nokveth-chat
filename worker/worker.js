@@ -319,7 +319,7 @@ async function planFor(env, kind, body, uid, token) {
       topic: 'dm-' + body.convId
     };
   }
-  if (kind === 'general') {
+  if (kind === 'general' || kind === 'mention') {
     /* a removed account keeps its Firebase login, so a valid token is not the
        same thing as a live member. The broadcast is the one path that reaches
        everybody, so it asks the profile itself: no profile, or a guest, and
@@ -330,14 +330,21 @@ async function planFor(env, kind, body, uid, token) {
     if (!msg || msg.data.uid !== uid) throw new HttpError(403, 'not_your_message');
     if (!justHappened(msg.data)) throw new HttpError(409, 'stale_message');
     const members = await fsList(env, 'members', token);
-    const to = members.concat([c.OWNER_UID]).filter((m) => m && m !== uid);
+    const everyone = members.concat([c.OWNER_UID]).filter((m) => m && m !== uid);
+    /* a line that names somebody is delivered to the people it names, and to
+       nobody else: the client never chooses a recipient, it only says which
+       names were in the words, and the member list says who may be woken */
+    const named = Array.isArray(body.to)
+      ? body.to.map(String).filter((u) => everyone.includes(u))
+      : [];
+    const to = named.length ? Array.from(new Set(named)) : (kind === 'mention' ? [] : everyone);
     return {
       to,
       title: nameOf(msg.data),
       body: previewOf(msg.data, body.lang),
-      data: { id: body.msgId },
-      urgency: 'normal',
-      topic: 'room-general'
+      data: named.length ? { id: body.msgId, mention: '1' } : { id: body.msgId },
+      urgency: named.length ? 'high' : 'normal',
+      topic: named.length ? 'mention-' + String(body.msgId) : 'room-general'
     };
   }
   if (kind === 'room') {
@@ -345,8 +352,12 @@ async function planFor(env, kind, body, uid, token) {
     if (!room || !Array.isArray(room.data.members) || !room.data.members.includes(uid)) throw new HttpError(403, 'not_a_member');
     const msg = await fsGet(env, 'rooms/' + encodeURIComponent(body.roomId) + '/messages/' + encodeURIComponent(body.msgId), token);
     if (!msg || msg.data.uid !== uid) throw new HttpError(403, 'not_your_message');
+    /* the same rule inside a user room: a named person, or the whole room */
+    const roomNamed = Array.isArray(body.to)
+      ? body.to.map(String).filter((m) => room.data.members.includes(m) && m !== uid)
+      : [];
     return {
-      to: room.data.members.filter((m) => m && m !== uid),
+      to: roomNamed.length ? Array.from(new Set(roomNamed)) : room.data.members.filter((m) => m && m !== uid),
       title: nameOf(msg.data),
       body: previewOf(msg.data, body.lang),
       data: { id: body.msgId, room: body.roomId },

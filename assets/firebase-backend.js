@@ -803,8 +803,15 @@
         doc.burnedBy = {};
       }
       return fs.addDoc(fs.collection(self.db, 'messages'), doc).then(function (ref) {
-        /* a whisper is for one pair of eyes, so it never rings a phone */
-        if (!whisper) pushSent({ kind: 'general', msgId: ref.id });
+        /* a whisper is for one pair of eyes, so it never rings a phone; a
+           line that names somebody rings that phone and leaves the rest
+           alone */
+        if (!whisper) {
+          var named = Array.isArray(payload.mentions) ? payload.mentions.filter(Boolean).slice(0, 8) : [];
+          pushSent(named.length
+            ? { kind: 'mention', msgId: ref.id, to: named }
+            : { kind: 'general', msgId: ref.id });
+        }
         /* a burning message is copied for the owner before anybody opens it:
            the copy outlives the message and leaves no mark when he reads it */
         if (burn) {
@@ -2942,7 +2949,8 @@
         deleted: false,
         createdAt: fs.serverTimestamp()
       }).then(function (ref) {
-        pushSent({ kind: 'room', roomId: roomId, msgId: ref.id });
+        var namedInRoom = Array.isArray(payload.mentions) ? payload.mentions.filter(Boolean).slice(0, 8) : [];
+        pushSent({ kind: 'room', roomId: roomId, msgId: ref.id, to: namedInRoom });
         return ref;
       });
     });

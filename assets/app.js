@@ -1521,6 +1521,7 @@
          outlives the message, and the message is meant to disappear */
       var dmBody = m.burn ? 'Burning message'
         : (m.text || (m.media ? '[' + m.media.kind + ']' : 'New message'));
+      if (m.text && mentionsMe(m.text)) rememberMention(m, 'dm', meta);
       alertIncoming(m.author, dmBody,
         { conv: meta.convId, uid: meta.uid, name: meta.name, id: m.id });
     });
@@ -1528,11 +1529,15 @@
 
   function notifyFor(msg) {
     if (!state.me || same(msg.author, state.me.name) || msg.deleted) return;
+    var text = msg.text || '';
+    var mentioned = mentionsMe(text);
+    /* a line that names somebody belongs to that person: every other phone
+       stays quiet for it, which is the whole point of the @ */
+    if (mentionUids(text).length && !mentioned) return;
+    if (mentioned) rememberMention(msg, 'room');
     var body = msg.burn ? 'Burning message'
       : (msg.text || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
     alertIncoming(msg.author, body, { place: 'room', id: msg.id });
-    var text = msg.text || '';
-    var mentioned = new RegExp('@' + escRe(state.me.name) + '\\b', 'i').test(text);
     var replied = msg.replyTo && same(msg.replyTo.author, state.me.name);
     if (mentioned) {
       toast('<strong>' + esc(msg.author) + '</strong> mentioned you', 'View', function () { scrollToMessage(msg.id); });
@@ -1701,6 +1706,153 @@
       });
     });
     return html;
+  }
+
+  /* who a line names. The highlight and the notification must agree, so both
+     ask the same question of the same list of names. */
+  function mentionUids(text) {
+    var body = String(text || '');
+    if (body.indexOf('@') === -1) return [];
+    var me = state.me && state.me.uid;
+    var out = [];
+    (state.accounts || []).forEach(function (acc) {
+      if (!acc || !acc.uid || !acc.name || acc.uid === me) return;
+      if (out.indexOf(acc.uid) !== -1) return;
+      if (new RegExp('(^|[^\\w@])@' + escRe(acc.name) + '(?![\\w])', 'i').test(body)) out.push(acc.uid);
+    });
+    return out;
+  }
+
+  function mentionsMe(text) {
+    if (!state.me || !state.me.name) return false;
+    return new RegExp('(^|[^\\w@])@' + escRe(state.me.name) + '(?![\\w])', 'i').test(String(text || ''));
+  }
+
+  /* ---------------- what named me ---------------- */
+
+  /* The last hundred lines that named me, kept on this device. A mention is a
+     word in the text, not a field on the message, so nothing new is stored on
+     the server and the rules did not have to change for it. */
+  var MENTION_KEY = 'nokveth.mentions';
+  var MENTION_SEEN = 'nokveth.mentions.seen';
+  var MENTION_MAX = 100;
+
+  function mentionLog() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(MENTION_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) { return []; }
+  }
+
+  function mentionSave(list) {
+    try { localStorage.setItem(MENTION_KEY, JSON.stringify(list.slice(0, MENTION_MAX))); } catch (e) {}
+    paintMentionBadge();
+  }
+
+  function rememberMention(msg, place, meta) {
+    if (!msg || !msg.id) return;
+    var list = mentionLog();
+    for (var i = 0; i < list.length; i++) if (list[i].id === msg.id) return;
+    list.unshift({
+      id: msg.id,
+      author: msg.author || '',
+      text: snippet(msg.text, 160),
+      at: msg.at || msg.createdAt || Date.now(),
+      place: place || 'room',
+      conv: (meta && meta.convId) || '',
+      uid: (meta && meta.uid) || '',
+      name: (meta && meta.name) || ''
+    });
+    mentionSave(list);
+  }
+
+  function mentionUnread() {
+    var seen = 0;
+    try { seen = Number(localStorage.getItem(MENTION_SEEN) || 0) || 0; } catch (e) {}
+    return mentionLog().filter(function (r) { return (r.at || 0) > seen; }).length;
+  }
+
+  function paintMentionBadge() {
+    var btn = $('#mentionsBtn');
+    if (!btn) return;
+    var n = mentionUnread();
+    btn.classList.toggle('has-new', n > 0);
+    btn.setAttribute('data-count', n > 9 ? '9+' : String(n));
+  }
+
+  function mentionWhen(at) {
+    var d = new Date(at || Date.now());
+    var today = new Date();
+    var sameDay = d.toDateString() === today.toDateString();
+    try {
+      return d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' }) +
+        (sameDay ? '' : ' · ' + d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' }));
+    } catch (e) { return ''; }
+  }
+
+  /* the index fills itself as lines arrive; this also reads what is already on
+     screen, so the list is not empty the first time it is opened */
+  function seedMentions() {
+    var list = mentionLog();
+    var have = {};
+    list.forEach(function (r) { if (r && r.id) have[r.id] = true; });
+    var me = (state.me && state.me.name) || '';
+    var added = 0;
+    var take = function (msgs, place, meta) {
+      (msgs || []).forEach(function (m) {
+        if (!m || m.deleted || !m.id || have[m.id] || !m.text) return;
+        if (same(m.author, me) || !mentionsMe(m.text)) return;
+        have[m.id] = true;
+        list.push({
+          id: m.id, author: m.author || '', text: snippet(m.text, 160),
+          at: m.at || m.createdAt || Date.now(), place: place,
+          conv: (meta && meta.convId) || '', uid: (meta && meta.uid) || '', name: (meta && meta.name) || ''
+        });
+        added++;
+      });
+    };
+    take(state.messages, 'room');
+    if (state.dm && state.dm.open) {
+      take(state.dm.messages, 'dm', { convId: state.dm.convId, uid: state.dm.uid, name: state.dm.name });
+    }
+    if (!added) return;
+    list.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    mentionSave(list);
+  }
+
+  function openMentions() {
+    seedMentions();
+    var rows = mentionLog();
+    try { localStorage.setItem(MENTION_SEEN, String(Date.now())); } catch (e) {}
+    paintMentionBadge();
+    var root = $('#modalRoot');
+    root.innerHTML =
+      '<div class="modal-scrim" id="mntScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>' + (ar() ? 'اللي عملوا لك إشارة' : 'Mentions') + '</h3>' +
+      '<button class="icon-btn" id="mntClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body">' +
+      (rows.length ? rows.map(function (r) {
+        return '<button type="button" class="mention-row" data-id="' + esc(r.id) + '" data-place="' + esc(r.place) + '"' +
+          ' data-conv="' + esc(r.conv || '') + '" data-uid="' + esc(r.uid || '') + '" data-name="' + esc(r.name || '') + '">' +
+          '<span class="mention-who">' + esc(r.author || '?') + '</span>' +
+          '<span class="mention-what">' + esc(r.text || '') + '</span>' +
+          '<span class="mention-when">' + esc(mentionWhen(r.at)) + '</span>' +
+        '</button>';
+      }).join('') : '<p class="hint">' + (ar() ? 'مفيش إشارات لسه.' : 'No mentions yet.') + '</p>') +
+      '</div></div></div>';
+    root.hidden = false;
+    var close = function () { root.hidden = true; root.innerHTML = ''; };
+    $('#mntClose').addEventListener('click', close);
+    $('#mntScrim').addEventListener('click', function (ev) { if (ev.target.id === 'mntScrim') close(); });
+    $$('.mention-row', root).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-id');
+        var place = btn.getAttribute('data-place');
+        close();
+        if (place === 'dm') openDmAndJump(btn.getAttribute('data-conv'), btn.getAttribute('data-uid'), btn.getAttribute('data-name'), id);
+        else scrollToMessage(id);
+      });
+    });
   }
 
   function snippet(text, limit) {
@@ -2663,6 +2815,7 @@
     state.backend.sendMessage({
       text: text,
       media: media,
+      mentions: mentionUids(text),
       replyTo: reply,
       whisper: whisper ? { uid: whisper.uid, name: whisper.name } : null,
       burn: burn,
@@ -4523,6 +4676,8 @@
       setBurnDm(!state.burnDm);
     });
     $('#searchBtn').addEventListener('click', function () { toggleSearch(); });
+    var mentionsBtn = $('#mentionsBtn');
+    if (mentionsBtn) mentionsBtn.addEventListener('click', openMentions);
     $('#searchClose').addEventListener('click', function () { toggleSearch(false); });
     $('#searchInput').addEventListener('input', function (ev) {
       var value = ev.target.value;
@@ -4801,6 +4956,7 @@
       maybeMention();
     });
     input.addEventListener('keydown', function (e) {
+      if (mentionKey(e, input, $('#mentionMenu'))) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
@@ -4836,7 +4992,11 @@
     });
     document.addEventListener('click', function (ev) {
       if (!ev.target.closest('.attach-wrap')) $('#attachMenu').hidden = true;
-      if (!ev.target.closest('.input-wrap')) $('#mentionMenu').hidden = true;
+      if (!ev.target.closest('.input-wrap')) {
+        $('#mentionMenu').hidden = true;
+        var roomMenu = $('#roomMentionMenu');
+        if (roomMenu) roomMenu.hidden = true;
+      }
     });
     $$('#attachMenu button').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -5232,30 +5392,80 @@
 
   /* ---------------- @mention menu ---------------- */
 
-  function maybeMention() {
-    var input = $('#input');
-    var menu = $('#mentionMenu');
-    var caret = input.selectionStart;
+  /* the names a composer offers: the people in the room when a room is being
+     typed in, everybody otherwise, never the owner and never me */
+  function mentionNames(input) {
+    var me = (state.me && state.me.name) || '';
+    var pool = state.accounts || [];
+    if (input && input.id === 'roomInput' && state.room.open) {
+      var members = (state.room.data && state.room.data.members) || [];
+      pool = pool.filter(function (a) { return members.indexOf(a.uid) !== -1; });
+    }
+    return Array.from(new Set(pool
+      .filter(function (a) { return a && a.name && !isOwnerName(a.name) && !same(a.name, me); })
+      .map(function (a) { return a.name; })));
+  }
+
+  function mentionMenuOpen(menu) {
+    return !!(menu && !menu.hidden && menu.__names && menu.__names.length);
+  }
+
+  function pickMention(input, menu, name) {
+    if (!name) return false;
+    var caret = input.selectionStart || 0;
+    var before = input.value.slice(0, caret);
+    var replaced = before.replace(/@([\p{L}\p{N}._-]*)$/u, '@' + name + ' ');
+    input.value = replaced + input.value.slice(caret);
+    menu.hidden = true;
+    try { input.setSelectionRange(replaced.length, replaced.length); } catch (e) {}
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+
+  /* arrows move, Enter or Tab takes the name, Escape leaves it alone. Enter
+     has to be caught here, or it would send "@ro" instead of naming the person */
+  function mentionKey(ev, input, menu) {
+    if (!mentionMenuOpen(menu)) return false;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      var n = menu.__names.length;
+      menu.__index = (menu.__index + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n;
+      $$('button', menu).forEach(function (b, i) { b.classList.toggle('active', i === menu.__index); });
+      return true;
+    }
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      ev.preventDefault();
+      return pickMention(input, menu, menu.__names[menu.__index]);
+    }
+    if (ev.key === 'Escape') { ev.preventDefault(); menu.hidden = true; return true; }
+    return false;
+  }
+
+  function maybeMention(input, menu) {
+    input = input || $('#input');
+    menu = menu || $('#mentionMenu');
+    if (!input || !menu) return;
+    var caret = input.selectionStart || 0;
     var before = input.value.slice(0, caret);
     var match = /@([\p{L}\p{N}._-]*)$/u.exec(before);
     if (!match) { menu.hidden = true; return; }
     var query = match[1].toLowerCase();
-    var names = Array.from(new Set(state.accounts
-      .filter(function (a) { return !isOwnerName(a.name); })
-      .map(function (a) { return a.name; })));
-    var hits = names.filter(function (n) { return n.toLowerCase().indexOf(query) === 0; }).slice(0, 6);
+    var hits = mentionNames(input).filter(function (n) { return n.toLowerCase().indexOf(query) === 0; }).slice(0, 6);
     if (!hits.length) { menu.hidden = true; return; }
-    menu.innerHTML = hits.map(function (n) {
-      return '<button type="button" data-name="' + esc(n) + '">' + avatarTag(n) + esc(n) + '</button>';
+    menu.innerHTML = hits.map(function (n, i) {
+      return '<button type="button" class="' + (i === 0 ? 'active' : '') + '" data-name="' + esc(n) + '">' + avatarTag(n) + esc(n) + '</button>';
     }).join('');
+    menu.__names = hits;
+    menu.__index = 0;
     menu.hidden = false;
-    $$('button', menu).forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var name = btn.getAttribute('data-name');
-        input.value = before.replace(/@[\p{L}\p{N}._-]*$/u, '@' + name + ' ') + input.value.slice(caret);
-        menu.hidden = true;
-        input.focus();
+    $$('button', menu).forEach(function (btn, i) {
+      btn.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+      btn.addEventListener('mouseenter', function () {
+        menu.__index = i;
+        $$('button', menu).forEach(function (b, k) { b.classList.toggle('active', k === i); });
       });
+      btn.addEventListener('click', function () { pickMention(input, menu, btn.getAttribute('data-name')); });
     });
   }
 
@@ -5468,7 +5678,7 @@
     if (!text && !media) return;
     var reply = state.room.replyTo ? { id: state.room.replyTo.id, author: state.room.replyTo.author, text: snippet(state.room.replyTo.text, 120) } : null;
     $('#roomSend').disabled = true;
-    state.backend.sendRoomMessage(state.room.id, { text: text, media: media, replyTo: reply }).then(function () {
+    state.backend.sendRoomMessage(state.room.id, { text: text, media: media, replyTo: reply, mentions: mentionUids(text) }).then(function () {
       input.value = '';
       state.room.pending = null;
       state.room.replyTo = null;
@@ -5880,7 +6090,11 @@
       $('#roomReplyBar').hidden = true;
     });
     $('#roomComposer').addEventListener('submit', function (ev) { ev.preventDefault(); roomSend(); });
+    $('#roomInput').addEventListener('input', function () {
+      maybeMention($('#roomInput'), $('#roomMentionMenu'));
+    });
     $('#roomInput').addEventListener('keydown', function (ev) {
+      if (mentionKey(ev, $('#roomInput'), $('#roomMentionMenu'))) return;
       if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); roomSend(); }
     });
     $('#roomAttach').addEventListener('click', function () {

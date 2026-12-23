@@ -5135,3 +5135,42 @@ body.gal-open { overflow: hidden; }
 /* V50 — the row of faces above the composer is gone: who is online lives
    in the member list, and only there. */
 .presence-bar { display: none !important; }
+
+/* ---------- mentions ---------------------------------------------------- */
+
+/* the button in the header carries how many lines named me since I last
+   looked, and nothing once I have */
+#mentionsBtn { position: relative; }
+#mentionsBtn.has-new::after {
+  content: attr(data-count);
+  position: absolute;
+  top: -4px;
+  inset-inline-end: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* one line per mention: who, what was said, and when */
+.mention-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  text-align: start;
+  color: var(--text-2);
+}
+.mention-row:hover, .mention-row:focus-visible { background: var(--hover); }
+.mention-row .mention-who { font-size: 13px; font-weight: 650; color: var(--text); }
+.mention-row .mention-what { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-row .mention-when { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
