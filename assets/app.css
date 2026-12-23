@@ -73,3 +73,6 @@
    them, so for those two it draws as an ordinary message carrying one quiet
    line saying what it is; the sealed and burned cards keep .burn-note */
 .burn-line{color:var(--text-3);font-size:12.5px;font-style:italic;margin-bottom:3px}
+/* the score in a solo game carries its own label */
+.g-score-wrap{display:inline-flex;align-items:baseline;gap:6px}
+.g-score-label{font-size:11.5px;font-weight:600;color:var(--text-3)}

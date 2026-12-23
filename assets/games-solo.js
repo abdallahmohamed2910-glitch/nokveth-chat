@@ -1,1 +1,1969 @@
-!function(){"use strict";var t=window.NokvethGames._internal,e=t.SOLO,n=t.esc,r=t.t,a=t.shell,o=t.onClose;function i(t,e){return'<div class="'+t+'" role="grid" aria-label="'+n(e)+'"></div>'}function l(t){return'<p class="g-hint">'+n(t)+"</p>"}function u(t){return'<div class="g-top"><span class="g-score" id="gScore">'+(t||"")+'</span><button type="button" class="g-btn" id="gAgain">'+n(r("New game"))+"</button></div>"}function c(t,e){var n=e.querySelector("#gAgain");n&&n.addEventListener("click",t)}function s(n){return t.close(),e[n.id](n)}function d(t){var e=0;try{e=Number(localStorage.getItem("nokveth.games.best."+t))||0}catch(t){}return e}function f(t,e){try{localStorage.setItem("nokveth.games.best."+t,String(e))}catch(t){}}function g(t){var e=window.NOKVETH_LITERALS||{};return window.NokvethI18n&&"ar"===window.NokvethI18n.lang()&&e[t]?e[t]:r(t)}e.g2048=function(t){for(var e=a(r(t.name),u("0")+i("g-2048",r("2048 board"))+l(r("Arrow keys or the buttons below"))+'<div class="g-dpad"><button type="button" data-dir="up" aria-label="'+n(r("Up"))+'">^</button><div><button type="button" data-dir="left" aria-label="'+n(r("Left"))+'">&lt;</button><button type="button" data-dir="down" aria-label="'+n(r("Down"))+'">v</button><button type="button" data-dir="right" aria-label="'+n(r("Right"))+'">&gt;</button></div></div>'),s=e.querySelector(".g-2048"),g=e.querySelector("#gScore"),v=[],h=0;h<16;h++){var p=document.createElement("div");p.className="g-cell",s.appendChild(p),v.push(p)}var m,y,b=!1;function w(){for(var t=[],e=0;e<16;e++)m[e]||t.push(e);t.length&&(m[t[Math.floor(Math.random()*t.length)]]=Math.random()<.9?2:4)}function x(){for(var t=0;t<16;t++){var e=m[t];v[t].textContent=e||"",v[t].setAttribute("data-v",e?e>2048?"2048":e:"0")}g.textContent=b?y+" - "+r("Game over"):String(y)}function q(){m=new Array(16).fill(0),y=0,b=!1,w(),w(),x()}function S(t){if(!b){for(var e=!1,n=0;n<4;n++){var r,a,o=[];for(a=0;a<4;a++)r="left"===t?4*n+a:"right"===t?4*n+(3-a):"up"===t?4*a+n:4*(3-a)+n,o.push(r);for(var i=o.map(function(t){return m[t]}).filter(Boolean),l=[],u=0;u<i.length;u++)i[u]===i[u+1]?(l.push(2*i[u]),y+=2*i[u],u++):l.push(i[u]);for(;l.length<4;)l.push(0);o.forEach(function(t,n){m[t]!==l[n]&&(e=!0),m[t]=l[n]})}e&&(w(),function(){for(var t=0;t<16;t++){if(!m[t])return!1;if(t%4<3&&m[t]===m[t+1])return!1;if(t<12&&m[t]===m[t+4])return!1}return!0}()&&(b=!0,f("2048",Math.max(d("2048"),y))),x())}}function M(t){var e={ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down"};e[t.key]&&(t.preventDefault(),S(e[t.key]))}return document.addEventListener("keydown",M),o(function(){document.removeEventListener("keydown",M)}),e.querySelectorAll("[data-dir]").forEach(function(t){t.addEventListener("click",function(){S(t.getAttribute("data-dir"))})}),c(q,e),q(),e},e.snake=function(t){for(var e=15,n=a(r(t.name),u("0")+i("g-snake",r("Snake board"))+l(r("Arrow keys to steer"))),s=n.querySelector(".g-snake"),g=n.querySelector("#gScore"),v=[],h=0;h<225;h++){var p=document.createElement("div");s.appendChild(p),v.push(p)}var m,y,b,w,x=null;function q(){for(var t=[],n=0;n<e;n++)for(var r=0;r<e;r++)m.some(function(t){return t.x===r&&t.y===n})||t.push({x:r,y:n});b=t.length?t[Math.floor(Math.random()*t.length)]:{x:0,y:0}}function S(){v.forEach(function(t){t.className="g-cell"}),b&&(v[b.y*e+b.x].className="g-cell food"),m.forEach(function(t,n){v[t.y*e+t.x].className="g-cell body"+(0===n?" head":"")}),g.textContent=w?m.length-1+" - "+r("Game over"):String(m.length-1)}function M(){if(!w){var t={x:m[0].x+y.x,y:m[0].y+y.y};if(t.x<0||t.y<0||t.x>=e||t.y>=e||m.some(function(e){return e.x===t.x&&e.y===t.y}))return w=!0,clearInterval(x),x=null,f("snake",Math.max(d("snake"),m.length-1)),void S();m.unshift(t),t.x===b.x&&t.y===b.y?q():m.pop(),S()}}function k(){m=[{x:7,y:7}],y={x:1,y:0},w=!1,q(),S(),clearInterval(x),x=setInterval(M,150)}function C(t){var e={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[t.key];e&&(t.preventDefault(),e[0]===-y.x&&e[1]===-y.y||(y={x:e[0],y:e[1]}))}return document.addEventListener("keydown",C),o(function(){clearInterval(x),x=null,document.removeEventListener("keydown",C)}),c(k,n),k(),n};var v=[["مفتاح","بتفتح بيه الباب"],["شمس","بتطلع الصبح"],["قهوة","مشروب الصبح"],["كتاب","بتقرا فيه"],["بحر","مياه كتير"],["قمر","بيبان بالليل"],["ساعة","بتقيس الوقت"],["مدرسة","بتروحها"],["صديق","حد بتحبه"],["مطبخ","بتطبخ فيه"],["سيارة","بتسوقها"],["نافذة","بتطل منها"],["تليفون","بتكلم بيه"],["شجرة","بتدّي ظل"],["سحابة","بتمشي في السما"],["ملح","بيتحط في الأكل"],["جزيرة","أرض حواليها مياه"],["قلم","بتكتب بيه"],["مدينة","مكان كبير فيه ناس كتير"],["فراولة","فاكهة حمرا"],["نجمة","بتلمع في السما بالليل"],["سكين","بتقطع بيه"]],h="ابتثجحخدذرزسشصضطظعغفقكلمنهويةىءأإآؤئ".split("");e.hangman=function(t){var e=v[Math.floor(Math.random()*v.length)],o=e[0],i=e[1],d={},f=0,p=!1,m=a(r(t.name),u("")+l(g("Hint")+": "+i)+'<div class="g-word" id="gWord" aria-live="polite"></div><div class="g-lives" id="gLives"></div><div class="g-keys" id="gKeys">'+h.map(function(t){return'<button type="button" class="g-key" data-l="'+t+'">'+t+"</button>"}).join("")+"</div>"),y=m.querySelector("#gWord"),b=m.querySelector("#gLives"),w=m.querySelector("#gKeys");function x(){y.innerHTML=o.split("").map(function(t){return'<span class="g-letter">'+(d[t]?n(t):"")+"</span>"}).join(""),b.innerHTML=new Array(6).fill(0).map(function(t,e){return'<span class="g-heart'+(e<6-f?" on":"")+'">♥</span>'}).join(""),o.split("").every(function(t){return d[t]})?(p=!0,y.setAttribute("data-end",g("You won"))):f>=6&&(p=!0,y.setAttribute("data-end",g("Out of tries")+": "+o)),w.querySelectorAll(".g-key").forEach(function(t){t.disabled=p||!!d[t.getAttribute("data-l")]})}return w.addEventListener("click",function(t){var e=t.target.closest(".g-key");if(e&&!p){var n=e.getAttribute("data-l");d[n]||(d[n]=!0,-1===o.indexOf(n)&&f++,x())}}),c(function(){s(t)},m),x(),m},e.guess=function(t){var e=1+Math.floor(100*Math.random()),o=0,i=1,d=100,f=!1,v=a(r(t.name),u("")+l(r("Pick a number from 1 to 100"))+'<div class="g-guess"><input type="number" id="gNum" min="1" max="100" inputmode="numeric" aria-label="'+n(r("Your guess"))+'"><button type="button" class="g-btn primary" id="gGo">'+n(r("Try"))+'</button></div><p class="g-say" id="gSay" aria-live="polite"></p>'),h=v.querySelector("#gNum"),p=v.querySelector("#gSay"),m=v.querySelector("#gScore");function y(){if(!f){var t=parseInt(h.value,10);if(!t||t<1||t>100)p.textContent=g("A number from 1 to 100.");else{if(o++,t===e){f=!0,p.textContent=g("Right")+" - "+o+" "+g("tries"),m.textContent=o+" "+g("tries"),h.disabled=!0;var n=v.querySelector("#gGo");n&&(n.disabled=!0)}else t<e?i=Math.max(i,t+1):d=Math.min(d,t-1),p.textContent=g(t<e?"Higher":"Lower")+" - "+o+" · "+g("Between")+" "+i+" - "+d;h.value="",h.focus()}}}return v.querySelector("#gGo").addEventListener("click",y),h.addEventListener("keydown",function(t){"Enter"===t.key&&(t.preventDefault(),y())}),c(function(){s(t)},v),v};var p=["مفتاح","مدرسة","سحابة","بحيرة","مدينة","حديقة","طاولة","ملعقة","نافذة","تفاحة","صديقة","جميلة","كبيرة","صغيرة","سريعة","حكاية","رسالة","بطولة","عائلة","طبيعة","جزيرة","سفينة","حقيقة","ثقافة","مصباح","سلسلة","زجاجة","دجاجة","مزرعة","خريطة","مروحة","جريدة","حاسبة","تلفاز","تمثال","حدائق","صحراء","دلفين","طاووس","تمساح","فراشة","جرادة","زرافة","باندا","مفتوح","مشهور","قريبة","سيارة","طائرة","ليمون","فطيرة","ملابس","حقيبة","ستارة","سجادة","وسادة","ثلاجة","غسالة","مكنسة","راديو","مراوح","تكييف","مكتبة","جامعة","كافيه","عربية","تاكسي","دراجة","طيارة","شمسية","مطرية","نعناع","ريحان","شوربة","جمبري","معلقة"];function m(t,e,n){var r=t.querySelector("#gBar > i"),a=1e3*e,i=Date.now(),l=null;function u(){l&&(clearInterval(l),l=null)}return l=setInterval(function(){var t=Date.now();a-=t-i,i=t,a<0&&(a=0),r&&(r.style.width=a/(1e3*e)*100+"%"),a<=0&&(u(),n())},100),o(u),{stop:u}}e.wordle=function(t){var e=p[Math.floor(Math.random()*p.length)],i=[],d="",f=!1,v={},m=a(r(t.name),u("")+l(r("Guess the five-letter word in six tries"))+'<div class="g-wordle" id="gWordle" role="grid" aria-label="'+n(r("Word grid"))+'"></div><div class="g-keys" id="gKeys"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),y=m.querySelector("#gWordle"),b=m.querySelector("#gKeys"),w=m.querySelector("#gSay");function x(){for(var t="",e=0;e<6;e++){var r=i[e],a=r?r.w:e===i.length?d:"";t+='<div class="g-wrow">';for(var o=0;o<5;o++){var l=a[o]||"";t+='<span class="g-wcell'+(r?" "+r.m[o]:"")+'">'+n(l)+"</span>"}t+="</div>"}y.innerHTML=t,b.querySelectorAll(".g-key").forEach(function(t){var e=t.getAttribute("data-l");e&&(t.className="g-key"+(v[e]?" "+v[e]:""))})}function q(){if(!f)if(5===d.length){var t=function(t){for(var n=new Array(5).fill("miss"),r={},a=0;a<5;a++)r[e[a]]=(r[e[a]]||0)+1;for(a=0;a<5;a++)t[a]===e[a]&&(n[a]="hit",r[t[a]]--);for(a=0;a<5;a++)"hit"!==n[a]&&r[t[a]]>0&&(n[a]="near",r[t[a]]--);return n}(d);i.push({w:d,m:t});for(var n=0;n<5;n++){var r=d[n],a=t[n];"hit"!==v[r]&&("hit"!==a&&"near"!==a&&v[r]||(v[r]=a))}d===e?(f=!0,w.textContent=g("You won")+" - "+i.length+"/6"):6===i.length?(f=!0,w.textContent=g("The word was")+": "+e):w.textContent="",d="",x()}else w.textContent=g("Five letters, then Enter.")}function S(t){f||d.length>=5||(d+=t,x())}function M(t){return"Enter"===t.key?(t.preventDefault(),void q()):"Backspace"===t.key?(t.preventDefault(),d=d.slice(0,-1),void x()):void(1===t.key.length&&-1!==h.indexOf(t.key)&&(t.preventDefault(),S(t.key)))}return b.innerHTML=h.map(function(t){return'<button type="button" class="g-key" data-l="'+t+'">'+t+"</button>"}).join("")+'<button type="button" class="g-key wide" data-back="1">'+n(r("Erase"))+'</button><button type="button" class="g-key wide" data-enter="1">'+n(r("Enter"))+"</button>",b.addEventListener("click",function(t){var e=t.target.closest(".g-key");if(e){if(e.hasAttribute("data-enter"))return q();if(e.hasAttribute("data-back"))return d=d.slice(0,-1),void x();var n=e.getAttribute("data-l");n&&S(n)}}),document.addEventListener("keydown",M),o(function(){document.removeEventListener("keydown",M)}),c(function(){s(t)},m),x(),m},e.reaction=function(t){var e=d("reaction"),i=a(r(t.name),u(e?g("Best")+": "+e+" ms":"")+l(r("Wait for the green, then tap as fast as you can"))+'<button type="button" class="g-react" id="gReact">'+n(r("Tap to start"))+'</button><p class="g-say" id="gSay" aria-live="polite"></p>'),s=i.querySelector("#gReact"),v=i.querySelector("#gSay"),h=i.querySelector("#gScore"),p=!1,m=!1,y=null,b=0;function w(){p=!1,m=!1,clearTimeout(y),y=null,s.className="g-react",s.textContent=r("Tap to start"),v.textContent=""}return s.addEventListener("click",function(){if(!p)return p=!0,m=!1,s.className="g-react wait",s.textContent=r("Wait..."),void(y=setTimeout(function(){y=null,m=!0,b=performance.now(),s.className="g-react go",s.textContent=r("Tap now")},900+2600*Math.random()));if(!m)return v.textContent=g("Too early. Try again."),void w();var t=Math.round(performance.now()-b);s.className="g-react",s.textContent=t+" ms",v.textContent=g(t<220?"That is fast.":t<400?"Not bad.":"Slow and steady."),(!e||t<e)&&(e=t,f("reaction",t)),h.textContent=g("Best")+": "+e+" ms",p=!1,m=!1}),o(function(){clearTimeout(y),y=null}),c(w,i),i},e.order=function(t){var e=d("order"),o=a(r(t.name),u(e?g("Best")+": "+(e/1e3).toFixed(1)+" s":"")+l(r("Tap the numbers from 1 to 9, in order"))+'<div class="g-order" id="gOrder" role="grid" aria-label="'+n(r("Number grid"))+'"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),i=o.querySelector("#gOrder"),s=o.querySelector("#gSay"),v=o.querySelector("#gScore"),h=1,p=0;function m(){h=1,p=0;for(var t=[1,2,3,4,5,6,7,8,9],e=t.length-1;e>0;e--){var n=Math.floor(Math.random()*(e+1)),r=t[e];t[e]=t[n],t[n]=r}i.innerHTML=t.map(function(t){return'<button type="button" class="g-otile" data-n="'+t+'">'+t+"</button>"}).join(""),s.textContent=""}return i.addEventListener("click",function(t){var n=t.target.closest(".g-otile");if(n&&!n.disabled)if(+n.getAttribute("data-n")===h)if(p||(p=performance.now()),n.disabled=!0,n.classList.add("done"),++h>9){var r=Math.round(performance.now()-p);s.textContent=g("Done in order.")+" "+(r/1e3).toFixed(1)+" s",(!e||r<e)&&(e=r,f("order",r)),v.textContent=g("Best")+": "+(e/1e3).toFixed(1)+" s"}else s.textContent=h-1+"/9";else s.textContent=g("That is not the next one.")}),c(m,o),m(),o},e.slide=function(t){var e=[],o=a(r(t.name),u("")+l(r("Slide the tiles back into order"))+'<div class="g-slide" id="gSlide" role="grid" aria-label="'+n(r("Puzzle board"))+'"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),i=o.querySelector("#gSlide"),s=o.querySelector("#gSay");function d(){var t=e.indexOf(0),n=[],r=Math.floor(t/4),a=t%4;return r>0&&n.push(t-4),r<3&&n.push(t+4),a>0&&n.push(t-1),a<3&&n.push(t+1),n}function f(){e=[];for(var t=1;t<=15;t++)e.push(t);e.push(0);for(var n=-1,r=0;r<300;r++){var a=d().filter(function(t){return t!==n}),o=a[Math.floor(Math.random()*a.length)];n=e.indexOf(0);var i=e.indexOf(0);e[i]=e[o],e[o]=0}v()}function v(){i.innerHTML=e.map(function(t,e){return'<button type="button" class="g-tile'+(t?"":" empty")+'" data-idx="'+e+'"'+(t?"":' tabindex="-1" aria-hidden="true"')+">"+(t||"")+"</button>"}).join(""),s.textContent=function(){for(var t=0;t<15;t++)if(e[t]!==t+1)return!1;return 0===e[15]}()?g("Solved."):""}return i.addEventListener("click",function(t){var n=t.target.closest(".g-tile");if(n){var r=+n.getAttribute("data-idx");if(-1!==d().indexOf(r)){var a=e.indexOf(0);e[a]=e[r],e[r]=0,v()}}}),c(f,o),f(),o},e.math=function(t){var e=0,n=0,o=d("math"),i=!1,v=1,h=a(r(t.name),u("")+'<div class="g-bar" id="gBar"><i></i></div>'+l(r("Answer as many as you can in 60 seconds"))+'<div class="g-q" id="gQ" aria-live="polite"></div><div class="g-opts" id="gOpts"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),p=h.querySelector("#gQ"),y=h.querySelector("#gOpts"),b=h.querySelector("#gSay"),w=h.querySelector("#gScore"),x=null,q=!1;function S(){w.textContent=e+(n>1?" · "+n+" "+g("in a row"):"")}function M(){i||(q=!1,x=function(t){var e,n,r,a=t<2?["+","-"]:t<4?["+","-","×"]:["+","-","×","÷"],o=a[Math.floor(Math.random()*a.length)];return"+"===o?r=(e=5+Math.floor(Math.random()*(10+12*t)))+(n=3+Math.floor(Math.random()*(8+8*t))):"-"===o?r=(e=12+Math.floor(Math.random()*(10+12*t)))-(n=2+Math.floor(Math.random()*(e-2))):"×"===o?r=(e=2+Math.floor(Math.random()*(t<4?9:12)))*(n=2+Math.floor(9*Math.random())):e=(n=2+Math.floor(9*Math.random()))*(r=2+Math.floor(11*Math.random())),{text:e+" "+o+" "+n,ans:r}}(v),p.textContent=x.text+" = ?",y.innerHTML=function(t){for(var e=[t],n=0;e.length<4&&n++<80;){var r=Math.max(3,Math.round(.3*Math.abs(t))),a=t+(Math.random()<.5?-1:1)*(1+Math.floor(Math.random()*r));a>=0&&-1===e.indexOf(a)&&e.push(a)}for(;e.length<4;)e.push(t+e.length);for(var o=e.length-1;o>0;o--){var i=Math.floor(Math.random()*(o+1)),l=e[o];e[o]=e[i],e[i]=l}return e}(x.ans).map(function(t){return'<button type="button" class="g-opt" data-v="'+t+'">'+t+"</button>"}).join(""),b.textContent="")}return y.addEventListener("click",function(t){var r=t.target.closest(".g-opt");!r||q||i||(q=!0,+r.getAttribute("data-v")===x.ans?(e++,n++,v=1+Math.floor(e/4),r.classList.add("right"),S(),setTimeout(M,220)):(n=0,r.classList.add("wrong"),y.querySelectorAll(".g-opt").forEach(function(t){+t.getAttribute("data-v")===x.ans&&t.classList.add("right")}),b.textContent=g("The answer was")+" "+x.ans,S(),setTimeout(M,900)))}),m(h,60,function(){i=!0,e>o&&(o=e,f("math",e)),p.textContent=g("Time is up"),y.innerHTML="",b.textContent=g("You got")+" "+e+" · "+g("Best")+" "+o}),c(function(){s(t)},h),S(),M(),h},e.numrace=function(t){var e=0,o=d("numrace"),i=!1,v=[],h=a(r(t.name),u("")+'<div class="g-bar" id="gBar"><i></i></div>'+l(r("Tap two numbers that add up to the target"))+'<div class="g-target" id="gT">'+n(g("Target"))+': <b id="gTarget">0</b></div><div class="g-ngrid" id="gGrid" role="grid" aria-label="'+n(r("Number grid"))+'"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),p=h.querySelector("#gGrid"),y=h.querySelector("#gTarget"),b=h.querySelector("#gSay"),w=h.querySelector("#gScore"),x=[],q=0;function S(){w.textContent=e}function M(){p.innerHTML=x.map(function(t,e){return'<button type="button" class="g-ntile'+(-1!==v.indexOf(e)?" on":"")+'" data-i="'+e+'">'+t+"</button>"}).join(""),y.textContent=q}return p.addEventListener("click",function(t){var n=t.target.closest(".g-ntile");if(n&&!i){var r=+n.getAttribute("data-i"),a=v.indexOf(r);if(-1!==a)return v.splice(a,1),void M();if(v.push(r),v.length<2)M();else if(x[v[0]]+x[v[1]]===q){e++,S(),b.textContent="",x[v[0]]=1+Math.floor(9*Math.random()),x[v[1]]=1+Math.floor(9*Math.random());var o,l=Math.floor(16*Math.random());do{o=Math.floor(16*Math.random())}while(o===l);q=x[l]+x[o],v=[],M()}else v=[],b.textContent=g("Not the target"),M()}}),m(h,60,function(){i=!0,e>o&&(o=e,f("numrace",e)),b.textContent=g("Time is up")+" · "+e+" · "+g("Best")+" "+o,p.innerHTML=""}),c(function(){s(t)},h),S(),function(){x=[];for(var t=0;t<16;t++)x.push(1+Math.floor(9*Math.random()));var e,n=Math.floor(16*Math.random());do{e=Math.floor(16*Math.random())}while(e===n);q=x[n]+x[e],v=[],M()}(),h};var y=[["أنا","بحب","القهوة","الصبح"],["النهاردة","الجو","حر","أوي"],["المدرسة","قريبة","من","البيت"],["أكلنا","كشري","امبارح","بالليل"],["هروح","النادي","بعد","الشغل"],["القطة","نايمة","تحت","السرير"],["بابا","اشترى","عربية","جديدة"],["الامتحان","بكرة","الصبح","بدري"],["بحب","أسمع","أغاني","في","الطريق"],["المطعم","ده","أكله","حلو","جداً"],["الشمس","بتغيب","ورا","الجبل"],["صاحبي","ساكن","في","مدينة","تانية"],["هنتقابل","قدام","المحطة","الساعة","ستة"],["الجو","في","الإسكندرية","أحلى"],["قرأت","كتاب","جميل","الأسبوع","اللي","فات"],["الولد","بيلعب","كورة","في","الشارع"],["المفتاح","سايبه","على","الطرابيزة"],["قهوة","سادة","من","غير","سكر"],["الطيارة","وصلت","متأخرة","ساعتين"],["الامتحان","كان","سهل","الحمد","لله"],["بنتعلم","عربي","كل","يوم"],["الشغل","خلص","بدري","النهاردة"],["هشتري","فاكهة","من","السوق"],["الفيلم","ده","حلو","بس","طويل"],["مفيش","نت","في","البيت","امبارح"],["أمي","بتطبخ","أحلى","أكلة"]];function b(t){for(var e=t.length-1;e>0;e--){var n=Math.floor(Math.random()*(e+1)),r=t[e];t[e]=t[n],t[n]=r}return t}function w(t,e){var o=e.items,i=e.key,v=Math.min(e.size||10,o.length),h=b(o.map(function(t,e){return e})).slice(0,v),p=0,m=0,y=d(i),w=!1,x=a(r(t.name),u("")+l(r(e.hint))+'<div class="'+e.cls+'" id="gPic" aria-live="polite"></div><div class="g-opts" id="gOpts"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),q=x.querySelector("#gPic"),S=x.querySelector("#gOpts"),M=x.querySelector("#gSay"),k=x.querySelector("#gScore");function C(){k.textContent=m+"/"+v}function L(){if(p>=h.length)return function(){m>y&&(y=m,f(i,m)),q.innerHTML="<b>"+n(g("You got"))+" "+m+"/"+v+"</b>",S.innerHTML="",M.textContent=g("Best")+": "+y+"/"+v;var t=x.querySelector("#gAgain");t&&(t.textContent=g("Play again"))}();w=!1;var t=o[h[p]];q.innerHTML=t.q;var e=b(o.filter(function(e){return e.a!==t.a}).map(function(t){return t.a})).slice(0,3),r=b(e.concat([t.a]));S.innerHTML=r.map(function(t){return'<button type="button" class="g-opt" data-a="'+n(t)+'">'+n(t)+"</button>"}).join(""),M.textContent=""}return S.addEventListener("click",function(t){var e=t.target.closest(".g-opt");if(e&&!w){w=!0;var n=o[h[p]];e.getAttribute("data-a")===n.a?(m++,e.classList.add("right"),C(),p++,setTimeout(L,700)):(e.classList.add("wrong"),S.querySelectorAll(".g-opt").forEach(function(t){t.getAttribute("data-a")===n.a&&t.classList.add("right")}),M.textContent=g("It is")+" "+n.a,p++,setTimeout(L,1200))}}),c(function(){s(t)},x),C(),L(),x}e.sentence=function(t){var e=0,o=-1,i=[],s=[],d=a(r(t.name),u("")+l(r("Tap the words in the right order"))+'<div class="g-line" id="gLine" aria-live="polite"></div><div class="g-chips" id="gPool"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),f=d.querySelector("#gLine"),v=d.querySelector("#gPool"),h=d.querySelector("#gSay"),p=d.querySelector("#gScore");function m(){p.textContent=e+"/"+y.length}function b(){o=Math.floor(Math.random()*y.length);var t=y[o].slice();s=t.map(function(t,e){return{id:e,w:t}});var e=0;do{for(var n=s.length-1;n>0;n--){var r=Math.floor(Math.random()*(n+1)),a=s[n];s[n]=s[r],s[r]=a}e++}while(e<20&&s.map(function(t){return t.w}).join(" ")===t.join(" "));i=[],h.textContent="",w()}function w(){f.innerHTML=i.map(function(t){return'<button type="button" class="g-chip placed" data-line="'+t+'">'+n(x(t).w)+"</button>"}).join("")||'<span class="g-hint">…</span>',v.innerHTML=s.map(function(t){var e=-1!==i.indexOf(t.id);return'<button type="button" class="g-chip'+(e?" done":"")+'" data-pool="'+t.id+'"'+(e?" disabled":"")+">"+n(t.w)+"</button>"}).join(""),f.className="g-line"}function x(t){return s.filter(function(e){return e.id===t})[0]}return v.addEventListener("click",function(t){var n,r=t.target.closest("[data-pool]");r&&!r.disabled&&(i.push(+r.getAttribute("data-pool")),w(),i.length===y[o].length&&(n=y[o],i.map(function(t){return x(t).w}).join(" ")===n.join(" ")?(e++,m(),f.className="g-line ok",h.textContent=g("Right!")+" "+n.join(" "),setTimeout(b,900)):(h.textContent=g("Not quite. Tap a word to take it back."),f.className="g-line bad")))}),f.addEventListener("click",function(t){var e=t.target.closest("[data-line]");if(e){var n=+e.getAttribute("data-line"),r=i.indexOf(n);-1!==r&&i.splice(r,1),w()}}),c(function(){e=0,m(),b()},d),m(),b(),d};var x=[{q:"🐘",a:"فيل"},{q:"🦁",a:"أسد"},{q:"🐟",a:"سمكة"},{q:"🐍",a:"تعبان"},{q:"🦋",a:"فراشة"},{q:"🐢",a:"سلحفاة"},{q:"🐝",a:"نحلة"},{q:"🐫",a:"جمل"},{q:"🍉",a:"بطيخ"},{q:"🍌",a:"موز"},{q:"🍕",a:"بيتزا"},{q:"🥕",a:"جزر"},{q:"🍇",a:"عنب"},{q:"🌵",a:"صبار"},{q:"🌻",a:"عبّاد الشمس"},{q:"🍓",a:"فراولة"},{q:"🚗",a:"عربية"},{q:"✈️",a:"طيارة"},{q:"🚢",a:"سفينة"},{q:"🚲",a:"عجلة"},{q:"🏠",a:"بيت"},{q:"🔑",a:"مفتاح"},{q:"☂️",a:"شمسية"},{q:"🕰️",a:"ساعة"},{q:"📚",a:"كتب"},{q:"🎸",a:"جيتار"},{q:"👑",a:"تاج"},{q:"🎈",a:"بالونة"},{q:"🌙",a:"قمر"},{q:"☀️",a:"شمس"},{q:"⚽",a:"كورة"},{q:"🧦",a:"شراب"},{q:"🍞",a:"عيش"},{q:"🧀",a:"جبنة"},{q:"☕",a:"قهوة"},{q:"🦷",a:"سنة"}];e.picword=function(t){return w(t,{key:"picword",cls:"g-pic",hint:"What is in the picture?",items:x,size:10})};var q=[{q:"أهواك، أهواك، ولو رحت بعيد",a:"أهواك"},{q:"ألف ليلة وليلة، حبيبي",a:"ألف ليلة وليلة"},{q:"أنت عمري، اللي ابتدا حبي معاك",a:"أنت عمري"},{q:"يا فؤادي لا تسل أين الهوى",a:"الأطلال"},{q:"قامت تعجن في الفجرية",a:"الحلوة دي"},{q:"سيرة الحب، سيرة الحب",a:"سيرة الحب"},{q:"فاتت جنبنا، فاتت جنبنا",a:"فاتت جنبنا"},{q:"حب إيه اللي انت جاي تقول عليه",a:"حب إيه"},{q:"أنا في انتظارك، والليل طويل",a:"أنا في انتظارك"},{q:"عوّدت عيني ع الحبايب",a:"عوّدت عيني"},{q:"تملي معاك، ولو حتى بعيد عني",a:"تملي معاك"},{q:"نور العين، يا نور العين",a:"نور العين"},{q:"لسه فاكر، لسه فاكر",a:"لسه فاكر"},{q:"بحلم بيك، والليل طوّال",a:"بحلم بيك"},{q:"على قد الشوق اللي في عيوني",a:"على قد الشوق"},{q:"أول مرة تحب يا قلبي",a:"أول مرة تحب"},{q:"يا حبيبتي يا مصر",a:"يا حبيبتي يا مصر"},{q:"بلادي بلادي بلادي، لكِ حبي وفؤادي",a:"بلادي بلادي"},{q:"زوروني كل سنة مرة",a:"زوروني"},{q:"الجندول، الجندول",a:"الجندول"},{q:"يا ورد على فل وياسمين",a:"يا ورد على فل"},{q:"أنا كل ما أقول التوبة",a:"أنا كل ما أقول التوبة"},{q:"يا مسافر وحدك، وفي الغربة",a:"يا مسافر وحدك"},{q:"يا حبيبي يا نور العين، يا أغلى من عيني",a:"يا حبيبي يا نور العين"}];function S(t,e,n,r){for(var a=0;a<6;a++){if(t[6*e+a]===r)return!1;if(t[6*a+n]===r)return!1}for(var o=2*Math.floor(e/2),i=3*Math.floor(n/3),l=o;l<o+2;l++)for(var u=i;u<i+3;u++)if(t[6*l+u]===r)return!1;return!0}function M(t){var e=t.indexOf(0);if(-1===e)return!0;for(var n=Math.floor(e/6),r=e%6,a=b([1,2,3,4,5,6]),o=0;o<6;o++)if(S(t,n,r,a[o])){if(t[e]=a[o],M(t))return!0;t[e]=0}return!1}function k(t){var e=new Array(36).fill(0);M(e);for(var n=e.slice(),r=b(e.map(function(t,e){return e})),a=0,o=0;o<r.length&&a<36-t;o++)n[r[o]]=0,a++;return{full:e,puzzle:n}}e.song=function(t){return w(t,{key:"song",cls:"g-lyric",hint:"Which song is this line from?",items:q.map(function(t){return{q:"«"+t.q+"»",a:t.a}}),size:10})},e.sudoku=function(t){var e=k(19).puzzle.map(function(t){return{v:t,given:0!==t}}),o=-1,i=a(r(t.name),u("")+l(r("Fill every row, column and box with 1 to 6"))+'<div class="g-sud" id="gSud" role="grid" aria-label="'+n(r("Sudoku board"))+'"></div><div class="g-numpad" id="gPad">'+[1,2,3,4,5,6].map(function(t){return'<button type="button" class="g-numbtn" data-n="'+t+'">'+t+"</button>"}).join("")+'<button type="button" class="g-numbtn erase" data-n="0" aria-label="'+n(r("Erase"))+'">⌫</button></div><p class="g-say" id="gSay" aria-live="polite"></p>'),d=i.querySelector("#gSud"),f=i.querySelector("#gSay"),v=i.querySelector("#gScore");function h(){var t=function(){for(var t={},n=0;n<36;n++){var r=e[n].v;if(r)for(var a=Math.floor(n/6),o=n%6,i=0;i<36;i++)if(i!==n&&e[i].v===r){var l=Math.floor(i/6),u=i%6,c=Math.floor(a/2)===Math.floor(l/2)&&Math.floor(o/3)===Math.floor(u/3);(a===l||o===u||c)&&(t[n]=!0,t[i]=!0)}}return t}();d.innerHTML=e.map(function(e,n){var r=Math.floor(n/6),a=n%6,i=(Math.floor(r/2)+Math.floor(a/3))%2;return'<button type="button" class="g-scell'+(e.given?" given":"")+(n===o?" sel":"")+(t[n]?" bad":"")+'" data-i="'+n+'" data-box="'+i+'">'+(e.v||"")+"</button>"}).join("");var n=e.filter(function(t){return t.v}).length;v.textContent=n+"/36",36===n&&0===Object.keys(t).length&&(f.textContent=g("Solved."),d.querySelectorAll(".g-scell").forEach(function(t){t.disabled=!0}))}return d.addEventListener("click",function(t){var n=t.target.closest(".g-scell");if(n){var r=+n.getAttribute("data-i");if(e[r].given)return o=-1,void h();o=r,h()}}),i.querySelector("#gPad").addEventListener("click",function(t){var n=t.target.closest(".g-numbtn");n&&(o<0?f.textContent=g("Pick a square first."):(e[o].v=+n.getAttribute("data-n"),f.textContent="",h()))}),c(function(){s(t)},i),h(),i};var C=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs><rect width="300" height="300" fill="url(#s)"/><circle cx="210" cy="80" r="34" fill="#fde047"/><rect y="180" width="300" height="120" fill="#0e7490"/><path d="M0 200 q40 -18 80 0 t80 0 t80 0 t80 0 v18 q-40 18 -80 0 t-80 0 t-80 0 t-80 0z" fill="#0891b2"/><path d="M0 240 q40 -18 80 0 t80 0 t80 0 t80 0 v20 q-40 18 -80 0 t-80 0 t-80 0 t-80 0z" fill="#155e75"/></svg>','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#bfdbfe"/><circle cx="60" cy="60" r="26" fill="#fde047"/><rect y="200" width="300" height="100" fill="#4d7c0f"/><rect x="90" y="130" width="120" height="80" fill="#d6d3d1"/><path d="M80 130 L150 80 L220 130z" fill="#b91c1c"/><rect x="135" y="165" width="30" height="45" fill="#7c2d12"/><rect x="100" y="145" width="25" height="25" fill="#93c5fd"/><rect x="175" y="145" width="25" height="25" fill="#93c5fd"/><rect x="230" y="150" width="12" height="60" fill="#78350f"/><circle cx="236" cy="140" r="30" fill="#15803d"/></svg>','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#0f172a"/><circle cx="220" cy="70" r="30" fill="#f8fafc"/><circle cx="208" cy="62" r="26" fill="#0f172a"/><circle cx="60" cy="50" r="3" fill="#e2e8f0"/><circle cx="110" cy="90" r="2.5" fill="#e2e8f0"/><circle cx="160" cy="40" r="2" fill="#e2e8f0"/><circle cx="90" cy="140" r="2" fill="#e2e8f0"/><circle cx="250" cy="150" r="2.5" fill="#e2e8f0"/><circle cx="40" cy="200" r="2" fill="#e2e8f0"/><path d="M0 260 L90 170 L170 250 L240 190 L300 240 v60 H0z" fill="#1e293b"/><path d="M0 300 L0 275 L300 250 v50z" fill="#334155"/></svg>','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#fde68a"/><circle cx="70" cy="70" r="28" fill="#f97316"/><rect y="210" width="300" height="90" fill="#d97706"/><path d="M60 210 L140 110 L220 210z" fill="#b45309"/><path d="M170 210 L235 130 L300 210z" fill="#92400e"/><circle cx="250" cy="70" r="4" fill="#7c2d12"/><circle cx="200" cy="45" r="3" fill="#7c2d12"/></svg>'];function L(t){return"url('data:image/svg+xml;charset=utf-8,"+encodeURIComponent(C[t])+"')"}e.jigsaw=function(t){var e=Math.floor(Math.random()*C.length),o=[0,1,2,3,4,5,6,7,8],i=0;do{b(o),i++}while(i<30&&"012345678"===o.join(""));var d=-1,f=0,v=a(r(t.name),u("")+l(r("Tap two pieces to swap them until the picture is right"))+'<div class="g-jref" id="gRef" aria-hidden="true"></div><div class="g-jig" id="gJig" role="grid" aria-label="'+n(r("Puzzle board"))+'"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),h=v.querySelector("#gJig"),p=v.querySelector("#gSay"),m=v.querySelector("#gScore");function y(){h.innerHTML=o.map(function(t,a){var o=Math.floor(t/3),i=t%3;return'<button type="button" class="g-jtile'+(a===d?" sel":"")+'" data-slot="'+a+'" style="background-image:'+L(e)+";background-size:300% 300%;background-position:"+50*i+"% "+50*o+'%" aria-label="'+n(r("Piece"))+" "+(t+1)+'"></button>'}).join(""),m.textContent=f+" "+g("moves"),"012345678"===o.join("")&&(p.textContent=g("Solved.")+" "+f+" "+g("moves"),h.querySelectorAll(".g-jtile").forEach(function(t){t.disabled=!0}))}return v.querySelector("#gRef").style.backgroundImage=L(e),h.addEventListener("click",function(t){var e=t.target.closest(".g-jtile");if(e){var n=+e.getAttribute("data-slot");if(-1===d)return d=n,void y();if(d===n)return d=-1,void y();var r=o[d];o[d]=o[n],o[n]=r,f++,d=-1,y()}}),c(function(){s(t)},v),y(),v};var T=[{h:7,w:7,grid:[[null,null,null,null,"ج","ب","ل"],["م","ط","ر",null,"ز",null,"ب"],["د",null,null,null,"ي",null,"ن"],["ي",null,"ط","ي","ر",null,null],["ن","ه","ر",null,"ة",null,null],["ة",null,"ي",null,null,null,null],[null,null,"ق","ل","م",null,null]],entries:[{dir:"across",r:0,c:4,w:"جبل",clue:"عالي أوي",num:1},{dir:"down",r:0,c:4,w:"جزيرة",clue:"أرض حواليها مية",num:1},{dir:"down",r:0,c:6,w:"لبن",clue:"بنشربه",num:2},{dir:"across",r:1,c:0,w:"مطر",clue:"بينزل من السما",num:3},{dir:"down",r:1,c:0,w:"مدينة",clue:"كبيرة وفيها ناس كتير",num:3},{dir:"across",r:3,c:2,w:"طير",clue:"بيطير",num:4},{dir:"down",r:3,c:2,w:"طريق",clue:"بنمشي فيه",num:4},{dir:"across",r:4,c:0,w:"نهر",clue:"مياه بتمشي",num:5},{dir:"across",r:6,c:2,w:"قلم",clue:"بنكتب بيه",num:6}]},{h:5,w:7,grid:[["ن",null,"ع",null,null,null,null],["و",null,"س","م","ك",null,null],["ر","م","ل",null,"ت",null,"ن"],[null,"ط",null,null,"ا",null,"ه"],["و","ر","د",null,"ب","ح","ر"]],entries:[{dir:"down",r:0,c:0,w:"نور",clue:"بيضوي الدنيا",num:1},{dir:"down",r:0,c:2,w:"عسل",clue:"حلو وبيعملوه النحل",num:2},{dir:"across",r:1,c:2,w:"سمك",clue:"بيعيش في المية",num:3},{dir:"down",r:1,c:4,w:"كتاب",clue:"بنقرا فيه",num:4},{dir:"across",r:2,c:0,w:"رمل",clue:"في الصحرا",num:5},{dir:"down",r:2,c:1,w:"مطر",clue:"بينزل من السما",num:6},{dir:"down",r:2,c:6,w:"نهر",clue:"مياه بتمشي",num:7},{dir:"across",r:4,c:0,w:"ورد",clue:"ريحته حلوة",num:8},{dir:"across",r:4,c:4,w:"بحر",clue:"مياه كتير",num:9}]},{h:7,w:7,grid:[["ك",null,"ط",null,null,null,null],["ت","م","ر",null,"ج","ب","ل"],["ا",null,"ي",null,"س",null,"ب"],["ب",null,"ق","م","ر",null,"ن"],[null,null,null,"ص",null,"و",null],[null,null,null,"ن","و","ر",null],[null,null,null,"ع",null,"د",null]],entries:[{dir:"down",r:0,c:0,w:"كتاب",clue:"بنقرا فيه",num:1},{dir:"down",r:0,c:2,w:"طريق",clue:"بنمشي فيه",num:2},{dir:"across",r:1,c:0,w:"تمر",clue:"فاكهة من الصحرا",num:3},{dir:"across",r:1,c:4,w:"جبل",clue:"عالي أوي",num:4},{dir:"down",r:1,c:4,w:"جسر",clue:"بيعدي فوق النهر",num:4},{dir:"down",r:1,c:6,w:"لبن",clue:"بنشربه",num:5},{dir:"across",r:3,c:2,w:"قمر",clue:"بيبان بالليل",num:6},{dir:"down",r:3,c:3,w:"مصنع",clue:"بيتصنع فيه",num:7},{dir:"down",r:4,c:5,w:"ورد",clue:"ريحته حلوة",num:8},{dir:"across",r:5,c:3,w:"نور",clue:"بيضوي الدنيا",num:9}]}];e.crossword=function(t){for(var e=T[Math.floor(Math.random()*T.length)],o=e.h,i=e.w,d={},f=0;f<o;f++)for(var v=0;v<i;v++)e.grid[f][v]&&(d[f+","+v]=e.grid[f][v]);var p={},m=null,y=e.entries.map(function(t){for(var e=[],n=0;n<t.w.length;n++)e.push("across"===t.dir?{r:t.r,c:t.c+n}:{r:t.r+n,c:t.c});return{num:t.num,dir:t.dir,clue:t.clue,w:t.w,cells:e}}),b={};y.forEach(function(t){b[t.cells[0].r+","+t.cells[0].c]=t.num});var w=a(r(t.name),u("")+l(r("Tap a square, then type the letters"))+'<div class="g-cw" id="gCw" role="grid" aria-label="'+n(r("Crossword board"))+'"></div><div class="g-keys g-cwkeys" id="gCwKeys">'+h.map(function(t){return'<button type="button" class="g-key" data-l="'+t+'">'+t+"</button>"}).join("")+'<button type="button" class="g-key wide" data-back="1">'+n(r("Erase"))+'</button></div><p class="g-say" id="gSay" aria-live="polite"></p><div class="g-clues" id="gClues"></div>'),x=w.querySelector("#gCw"),q=w.querySelector("#gSay");x.style.gridTemplateColumns="repeat("+i+", 1fr)";var S=w.querySelector("#gScore");function M(t){var e=y.filter(function(e){return e.cells.some(function(e){return e.r===t.r&&e.c===t.c})});return e.length?e.filter(function(t){return t.dir===m.dir})[0]||e[0]:null}function k(){for(var t=m?M(m):null,e="",a=0;a<o;a++)for(var l=0;l<i;l++){var u=a+","+l;if(d[u]){var c=t&&t.cells.some(function(t){return t.r===a&&t.c===l}),s=p[u]&&p[u]!==d[u];e+='<button type="button" class="g-cwcell'+(c?" on":"")+(m&&m.r===a&&m.c===l?" cur":"")+(s?" bad":"")+'" data-r="'+a+'" data-c="'+l+'">'+(b[u]?"<i>"+b[u]+"</i>":"")+'<span class="g-cwl">'+n(p[u]||"")+"</span></button>"}else e+='<span class="g-cwblock"></span>'}x.innerHTML=e;var f=Object.keys(d).filter(function(t){return p[t]}).length;S.textContent=f+"/"+Object.keys(d).length;var v='<div class="g-cluecol"><h4>'+n(r("Across"))+"</h4>"+y.filter(function(t){return"across"===t.dir}).map(function(e){return'<button type="button" class="g-clue'+(t===e?" on":"")+'" data-num="'+e.num+'" data-dir="across"><b>'+e.num+"</b> "+n(e.clue)+" <em>("+e.w.length+")</em></button>"}).join("")+'</div><div class="g-cluecol"><h4>'+n(r("Down"))+"</h4>"+y.filter(function(t){return"down"===t.dir}).map(function(e){return'<button type="button" class="g-clue'+(t===e?" on":"")+'" data-num="'+e.num+'" data-dir="down"><b>'+e.num+"</b> "+n(e.clue)+" <em>("+e.w.length+")</em></button>"}).join("")+"</div>";w.querySelector("#gClues").innerHTML=v,f===Object.keys(d).length&&(Object.keys(d).filter(function(t){return p[t]!==d[t]}).length?q.textContent=g("Some letters are wrong."):(q.textContent=g("Solved."),x.querySelectorAll(".g-cwcell").forEach(function(t){t.disabled=!0})))}return x.addEventListener("click",function(t){var e=t.target.closest(".g-cwcell");if(e){var n=+e.getAttribute("data-r"),r=+e.getAttribute("data-c");m&&m.r===n&&m.c===r?y.filter(function(t){return t.cells.some(function(t){return t.r===n&&t.c===r})}).length>1&&(m={r:n,c:r,dir:"across"===m.dir?"down":"across"}):m={r:n,c:r,dir:m?m.dir:"across"},k()}}),w.querySelector("#gClues").addEventListener("click",function(t){var e=t.target.closest(".g-clue");if(e){var n=+e.getAttribute("data-num"),r=e.getAttribute("data-dir"),a=y.filter(function(t){return t.num===n&&t.dir===r})[0];a&&(m={r:a.cells[0].r,c:a.cells[0].c,dir:a.dir},k())}}),w.querySelector("#gCwKeys").addEventListener("click",function(t){var e=t.target.closest(".g-key");if(e&&m){var n=M(m),r=n?n.cells.findIndex(function(t){return t.r===m.r&&t.c===m.c}):-1;if(e.hasAttribute("data-back"))return p[m.r+","+m.c]="",void k();var a=e.getAttribute("data-l");a&&(p[m.r+","+m.c]=a,n&&r>=0&&r<n.cells.length-1&&(m={r:n.cells[r+1].r,c:n.cells[r+1].c,dir:n.dir}),k())}}),c(function(){s(t)},w),m={r:y[0].cells[0].r,c:y[0].cells[0].c,dir:y[0].dir},k(),w};var A={0:[],1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};function E(t){for(var e=A[t]||[],n='<span class="g-dom-half">',r=0;r<9;r++)n+="<i"+(-1!==e.indexOf(r)?' class="on"':"")+"></i>";return n+"</span>"}function j(t,e,n,r){return'<button type="button" class="g-dom '+(n||"")+'" '+(r||"")+">"+E(t)+E(e)+"</button>"}e.domino=function(t){var e,i,d=[];for(e=0;e<=6;e++)for(i=e;i<=6;i++)d.push([e,i]);b(d);var f=d.splice(0,7),v=d.splice(0,7),h=d,p=[],m=!1,y=null,w="you",x=null,q=a(r(t.name),u("")+l(r("Match a tile to one of the two open ends"))+'<div class="g-chain" id="gChain"></div><p class="g-say" id="gSay" aria-live="polite"></p><div class="g-hand" id="gHand"></div>'),S=q.querySelector("#gChain"),M=q.querySelector("#gHand"),k=q.querySelector("#gSay"),C=q.querySelector("#gScore");function L(){return p.length?[p[0][0],p[p.length-1][1]]:[null,null]}function T(t){if(!p.length)return["first"];var e=L(),n=[];return t[0]!==e[0]&&t[1]!==e[0]||n.push("left"),t[0]!==e[1]&&t[1]!==e[1]||n.push("right"),n}function A(t,e){if(p.length){var n=L();"left"===e?p.unshift(t[0]===n[0]?[t[1],t[0]]:[t[0],t[1]]):p.push(t[1]===n[1]?[t[0],t[1]]:[t[1],t[0]])}else p.push([t[0],t[1]])}function E(t){return t.reduce(function(t,e){return t+e[0]+e[1]},0)}function O(){S.innerHTML=p.length?p.map(function(t){return j(t[0],t[1],"chain")}).join(""):'<span class="g-hint">'+n(r("Play any tile to start"))+"</span>",M.innerHTML=f.map(function(t,e){var n=T(t).length>0;return j(t[0],t[1],n?"playable":"",'data-i="'+e+'"')}).join(""),C.textContent=g("Tiles left")+": "+f.length+" · "+g("Opponent")+": "+v.length+" · "+g("Boneyard")+": "+h.length}function H(t){for(var e=!1;h.length;){var n=h.pop();if(t.push(n),e=!0,T(n).length)break}return e}function N(){if(!m){x=null;for(var t=-1,e=-1,n=0;n<v.length;n++)T(v[n]).length&&E([v[n]])>e&&(e=E([v[n]]),t=n);if(-1===t)return H(v)?void(x=setTimeout(N,400)):(k.textContent=g("The opponent cannot play."),w="you",void P(!0));var r=v.splice(t,1)[0];if(A(r,"left"===T(r)[0]?"left":"right"),O(),!v.length)return m=!0,k.textContent=g("You lost. The opponent finished."),void O();w="you",P(!1)}}function P(t){if(!m){if(f.some(function(t){return T(t).length}))return t||(k.textContent=g("Your turn")),void O();if(h.length)return k.innerHTML=n(g("Nothing fits. Draw a tile."))+' <button type="button" class="g-btn small" data-draw="1">'+n(r("Draw"))+"</button>",void O();var e=v.some(function(t){return T(t).length});e?(k.textContent=g("You passed. Your turn is over."),w="ai",x=setTimeout(N,600)):function(){m=!0;var t=E(f),e=E(v);k.textContent=g(t<e?"You won on points.":t>e?"You lost on points.":"A draw.")+" "+t+" - "+e,O()}()}}return M.addEventListener("click",function(t){var e=t.target.closest(".g-dom");if(e&&!m&&"you"===w){var r=+e.getAttribute("data-i"),a=f[r],o=T(a);if(o.length){if(2===o.length&&p.length)return y=r,O(),void(k.innerHTML=n(g("Which side?"))+' <button type="button" class="g-btn small" data-side="left">'+n(g("Right end"))+'</button> <button type="button" class="g-btn small" data-side="right">'+n(g("Left end"))+"</button>");if(f.splice(r,1),A(a,"left"===o[0]?"left":"right"),k.textContent="",O(),!f.length)return m=!0,void(k.textContent=g("You won. Your hand is empty."));w="ai",x=setTimeout(N,650)}else k.textContent=g("That tile does not fit.")}}),q.addEventListener("click",function(t){var e=t.target.closest("[data-side]");if(e&&null!==y){var n=f[y];return f.splice(y,1),y=null,A(n,e.getAttribute("data-side")),k.textContent="",O(),f.length?(w="ai",void(x=setTimeout(N,650))):(m=!0,void(k.textContent=g("You won. Your hand is empty.")))}t.target.closest("[data-draw]")&&"you"===w&&!m&&(H(f),k.textContent=g("You drew a tile."),O(),P(!1))}),c(function(){s(t)},q),o(function(){clearTimeout(x),x=null}),O(),P(!1),q};var O=["♠","♥","♦","♣"],H=["A","2","3","4","5","6","7","8","9","10","J","Q","K"];function N(t){return 1===t.s||2===t.s}function P(t,e,n){return t?t.up?'<span class="g-cd'+(N(t)?" red":"")+(n?" "+n:"")+'" '+(e||"")+"><b>"+H[t.r-1]+"</b><i>"+O[t.s]+"</i></span>":'<span class="g-cd back '+(n||"")+'" '+(e||"")+"></span>":'<span class="g-cd empty '+(n||"")+'" '+(e||"")+"></span>"}e.cards=function(t){var e,n,o,i,d=[];for(e=0;e<4;e++)for(n=1;n<=13;n++)d.push({r:n,s:e});b(d);var f=[[],[],[],[],[],[],[]],v=[],h=[],p=[[],[],[],[]];for(o=0;o<7;o++)for(i=o;i<7;i++){var m=d.pop();m.up=o===i,f[i].push(m)}v=d;var y=null,w=0,x=!1,q=a(r(t.name),u("")+l(r("Move the cards to the four piles, ace first"))+'<div class="g-sol" id="gSol"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),S=q.querySelector("#gSol"),M=q.querySelector("#gSay"),k=q.querySelector("#gScore");function C(){for(var t='<div class="g-soltop"><span class="g-pile" data-draw="1">'+(v.length?P({r:0,s:0,up:!1}):'<span class="g-cd empty reload">↻</span>')+'</span><span class="g-pile" data-waste="1">'+(h.length?P(h[h.length-1],'data-sel="waste"'):"")+'</span><span class="g-solgap"></span>',e=0;e<4;e++)t+='<span class="g-pile" data-found="'+e+'">'+(p[e].length?P(p[e][p[e].length-1],'data-selfound="'+e+'"'):'<span class="g-cd empty">'+O[e]+"</span>")+"</span>";t+='</div><div class="g-soltab">';for(var n=0;n<7;n++)t+='<div class="g-col" data-col="'+n+'">',f[n].length||(t+='<span class="g-cd empty" data-col="'+n+'" data-idx="-1"></span>'),f[n].forEach(function(e,r){var a=y&&"tab"===y.from&&y.pile===n&&r>=y.idx;t+=P(e,'data-col="'+n+'" data-idx="'+r+'"',(e.up?" up":"")+(a?" sel":""))}),t+="</div>";t+="</div>",S.innerHTML=t;var r=p.reduce(function(t,e){return t+e.length},0);k.textContent=r+"/52 · "+w+" "+g("moves")}function L(){return y?"waste"===y.from?[h[h.length-1]]:"found"===y.from?[p[y.pile][p[y.pile].length-1]]:f[y.pile].slice(y.idx):[]}function T(){if(y){if("waste"===y.from)h.pop();else if("found"===y.from)p[y.pile].pop();else{f[y.pile].length=y.idx;var t=f[y.pile][f[y.pile].length-1];t&&!t.up&&(t.up=!0)}y=null}}function A(){52!==p.reduce(function(t,e){return t+e.length},0)||x||(x=!0,M.textContent=g("You won.")+" "+w+" "+g("moves"))}return S.addEventListener("click",function(t){if(!x){var e=t.target.closest("[data-draw],[data-waste],[data-found],[data-selfound],[data-col]");if(e){if(M.textContent="",e.hasAttribute("data-draw")){if(v.length){var n=v.pop();n.up=!0,h.push(n),w++}else if(h.length){for(;h.length;){var r=h.pop();r.up=!1,v.push(r)}w++}return y=null,void C()}if(e.hasAttribute("data-waste")){if(!h.length)return;return y={from:"waste"},void C()}if(e.hasAttribute("data-selfound"))return y={from:"found",pile:+e.getAttribute("data-selfound")},void C();if(e.hasAttribute("data-found"))return y&&function(t){var e=L();if(1!==e.length)return M.textContent=g("One card at a time."),!1;var n=p[t],r=e[0],a=n[n.length-1];return(a?a.s===r.s&&r.r===a.r+1:1===r.r)?(T(),n.push(r),w++,!0):(M.textContent=g("That card cannot go there."),!1)}(+e.getAttribute("data-found"))?(C(),void A()):(y=null,void C());var a=+e.getAttribute("data-col"),o=+e.getAttribute("data-idx");if(y)return function(t){var e=L();if(!e.length)return!1;var n=f[t],r=n[n.length-1];return(r?r.up&&N(r)!==N(e[0])&&r.r===e[0].r+1:13===e[0].r)?(T(),e.forEach(function(t){n.push(t)}),w++,!0):(M.textContent=g("That card cannot go there."),!1)}(a)?(C(),void A()):(y=null,void C());var i=f[a];return o<0||!i.length?(y=null,void C()):i[o].up?void(function(t,e){for(var n=e;n<t.length;n++){if(!t[n].up)return!1;if(n>e){if(t[n].r!==t[n-1].r-1)return!1;if(N(t[n])===N(t[n-1]))return!1}}return!0}(i,o)?(y={from:"tab",pile:a,idx:o},C()):M.textContent=g("Only a run can move together.")):(o===i.length-1&&(i[o].up=!0,w++),void C())}}}),c(function(){s(t)},q),C(),q};var B={p:100,n:320,b:330,r:500,q:900,k:2e4},Y={K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};function z(t){return t?t===t.toUpperCase()?"w":"b":""}function R(t,e){return t>=0&&t<8&&e>=0&&e<8}function I(t,e,n){return R(e,n)?t[8*e+n]:""}function D(t,e){for(var n="w"===e?"K":"k",r=0;r<64;r++)if(t[r]===n)return r;return-1}function K(t,e,n){var r=Math.floor(e/8),a=e%8,o="w"===n?"P":"p",i="w"===n?1:-1;if(I(t,r+i,a-1)===o||I(t,r+i,a+1)===o)return!0;for(var l="w"===n?"N":"n",u=[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]],c=0;c<u.length;c++)if(I(t,r+u[c][0],a+u[c][1])===l)return!0;for(var s="w"===n?"K":"k",d=-1;d<=1;d++)for(var f=-1;f<=1;f++)if((d||f)&&I(t,r+d,a+f)===s)return!0;for(var g="w"===n?"R":"r",v="w"===n?"B":"b",h="w"===n?"Q":"q",p=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]],m=0;m<p.length;m++)for(var y=r+p[m][0],b=a+p[m][1];R(y,b);){var w=t[8*y+b];if(w){if(z(w)===n){var x=m<4;if(w.toUpperCase()===h||(x?w.toUpperCase()===g:w.toUpperCase()===v))return!0}break}y+=p[m][0],b+=p[m][1]}return!1}function G(t,e,n){var r=t.slice();r[e.t]=e.promo||e.p,r[e.f]="","k"===e.castle&&(r[e.t-1]=r[e.t+1],r[e.t+1]=""),"q"===e.castle&&(r[e.t+1]=r[e.t-2],r[e.t-2]="");var a=n?Object.assign({},n):null;if(a){var o=e.p.toUpperCase();"K"===o&&(a[z(e.p)+"k"]=!1,a[z(e.p)+"q"]=!1),"R"===o&&(63===e.f&&(a.wk=!1),56===e.f&&(a.wq=!1),7===e.f&&(a.bk=!1),0===e.f&&(a.bq=!1))}return{bd:r,rights:a}}function U(t,e,n){for(var r=[],a=function(t,e,n){for(var r=[],a=0;a<64;a++){var o=t[a];if(o&&z(o)===e){var i=Math.floor(a/8),l=a%8,u=o.toUpperCase();if("P"!==u)if("N"!==u)if("K"!==u)for(var c="R"===u?[[-1,0],[1,0],[0,-1],[0,1]]:"B"===u?[[-1,-1],[-1,1],[1,-1],[1,1]]:[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]],s=0;s<c.length;s++)for(var d=i+c[s][0],f=l+c[s][1];R(d,f);){var g=8*d+f;if(t[g]){z(t[g])!==e&&r.push({f:a,t:g,p:o,cap:t[g]});break}r.push({f:a,t:g,p:o,cap:""}),d+=c[s][0],f+=c[s][1]}else{for(var v=-1;v<=1;v++)for(var h=-1;h<=1;h++)(v||h)&&R(i+v,l+h)&&q(8*(i+v)+(l+h));if(n){var p="w"===e?7:0;a!==8*p+4||K(t,a,"w"===e?"b":"w")||(!n[e+"k"]||t[8*p+5]||t[8*p+6]||K(t,8*p+5,"w"===e?"b":"w")||K(t,8*p+6,"w"===e?"b":"w")||r.push({f:a,t:8*p+6,p:o,cap:"",castle:"k"}),!n[e+"q"]||t[8*p+3]||t[8*p+2]||t[8*p+1]||K(t,8*p+3,"w"===e?"b":"w")||K(t,8*p+2,"w"===e?"b":"w")||r.push({f:a,t:8*p+2,p:o,cap:"",castle:"q"}))}}else[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]].forEach(function(t){R(i+t[0],l+t[1])&&q(8*(i+t[0])+(l+t[1]))});else{var m="w"===e?-8:8,y="w"===e?6:1,b="w"===e?0:7,w=a+m;if(R(Math.floor(w/8),w%8)&&!t[w])if(Math.floor(w/8)===b)q(w,{promo:"w"===e?"Q":"q"});else{q(w);var x=a+2*m;i!==y||t[x]||q(x)}[-1,1].forEach(function(n){var r=a+m+n;R(Math.floor(r/8),l+n)&&t[r]&&z(t[r])!==e&&(Math.floor(r/8)===b?q(r,{promo:"w"===e?"Q":"q"}):q(r))})}}function q(n,i){if(R(Math.floor(n/8),n%8)){var l=t[n];if(!l||z(l)!==e){var u={f:a,t:n,p:o,cap:l||""};i&&Object.assign(u,i),r.push(u)}}}}return r}(t,e,n),o=0;o<a.length;o++){var i=G(t,a[o],n),l=D(i.bd,e);-1!==l&&(K(i.bd,l,"w"===e?"b":"w")||r.push(a[o]))}return r}function W(t){for(var e=0,n=0;n<64;n++){var r=t[n];if(r){var a=B[r.toLowerCase()],o=Math.floor(n/8),i=n%8;a+=(3-Math.max(Math.abs(3.5-o),Math.abs(3.5-i)))*("n"===r.toLowerCase()||"p"===r.toLowerCase()?4:1),e+="w"===z(r)?a:-a}}return e}function Q(t,e,n,r,a,o){var i=U(t,e,n);if(!i.length){var l=D(t,e);return l>=0&&K(t,l,"w"===e?"b":"w")?"w"===e?-9e4-r:9e4+r:0}if(0===r)return"w"===e?W(t):-W(t);i.sort(function(t,e){return(e.cap?B[e.cap.toLowerCase()]:0)-(t.cap?B[t.cap.toLowerCase()]:0)});for(var u=-1/0,c=0;c<i.length;c++){var s=G(t,i[c],n),d=-Q(s.bd,"w"===e?"b":"w",s.rights,r-1,-o,-a);if(d>u&&(u=d),u>a&&(a=u),a>=o)break}return u}e.chess=function(t){var e=["r","n","b","q","k","b","n","r","p","p","p","p","p","p","p","p","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","P","P","P","P","P","P","P","P","R","N","B","Q","K","B","N","R"],i={wk:!0,wq:!0,bk:!0,bq:!0},d="w",f=-1,v=[],h=null,p=!1,m=null,y=a(r(t.name),u("")+l(r("You are white. Tap a piece, then tap where it goes."))+'<div class="g-chess" id="gChess" role="grid" aria-label="'+n(r("Chess board"))+'"></div><p class="g-say" id="gSay" aria-live="polite"></p>'),b=y.querySelector("#gChess"),w=y.querySelector("#gSay"),x=y.querySelector("#gScore");function q(){var t={};v.forEach(function(e){e.f===f&&(t[e.t]=!0)});for(var n="",r=0;r<64;r++){var a=(Math.floor(r/8)+r%8)%2==1,o=e[r];n+='<button type="button" class="g-chsq'+(a?" dark":"")+(f===r?" sel":"")+(!h||h.f!==r&&h.t!==r?"":" last")+(t[r]?" to":"")+'" data-i="'+r+'">'+(o?'<span class="g-chp '+("w"===z(o)?"w":"b")+'">'+Y[o]+"</span>":"")+"</button>"}b.innerHTML=n;var l,u,c,s,m,y,q=e.filter(function(t){return t&&"w"===z(t)}).length,S=e.filter(function(t){return t&&"b"===z(t)}).length;x.textContent=g("You")+": "+q+" · "+g("Computer")+": "+S,w.textContent=(l=U(e,"w",i),u=U(e,"b",i),c=D(e,"w"),s=D(e,"b"),m=c>=0&&K(e,c,"b"),y=s>=0&&K(e,s,"w"),u.length?l.length?g("w"===d?m?"Check. Your turn.":"Your turn":y?"Check on the computer.":"The computer is thinking."):(p=!0,g(m?"Checkmate. You lost.":"Stalemate. A draw.")):(p=!0,g(y?"Checkmate. You won.":"Stalemate. A draw.")))}function S(){if(m=null,!p){var t=function(t,e,n){var r=U(t,"b",n);if(!r.length)return null;r.sort(function(t,e){return(e.cap?B[e.cap.toLowerCase()]:0)-(t.cap?B[t.cap.toLowerCase()]:0)});for(var a=-1/0,o=[],i=0;i<r.length;i++){var l=G(t,r[i],n),u=-Q(l.bd,"w",l.rights,2,-1/0,1/0);u>a+.5?(a=u,o=[r[i]]):Math.abs(u-a)<=.5&&o.push(r[i])}return o.length?o[Math.floor(Math.random()*o.length)]:r[0]}(e,0,i);if(t){var n=G(e,t,i);e=n.bd,i=n.rights,h=t,d="w",q()}else q()}}return b.addEventListener("click",function(t){var n=t.target.closest(".g-chsq");if(n&&!p&&"w"===d){var r=+n.getAttribute("data-i"),a=e[r];if(f>=0){var o=v.filter(function(t){return t.f===f&&t.t===r})[0];if(o){var l=G(e,o,i);if(e=l.bd,i=l.rights,h=o,f=-1,v=[],d="b",q(),p)return;return void(m=setTimeout(S,350))}}a&&"w"===z(a)?(f=r,v=U(e,"w",i).filter(function(t){return t.f===r})):(f=-1,v=[]),q()}}),c(function(){s(t)},y),o(function(){clearTimeout(m),m=null}),q(),y}}();
+/* ==========================================================================
+   Nokveth Chat - the games you play alone
+   Every game here cleans up after itself: the dialog can be closed by the X,
+   by the backdrop or by Escape, and a timer or a key listener that outlived
+   the dialog would make the next round play twice.
+   ========================================================================== */
+(function () {
+  'use strict';
+  var I = window.NokvethGames._internal;
+  var SOLO = I.SOLO, esc = I.esc, t = I.t, shell = I.shell, onClose = I.onClose;
+
+  function board(cls, label) {
+    return '<div class="' + cls + '" role="grid" aria-label="' + esc(label) + '"></div>';
+  }
+  function hint(text) { return '<p class="g-hint">' + esc(text) + '</p>'; }
+  /* the score was a bare number beside «لعبة جديدة», and the review read it as
+     an unexplained zero. The label belongs to the number, so it is drawn with
+     it and the number keeps its own element for the updates. The dictionary is
+     minified and has no entry for it, so the two words live here. */
+  function scoreLabel() {
+    return (window.NokvethI18n && window.NokvethI18n.lang() === 'ar') ? 'النقاط' : 'Score';
+  }
+  /* the header every game shares: the score on one side, a new round on the
+     other, so a finished game is never a dead end */
+  function top(scoreHtml) {
+    return '<div class="g-top"><span class="g-score-wrap">' +
+      '<span class="g-score-label">' + esc(scoreLabel()) + '</span>' +
+      '<span class="g-score" id="gScore">' + (scoreHtml || '') + '</span></span>' +
+      '<button type="button" class="g-btn" id="gAgain">' + esc(t('New game')) + '</button></div>';
+  }
+  function again(fn, el) {
+    var b = el.querySelector('#gAgain');
+    if (b) b.addEventListener('click', fn);
+  }
+  /* a full restart: the dialog is closed first, so the old round's timers and
+     listeners go before the new round puts its own in place */
+  function restart(g) { I.close(); return SOLO[g.id](g); }
+
+  /* the small record book: one number per game on this device */
+  function bestGet(key) {
+    var v = 0;
+    try { v = Number(localStorage.getItem('nokveth.games.best.' + key)) || 0; } catch (e) {}
+    return v;
+  }
+  function bestSet(key, v) {
+    try { localStorage.setItem('nokveth.games.best.' + key, String(v)); } catch (e) {}
+  }
+  /* t() hands back the English key and lets the page's own pass translate the
+     text node. That cannot work inside an attribute or in a line that carries
+     a number, so those go through the literal table here, at build time. */
+  function tr(key) {
+    var L = window.NOKVETH_LITERALS || {};
+    if (window.NokvethI18n && window.NokvethI18n.lang() === 'ar' && L[key]) return L[key];
+    return t(key);
+  }
+
+  /* ---------------- 2048 ---------------- */
+  SOLO.g2048 = function (g) {
+    var h = shell(t(g.name),
+      top('0') +
+      board('g-2048', t('2048 board')) +
+      hint(t('Arrow keys or the buttons below')) +
+      '<div class="g-dpad">' +
+        '<button type="button" data-dir="up" aria-label="' + esc(t('Up')) + '">^</button>' +
+        '<div>' +
+          '<button type="button" data-dir="left" aria-label="' + esc(t('Left')) + '">&lt;</button>' +
+          '<button type="button" data-dir="down" aria-label="' + esc(t('Down')) + '">v</button>' +
+          '<button type="button" data-dir="right" aria-label="' + esc(t('Right')) + '">&gt;</button>' +
+        '</div>' +
+      '</div>');
+    var grid = h.querySelector('.g-2048'), scoreEl = h.querySelector('#gScore');
+    var cells = [];
+    for (var i = 0; i < 16; i++) {
+      var c = document.createElement('div');
+      c.className = 'g-cell';
+      grid.appendChild(c);
+      cells.push(c);
+    }
+    var b, score, dead = false;
+    function spawn() {
+      var free = [];
+      for (var k = 0; k < 16; k++) if (!b[k]) free.push(k);
+      if (!free.length) return;
+      b[free[Math.floor(Math.random() * free.length)]] = Math.random() < 0.9 ? 2 : 4;
+    }
+    function paint() {
+      for (var k = 0; k < 16; k++) {
+        var v = b[k];
+        cells[k].textContent = v ? v : '';
+        cells[k].setAttribute('data-v', v ? (v > 2048 ? '2048' : v) : '0');
+      }
+      scoreEl.textContent = dead ? score + ' - ' + t('Game over') : String(score);
+    }
+    /* no empty square and no two neighbours that match: nothing can move */
+    function stuck() {
+      for (var k = 0; k < 16; k++) {
+        if (!b[k]) return false;
+        if (k % 4 < 3 && b[k] === b[k + 1]) return false;
+        if (k < 12 && b[k] === b[k + 4]) return false;
+      }
+      return true;
+    }
+    function reset() {
+      b = new Array(16).fill(0);
+      score = 0;
+      dead = false;
+      spawn(); spawn(); paint();
+    }
+    function move(dir) {
+      if (dead) return;
+      var moved = false;
+      for (var line = 0; line < 4; line++) {
+        var idx = [], r, k;
+        for (k = 0; k < 4; k++) {
+          if (dir === 'left') r = line * 4 + k;
+          else if (dir === 'right') r = line * 4 + (3 - k);
+          else if (dir === 'up') r = k * 4 + line;
+          else r = (3 - k) * 4 + line;
+          idx.push(r);
+        }
+        var vals = idx.map(function (n) { return b[n]; }).filter(Boolean);
+        var out = [];
+        for (var j = 0; j < vals.length; j++) {
+          if (vals[j] === vals[j + 1]) { out.push(vals[j] * 2); score += vals[j] * 2; j++; }
+          else out.push(vals[j]);
+        }
+        while (out.length < 4) out.push(0);
+        idx.forEach(function (n, pos) { if (b[n] !== out[pos]) moved = true; b[n] = out[pos]; });
+      }
+      if (moved) {
+        spawn();
+        if (stuck()) { dead = true; bestSet('2048', Math.max(bestGet('2048'), score)); }
+        paint();
+      }
+    }
+    function onKey(ev) {
+      var map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+      if (!map[ev.key]) return;
+      ev.preventDefault();
+      move(map[ev.key]);
+    }
+    document.addEventListener('keydown', onKey);
+    onClose(function () { document.removeEventListener('keydown', onKey); });
+    h.querySelectorAll('[data-dir]').forEach(function (btn) {
+      btn.addEventListener('click', function () { move(btn.getAttribute('data-dir')); });
+    });
+    again(reset, h);
+    reset();
+    return h;
+  };
+
+  /* ---------------- snake ---------------- */
+  SOLO.snake = function (g) {
+    var N = 15;
+    var h = shell(t(g.name),
+      top('0') +
+      board('g-snake', t('Snake board')) +
+      hint(t('Arrow keys to steer')));
+    var grid = h.querySelector('.g-snake'), scoreEl = h.querySelector('#gScore');
+    var cells = [];
+    for (var i = 0; i < N * N; i++) { var c = document.createElement('div'); grid.appendChild(c); cells.push(c); }
+    var snake, dir, food, timer = null, dead;
+    function place() {
+      var free = [];
+      for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
+        if (!snake.some(function (s) { return s.x === x && s.y === y; })) free.push({ x: x, y: y });
+      }
+      food = free.length ? free[Math.floor(Math.random() * free.length)] : { x: 0, y: 0 };
+    }
+    function paint() {
+      cells.forEach(function (c) { c.className = 'g-cell'; });
+      if (food) cells[food.y * N + food.x].className = 'g-cell food';
+      snake.forEach(function (s, i) { cells[s.y * N + s.x].className = 'g-cell body' + (i === 0 ? ' head' : ''); });
+      scoreEl.textContent = dead ? (snake.length - 1) + ' - ' + t('Game over') : String(snake.length - 1);
+    }
+    function step() {
+      if (dead) return;
+      var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+      var hit = head.x < 0 || head.y < 0 || head.x >= N || head.y >= N ||
+        snake.some(function (s) { return s.x === head.x && s.y === head.y; });
+      if (hit) {
+        dead = true;
+        clearInterval(timer);
+        timer = null;
+        bestSet('snake', Math.max(bestGet('snake'), snake.length - 1));
+        paint();
+        return;
+      }
+      snake.unshift(head);
+      if (head.x === food.x && head.y === food.y) place();
+      else snake.pop();
+      paint();
+    }
+    function reset() {
+      snake = [{ x: 7, y: 7 }];
+      dir = { x: 1, y: 0 };
+      dead = false;
+      place();
+      paint();
+      clearInterval(timer);
+      timer = setInterval(step, 150);
+    }
+    function onKey(ev) {
+      var map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      var m = map[ev.key];
+      if (!m) return;
+      ev.preventDefault();
+      if (m[0] === -dir.x && m[1] === -dir.y) return;
+      dir = { x: m[0], y: m[1] };
+    }
+    document.addEventListener('keydown', onKey);
+    onClose(function () {
+      clearInterval(timer);
+      timer = null;
+      document.removeEventListener('keydown', onKey);
+    });
+    again(reset, h);
+    reset();
+    return h;
+  };
+
+  /* ---------------- hangman ---------------- */
+  var WORDS = [
+    ['مفتاح', 'بتفتح بيه الباب'], ['شمس', 'بتطلع الصبح'], ['قهوة', 'مشروب الصبح'],
+    ['كتاب', 'بتقرا فيه'], ['بحر', 'مياه كتير'], ['قمر', 'بيبان بالليل'],
+    ['ساعة', 'بتقيس الوقت'], ['مدرسة', 'بتروحها'], ['صديق', 'حد بتحبه'],
+    ['مطبخ', 'بتطبخ فيه'], ['سيارة', 'بتسوقها'], ['نافذة', 'بتطل منها'],
+    ['تليفون', 'بتكلم بيه'], ['شجرة', 'بتدّي ظل'], ['سحابة', 'بتمشي في السما'],
+    ['ملح', 'بيتحط في الأكل'], ['جزيرة', 'أرض حواليها مياه'], ['قلم', 'بتكتب بيه'],
+    ['مدينة', 'مكان كبير فيه ناس كتير'], ['فراولة', 'فاكهة حمرا'],
+    ['نجمة', 'بتلمع في السما بالليل'], ['سكين', 'بتقطع بيه']
+  ];
+  /* every letter a word here can need, including the ones a word ends with:
+     without ة the player could never finish "ساعة" and the round was a dead end */
+  var AR_LETTERS = ('ابتثجحخدذرزسشصضطظعغفقكلمنهوي' +
+    'ةىءأإآؤئ').split('');
+  SOLO.hangman = function (g) {
+    var pick = WORDS[Math.floor(Math.random() * WORDS.length)];
+    var word = pick[0], wordHint = pick[1];
+    var guessed = {}, wrong = 0, MAXW = 6, over = false;
+    var h = shell(t(g.name),
+      top('') +
+      hint(tr('Hint') + ': ' + wordHint) +
+      '<div class="g-word" id="gWord" aria-live="polite"></div>' +
+      '<div class="g-lives" id="gLives"></div>' +
+      '<div class="g-keys" id="gKeys">' + AR_LETTERS.map(function (l) {
+        return '<button type="button" class="g-key" data-l="' + l + '">' + l + '</button>';
+      }).join('') + '</div>');
+    var wordEl = h.querySelector('#gWord');
+    var livesEl = h.querySelector('#gLives');
+    var keysEl = h.querySelector('#gKeys');
+    function won() { return word.split('').every(function (ch) { return guessed[ch]; }); }
+    function paint() {
+      wordEl.innerHTML = word.split('').map(function (ch) {
+        return '<span class="g-letter">' + (guessed[ch] ? esc(ch) : '') + '</span>';
+      }).join('');
+      livesEl.innerHTML = new Array(MAXW).fill(0).map(function (_, i) {
+        return '<span class="g-heart' + (i < MAXW - wrong ? ' on' : '') + '">♥</span>';
+      }).join('');
+      if (won()) { over = true; wordEl.setAttribute('data-end', tr('You won')); }
+      else if (wrong >= MAXW) { over = true; wordEl.setAttribute('data-end', tr('Out of tries') + ': ' + word); }
+      keysEl.querySelectorAll('.g-key').forEach(function (b) {
+        b.disabled = over || !!guessed[b.getAttribute('data-l')];
+      });
+    }
+    keysEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-key');
+      if (!b || over) return;
+      var l = b.getAttribute('data-l');
+      if (guessed[l]) return;
+      guessed[l] = true;
+      if (word.indexOf(l) === -1) wrong++;
+      paint();
+    });
+    again(function () { restart(g); }, h);
+    paint();
+    return h;
+  };
+
+  /* ---------------- guess the number ---------------- */
+  SOLO.guess = function (g) {
+    var secret = 1 + Math.floor(Math.random() * 100), tries = 0, lo = 1, hi = 100, done = false;
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Pick a number from 1 to 100')) +
+      '<div class="g-guess"><input type="number" id="gNum" min="1" max="100" inputmode="numeric" aria-label="' +
+      esc(t('Your guess')) + '"><button type="button" class="g-btn primary" id="gGo">' + esc(t('Try')) + '</button></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var input = h.querySelector('#gNum'), say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    function play() {
+      if (done) return;
+      var v = parseInt(input.value, 10);
+      if (!v || v < 1 || v > 100) { say.textContent = tr('A number from 1 to 100.'); return; }
+      tries++;
+      if (v === secret) {
+        done = true;
+        say.textContent = tr('Right') + ' - ' + tries + ' ' + tr('tries');
+        scoreEl.textContent = tries + ' ' + tr('tries');
+        input.disabled = true;
+        var b = h.querySelector('#gGo');
+        if (b) b.disabled = true;
+      } else {
+        if (v < secret) lo = Math.max(lo, v + 1); else hi = Math.min(hi, v - 1);
+        say.textContent = (v < secret ? tr('Higher') : tr('Lower')) + ' - ' + tries +
+          ' · ' + tr('Between') + ' ' + lo + ' - ' + hi;
+      }
+      input.value = '';
+      input.focus();
+    }
+    h.querySelector('#gGo').addEventListener('click', play);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); play(); }
+    });
+    again(function () { restart(g); }, h);
+    return h;
+  };
+
+  /* ---------------- five-letter word ---------------- */
+  /* every word here is five letters and every letter it uses is on the
+     keyboard below, so a round can always be won */
+  var FIVE = [
+    'مفتاح', 'مدرسة', 'سحابة', 'بحيرة', 'مدينة', 'حديقة', 'طاولة', 'ملعقة', 'نافذة', 'تفاحة',
+    'صديقة', 'جميلة', 'كبيرة', 'صغيرة', 'سريعة', 'حكاية', 'رسالة', 'بطولة', 'عائلة', 'طبيعة',
+    'جزيرة', 'سفينة', 'حقيقة', 'ثقافة', 'مصباح', 'سلسلة', 'زجاجة', 'دجاجة', 'مزرعة', 'خريطة',
+    'مروحة', 'جريدة', 'حاسبة', 'تلفاز', 'تمثال', 'حدائق', 'صحراء', 'دلفين', 'طاووس', 'تمساح',
+    'فراشة', 'جرادة', 'زرافة', 'باندا', 'مفتوح', 'مشهور', 'قريبة', 'سيارة', 'طائرة', 'ليمون',
+    'فطيرة', 'ملابس', 'حقيبة', 'ستارة', 'سجادة', 'وسادة', 'ثلاجة', 'غسالة', 'مكنسة', 'راديو',
+    'مراوح', 'تكييف', 'مكتبة', 'جامعة', 'كافيه', 'عربية', 'تاكسي', 'دراجة', 'طيارة', 'شمسية',
+    'مطرية', 'نعناع', 'ريحان', 'شوربة', 'جمبري', 'معلقة'
+  ];
+  SOLO.wordle = function (g) {
+    var word = FIVE[Math.floor(Math.random() * FIVE.length)];
+    var rows = [], current = '', done = false, keyState = {};
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Guess the five-letter word in six tries')) +
+      '<div class="g-wordle" id="gWordle" role="grid" aria-label="' + esc(t('Word grid')) + '"></div>' +
+      '<div class="g-keys" id="gKeys"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var gridEl = h.querySelector('#gWordle');
+    var keysEl = h.querySelector('#gKeys');
+    var sayEl = h.querySelector('#gSay');
+    keysEl.innerHTML = AR_LETTERS.map(function (l) {
+      return '<button type="button" class="g-key" data-l="' + l + '">' + l + '</button>';
+    }).join('') +
+      '<button type="button" class="g-key wide" data-back="1">' + esc(t('Erase')) + '</button>' +
+      '<button type="button" class="g-key wide" data-enter="1">' + esc(t('Enter')) + '</button>';
+
+    /* the two passes that make a repeated letter honest: exact places first,
+       then the letters that are in the word but somewhere else */
+    function marks(guess) {
+      var res = new Array(5).fill('miss');
+      var left = {};
+      for (var i = 0; i < 5; i++) left[word[i]] = (left[word[i]] || 0) + 1;
+      for (i = 0; i < 5; i++) if (guess[i] === word[i]) { res[i] = 'hit'; left[guess[i]]--; }
+      for (i = 0; i < 5; i++) {
+        if (res[i] === 'hit') continue;
+        if (left[guess[i]] > 0) { res[i] = 'near'; left[guess[i]]--; }
+      }
+      return res;
+    }
+    function paint() {
+      var html = '';
+      for (var r = 0; r < 6; r++) {
+        var row = rows[r];
+        var guess = row ? row.w : (r === rows.length ? current : '');
+        html += '<div class="g-wrow">';
+        for (var c = 0; c < 5; c++) {
+          var ch = guess[c] || '';
+          var cls = 'g-wcell' + (row ? ' ' + row.m[c] : '');
+          html += '<span class="' + cls + '">' + esc(ch) + '</span>';
+        }
+        html += '</div>';
+      }
+      gridEl.innerHTML = html;
+      keysEl.querySelectorAll('.g-key').forEach(function (b) {
+        var l = b.getAttribute('data-l');
+        if (!l) return;
+        b.className = 'g-key' + (keyState[l] ? ' ' + keyState[l] : '');
+      });
+    }
+    function submit() {
+      if (done) return;
+      if (current.length !== 5) { sayEl.textContent = tr('Five letters, then Enter.'); return; }
+      var m = marks(current);
+      rows.push({ w: current, m: m });
+      for (var i = 0; i < 5; i++) {
+        var l = current[i], s = m[i];
+        if (keyState[l] === 'hit') continue;
+        if (s === 'hit' || s === 'near' || !keyState[l]) keyState[l] = s;
+      }
+      if (current === word) { done = true; sayEl.textContent = tr('You won') + ' - ' + rows.length + '/6'; }
+      else if (rows.length === 6) { done = true; sayEl.textContent = tr('The word was') + ': ' + word; }
+      else sayEl.textContent = '';
+      current = '';
+      paint();
+    }
+    function press(l) {
+      if (done || current.length >= 5) return;
+      current += l;
+      paint();
+    }
+    keysEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-key');
+      if (!b) return;
+      if (b.hasAttribute('data-enter')) return submit();
+      if (b.hasAttribute('data-back')) { current = current.slice(0, -1); paint(); return; }
+      var l = b.getAttribute('data-l');
+      if (l) press(l);
+    });
+    /* the keyboard is the page's, not the dialog's: a phone gets the buttons
+       above, a laptop gets this */
+    function onKey(ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); submit(); return; }
+      if (ev.key === 'Backspace') { ev.preventDefault(); current = current.slice(0, -1); paint(); return; }
+      if (ev.key.length === 1 && AR_LETTERS.indexOf(ev.key) !== -1) { ev.preventDefault(); press(ev.key); }
+    }
+    document.addEventListener('keydown', onKey);
+    onClose(function () { document.removeEventListener('keydown', onKey); });
+    again(function () { restart(g); }, h);
+    paint();
+    return h;
+  };
+
+  /* ---------------- reaction speed ---------------- */
+  SOLO.reaction = function (g) {
+    var best = bestGet('reaction');
+    var h = shell(t(g.name),
+      top(best ? tr('Best') + ': ' + best + ' ms' : '') +
+      hint(t('Wait for the green, then tap as fast as you can')) +
+      '<button type="button" class="g-react" id="gReact">' + esc(t('Tap to start')) + '</button>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var pad = h.querySelector('#gReact'), say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    var armed = false, ready = false, timer = null, started = 0;
+    function reset() {
+      armed = false; ready = false;
+      clearTimeout(timer);
+      timer = null;
+      pad.className = 'g-react';
+      pad.textContent = t('Tap to start');
+      say.textContent = '';
+    }
+    pad.addEventListener('click', function () {
+      if (!armed) {
+        armed = true;
+        ready = false;
+        pad.className = 'g-react wait';
+        pad.textContent = t('Wait...');
+        timer = setTimeout(function () {
+          timer = null;
+          ready = true;
+          started = performance.now();
+          pad.className = 'g-react go';
+          pad.textContent = t('Tap now');
+        }, 900 + Math.random() * 2600);
+        return;
+      }
+      if (!ready) { say.textContent = tr('Too early. Try again.'); reset(); return; }
+      var ms = Math.round(performance.now() - started);
+      pad.className = 'g-react';
+      pad.textContent = ms + ' ms';
+      say.textContent = ms < 220 ? tr('That is fast.') : ms < 400 ? tr('Not bad.') : tr('Slow and steady.');
+      if (!best || ms < best) { best = ms; bestSet('reaction', ms); }
+      scoreEl.textContent = tr('Best') + ': ' + best + ' ms';
+      armed = false; ready = false;
+    });
+    onClose(function () { clearTimeout(timer); timer = null; });
+    again(reset, h);
+    return h;
+  };
+
+  /* ---------------- number order ---------------- */
+  SOLO.order = function (g) {
+    var best = bestGet('order');
+    var h = shell(t(g.name),
+      top(best ? tr('Best') + ': ' + (best / 1000).toFixed(1) + ' s' : '') +
+      hint(t('Tap the numbers from 1 to 9, in order')) +
+      '<div class="g-order" id="gOrder" role="grid" aria-label="' + esc(t('Number grid')) + '"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var grid = h.querySelector('#gOrder'), say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    var next = 1, startedAt = 0;
+    function deal() {
+      next = 1;
+      startedAt = 0;
+      var nums = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+      for (var i = nums.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = nums[i]; nums[i] = nums[j]; nums[j] = tmp;
+      }
+      grid.innerHTML = nums.map(function (n) {
+        return '<button type="button" class="g-otile" data-n="' + n + '">' + n + '</button>';
+      }).join('');
+      say.textContent = '';
+    }
+    grid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-otile');
+      if (!b || b.disabled) return;
+      var n = +b.getAttribute('data-n');
+      if (n !== next) { say.textContent = tr('That is not the next one.'); return; }
+      if (!startedAt) startedAt = performance.now();
+      b.disabled = true;
+      b.classList.add('done');
+      next++;
+      if (next > 9) {
+        var ms = Math.round(performance.now() - startedAt);
+        say.textContent = tr('Done in order.') + ' ' + (ms / 1000).toFixed(1) + ' s';
+        if (!best || ms < best) { best = ms; bestSet('order', ms); }
+        scoreEl.textContent = tr('Best') + ': ' + (best / 1000).toFixed(1) + ' s';
+      } else {
+        say.textContent = (next - 1) + '/9';
+      }
+    });
+    again(deal, h);
+    deal();
+    return h;
+  };
+
+  /* ---------------- sliding puzzle ---------------- */
+  SOLO.slide = function (g) {
+    var tiles = [];
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Slide the tiles back into order')) +
+      '<div class="g-slide" id="gSlide" role="grid" aria-label="' + esc(t('Puzzle board')) + '"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var grid = h.querySelector('#gSlide'), say = h.querySelector('#gSay');
+    function neighbours() {
+      var z = tiles.indexOf(0), out = [];
+      var r = Math.floor(z / 4), c = z % 4;
+      if (r > 0) out.push(z - 4);
+      if (r < 3) out.push(z + 4);
+      if (c > 0) out.push(z - 1);
+      if (c < 3) out.push(z + 1);
+      return out;
+    }
+    function solved() {
+      for (var k = 0; k < 15; k++) if (tiles[k] !== k + 1) return false;
+      return tiles[15] === 0;
+    }
+    /* a board built by legal moves is always solvable; the deal keeps doing
+       moves until the picture is properly mixed */
+    function deal() {
+      tiles = [];
+      for (var i = 1; i <= 15; i++) tiles.push(i);
+      tiles.push(0);
+      var last = -1;
+      for (var k = 0; k < 300; k++) {
+        var opts = neighbours().filter(function (x) { return x !== last; });
+        var pick = opts[Math.floor(Math.random() * opts.length)];
+        last = tiles.indexOf(0);
+        var z = tiles.indexOf(0);
+        tiles[z] = tiles[pick];
+        tiles[pick] = 0;
+      }
+      paint();
+    }
+    function paint() {
+      grid.innerHTML = tiles.map(function (v, idx) {
+        return '<button type="button" class="g-tile' + (v ? '' : ' empty') + '" data-idx="' + idx + '"' +
+          (v ? '' : ' tabindex="-1" aria-hidden="true"') + '>' + (v || '') + '</button>';
+      }).join('');
+      say.textContent = solved() ? tr('Solved.') : '';
+    }
+    grid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-tile');
+      if (!b) return;
+      var idx = +b.getAttribute('data-idx');
+      if (neighbours().indexOf(idx) === -1) return;
+      var z = tiles.indexOf(0);
+      tiles[z] = tiles[idx];
+      tiles[idx] = 0;
+      paint();
+    });
+    again(deal, h);
+    deal();
+    return h;
+  };
+
+  /* ---------------- the clock every quick game shares ---------------- */
+  function clock(h, seconds, onEnd) {
+    var bar = h.querySelector('#gBar > i');
+    var left = seconds * 1000, last = Date.now(), id = null;
+    function stop() { if (id) { clearInterval(id); id = null; } }
+    function tick() {
+      var now = Date.now();
+      left -= (now - last);
+      last = now;
+      if (left < 0) left = 0;
+      if (bar) bar.style.width = (left / (seconds * 1000)) * 100 + '%';
+      if (left <= 0) { stop(); onEnd(); }
+    }
+    id = setInterval(tick, 100);
+    onClose(stop);
+    return { stop: stop };
+  }
+  function bar() { return '<div class="g-bar" id="gBar"><i></i></div>'; }
+
+  /* ---------------- quick maths ---------------- */
+  function mathsQuestion(level) {
+    var ops = level < 2 ? ['+', '-'] : level < 4 ? ['+', '-', '×'] : ['+', '-', '×', '÷'];
+    var op = ops[Math.floor(Math.random() * ops.length)];
+    var a, b, ans;
+    if (op === '+') {
+      a = 5 + Math.floor(Math.random() * (10 + level * 12));
+      b = 3 + Math.floor(Math.random() * (8 + level * 8));
+      ans = a + b;
+    } else if (op === '-') {
+      a = 12 + Math.floor(Math.random() * (10 + level * 12));
+      b = 2 + Math.floor(Math.random() * (a - 2));
+      ans = a - b;
+    } else if (op === '×') {
+      a = 2 + Math.floor(Math.random() * (level < 4 ? 9 : 12));
+      b = 2 + Math.floor(Math.random() * 9);
+      ans = a * b;
+    } else {
+      b = 2 + Math.floor(Math.random() * 9);
+      ans = 2 + Math.floor(Math.random() * 11);
+      a = b * ans;
+    }
+    return { text: a + ' ' + op + ' ' + b, ans: ans };
+  }
+  /* three wrong answers near the right one, so the options cannot be guessed
+     from their size */
+  function optionsFor(ans) {
+    var out = [ans], guard = 0;
+    while (out.length < 4 && guard++ < 80) {
+      var spread = Math.max(3, Math.round(Math.abs(ans) * 0.3));
+      var d = ans + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * spread));
+      if (d >= 0 && out.indexOf(d) === -1) out.push(d);
+    }
+    while (out.length < 4) out.push(ans + out.length);
+    for (var i = out.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t2 = out[i]; out[i] = out[j]; out[j] = t2;
+    }
+    return out;
+  }
+  SOLO.math = function (g) {
+    var score = 0, streak = 0, best = bestGet('math'), over = false, level = 1;
+    var h = shell(t(g.name),
+      top('') + bar() +
+      hint(t('Answer as many as you can in 60 seconds')) +
+      '<div class="g-q" id="gQ" aria-live="polite"></div>' +
+      '<div class="g-opts" id="gOpts"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var qEl = h.querySelector('#gQ'), optsEl = h.querySelector('#gOpts');
+    var sayEl = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    var q = null, locked = false;
+    function paintScore() {
+      scoreEl.textContent = score + (streak > 1 ? ' · ' + streak + ' ' + tr('in a row') : '');
+    }
+    function ask() {
+      if (over) return;
+      locked = false;
+      q = mathsQuestion(level);
+      qEl.textContent = q.text + ' = ?';
+      optsEl.innerHTML = optionsFor(q.ans).map(function (v) {
+        return '<button type="button" class="g-opt" data-v="' + v + '">' + v + '</button>';
+      }).join('');
+      sayEl.textContent = '';
+    }
+    optsEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-opt');
+      if (!b || locked || over) return;
+      locked = true;
+      var v = +b.getAttribute('data-v');
+      if (v === q.ans) {
+        score++;
+        streak++;
+        level = 1 + Math.floor(score / 4);
+        b.classList.add('right');
+        paintScore();
+        setTimeout(ask, 220);
+      } else {
+        streak = 0;
+        b.classList.add('wrong');
+        optsEl.querySelectorAll('.g-opt').forEach(function (o) {
+          if (+o.getAttribute('data-v') === q.ans) o.classList.add('right');
+        });
+        sayEl.textContent = tr('The answer was') + ' ' + q.ans;
+        paintScore();
+        setTimeout(ask, 900);
+      }
+    });
+    function finish() {
+      over = true;
+      if (score > best) { best = score; bestSet('math', score); }
+      qEl.textContent = tr('Time is up');
+      optsEl.innerHTML = '';
+      sayEl.textContent = tr('You got') + ' ' + score + ' · ' + tr('Best') + ' ' + best;
+    }
+    clock(h, 60, finish);
+    again(function () { restart(g); }, h);
+    paintScore();
+    ask();
+    return h;
+  };
+
+  /* ---------------- number race ---------------- */
+  SOLO.numrace = function (g) {
+    var score = 0, best = bestGet('numrace'), over = false, picked = [];
+    var h = shell(t(g.name),
+      top('') + bar() +
+      hint(t('Tap two numbers that add up to the target')) +
+      '<div class="g-target" id="gT">' + esc(tr('Target')) + ': <b id="gTarget">0</b></div>' +
+      '<div class="g-ngrid" id="gGrid" role="grid" aria-label="' + esc(t('Number grid')) + '"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var grid = h.querySelector('#gGrid'), tEl = h.querySelector('#gTarget');
+    var sayEl = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    var nums = [], target = 0;
+    function paintScore() { scoreEl.textContent = score; }
+    function deal() {
+      nums = [];
+      for (var i = 0; i < 16; i++) nums.push(1 + Math.floor(Math.random() * 9));
+      /* the target is the sum of two squares that are really on the board, so
+         every round can be finished */
+      var a = Math.floor(Math.random() * 16), b;
+      do { b = Math.floor(Math.random() * 16); } while (b === a);
+      target = nums[a] + nums[b];
+      picked = [];
+      paint();
+    }
+    function paint() {
+      grid.innerHTML = nums.map(function (v, i) {
+        return '<button type="button" class="g-ntile' + (picked.indexOf(i) !== -1 ? ' on' : '') +
+          '" data-i="' + i + '">' + v + '</button>';
+      }).join('');
+      tEl.textContent = target;
+    }
+    grid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-ntile');
+      if (!b || over) return;
+      var i = +b.getAttribute('data-i');
+      var at = picked.indexOf(i);
+      if (at !== -1) { picked.splice(at, 1); paint(); return; }
+      picked.push(i);
+      if (picked.length < 2) { paint(); return; }
+      var sum = nums[picked[0]] + nums[picked[1]];
+      if (sum === target) {
+        score++;
+        paintScore();
+        sayEl.textContent = '';
+        nums[picked[0]] = 1 + Math.floor(Math.random() * 9);
+        nums[picked[1]] = 1 + Math.floor(Math.random() * 9);
+        var a = Math.floor(Math.random() * 16), c;
+        do { c = Math.floor(Math.random() * 16); } while (c === a);
+        target = nums[a] + nums[c];
+        picked = [];
+        paint();
+      } else {
+        picked = [];
+        sayEl.textContent = tr('Not the target');
+        paint();
+      }
+    });
+    function finish() {
+      over = true;
+      if (score > best) { best = score; bestSet('numrace', score); }
+      sayEl.textContent = tr('Time is up') + ' · ' + score + ' · ' + tr('Best') + ' ' + best;
+      grid.innerHTML = '';
+    }
+    clock(h, 60, finish);
+    again(function () { restart(g); }, h);
+    paintScore();
+    deal();
+    return h;
+  };
+
+  /* ---------------- order the sentence ---------------- */
+  var SENTENCES = [
+    ['أنا', 'بحب', 'القهوة', 'الصبح'],
+    ['النهاردة', 'الجو', 'حر', 'أوي'],
+    ['المدرسة', 'قريبة', 'من', 'البيت'],
+    ['أكلنا', 'كشري', 'امبارح', 'بالليل'],
+    ['هروح', 'النادي', 'بعد', 'الشغل'],
+    ['القطة', 'نايمة', 'تحت', 'السرير'],
+    ['بابا', 'اشترى', 'عربية', 'جديدة'],
+    ['الامتحان', 'بكرة', 'الصبح', 'بدري'],
+    ['بحب', 'أسمع', 'أغاني', 'في', 'الطريق'],
+    ['المطعم', 'ده', 'أكله', 'حلو', 'جداً'],
+    ['الشمس', 'بتغيب', 'ورا', 'الجبل'],
+    ['صاحبي', 'ساكن', 'في', 'مدينة', 'تانية'],
+    ['هنتقابل', 'قدام', 'المحطة', 'الساعة', 'ستة'],
+    ['الجو', 'في', 'الإسكندرية', 'أحلى'],
+    ['قرأت', 'كتاب', 'جميل', 'الأسبوع', 'اللي', 'فات'],
+    ['الولد', 'بيلعب', 'كورة', 'في', 'الشارع'],
+    ['المفتاح', 'سايبه', 'على', 'الطرابيزة'],
+    ['قهوة', 'سادة', 'من', 'غير', 'سكر'],
+    ['الطيارة', 'وصلت', 'متأخرة', 'ساعتين'],
+    ['الامتحان', 'كان', 'سهل', 'الحمد', 'لله'],
+    ['بنتعلم', 'عربي', 'كل', 'يوم'],
+    ['الشغل', 'خلص', 'بدري', 'النهاردة'],
+    ['هشتري', 'فاكهة', 'من', 'السوق'],
+    ['الفيلم', 'ده', 'حلو', 'بس', 'طويل'],
+    ['مفيش', 'نت', 'في', 'البيت', 'امبارح'],
+    ['أمي', 'بتطبخ', 'أحلى', 'أكلة']
+  ];
+  SOLO.sentence = function (g) {
+    var done = 0, wrong = 0, idx = -1, order = [], pool = [];
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Tap the words in the right order')) +
+      '<div class="g-line" id="gLine" aria-live="polite"></div>' +
+      '<div class="g-chips" id="gPool"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var lineEl = h.querySelector('#gLine'), poolEl = h.querySelector('#gPool');
+    var sayEl = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    function paintScore() { scoreEl.textContent = done + '/' + SENTENCES.length; }
+    function deal() {
+      idx = Math.floor(Math.random() * SENTENCES.length);
+      var words = SENTENCES[idx].slice();
+      pool = words.map(function (w, i) { return { id: i, w: w }; });
+      /* a shuffle that never leaves the answer already in place */
+      var tries = 0;
+      do {
+        for (var i = pool.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var t2 = pool[i]; pool[i] = pool[j]; pool[j] = t2;
+        }
+        tries++;
+      } while (tries < 20 && pool.map(function (p) { return p.w; }).join(' ') === words.join(' '));
+      order = [];
+      sayEl.textContent = '';
+      paint();
+    }
+    function paint() {
+      lineEl.innerHTML = order.map(function (id) {
+        return '<button type="button" class="g-chip placed" data-line="' + id + '">' + esc(byId(id).w) + '</button>';
+      }).join('') || '<span class="g-hint">…</span>';
+      poolEl.innerHTML = pool.map(function (p) {
+        var used = order.indexOf(p.id) !== -1;
+        return '<button type="button" class="g-chip' + (used ? ' done' : '') + '" data-pool="' + p.id + '"' +
+          (used ? ' disabled' : '') + '>' + esc(p.w) + '</button>';
+      }).join('');
+      lineEl.className = 'g-line';
+    }
+    function byId(id) { return pool.filter(function (p) { return p.id === id; })[0]; }
+    function check() {
+      var words = SENTENCES[idx];
+      var mine = order.map(function (id) { return byId(id).w; });
+      if (mine.join(' ') === words.join(' ')) {
+        done++;
+        paintScore();
+        lineEl.className = 'g-line ok';
+        sayEl.textContent = tr('Right!') + ' ' + words.join(' ');
+        setTimeout(deal, 900);
+      } else {
+        wrong++;
+        sayEl.textContent = tr('Not quite. Tap a word to take it back.');
+        lineEl.className = 'g-line bad';
+      }
+    }
+    poolEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-pool]');
+      if (!b || b.disabled) return;
+      order.push(+b.getAttribute('data-pool'));
+      paint();
+      if (order.length === SENTENCES[idx].length) check();
+    });
+    lineEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-line]');
+      if (!b) return;
+      var id = +b.getAttribute('data-line');
+      var at = order.indexOf(id);
+      if (at !== -1) order.splice(at, 1);
+      paint();
+    });
+    again(function () { done = 0; wrong = 0; paintScore(); deal(); }, h);
+    paintScore();
+    deal();
+    return h;
+  };
+
+  /* ---------------- the shared quiz: a picture or a line, four answers -------- */
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t2 = a[i]; a[i] = a[j]; a[j] = t2;
+    }
+    return a;
+  }
+  function quiz(g, cfg) {
+    var items = cfg.items, key = cfg.key, size = Math.min(cfg.size || 10, items.length);
+    var bag = shuffle(items.map(function (_, i) { return i; })).slice(0, size);
+    var at = 0, score = 0, best = bestGet(key), locked = false;
+    var h = shell(t(g.name),
+      top('') +
+      hint(t(cfg.hint)) +
+      '<div class="' + cfg.cls + '" id="gPic" aria-live="polite"></div>' +
+      '<div class="g-opts" id="gOpts"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var picEl = h.querySelector('#gPic'), optsEl = h.querySelector('#gOpts');
+    var sayEl = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    function paintScore() { scoreEl.textContent = score + '/' + size; }
+    function ask() {
+      if (at >= bag.length) return finish();
+      locked = false;
+      var item = items[bag[at]];
+      picEl.innerHTML = item.q;
+      /* three wrong titles from the same list: no answer appears twice */
+      var others = shuffle(items.filter(function (x) { return x.a !== item.a; })
+        .map(function (x) { return x.a; })).slice(0, 3);
+      var opts = shuffle(others.concat([item.a]));
+      optsEl.innerHTML = opts.map(function (a) {
+        return '<button type="button" class="g-opt" data-a="' + esc(a) + '">' + esc(a) + '</button>';
+      }).join('');
+      sayEl.textContent = '';
+    }
+    optsEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-opt');
+      if (!b || locked) return;
+      locked = true;
+      var item = items[bag[at]];
+      var picked = b.getAttribute('data-a');
+      if (picked === item.a) {
+        score++;
+        b.classList.add('right');
+        paintScore();
+        at++;
+        setTimeout(ask, 700);
+      } else {
+        b.classList.add('wrong');
+        optsEl.querySelectorAll('.g-opt').forEach(function (o) {
+          if (o.getAttribute('data-a') === item.a) o.classList.add('right');
+        });
+        sayEl.textContent = tr('It is') + ' ' + item.a;
+        at++;
+        setTimeout(ask, 1200);
+      }
+    });
+    function finish() {
+      if (score > best) { best = score; bestSet(key, score); }
+      picEl.innerHTML = '<b>' + esc(tr('You got')) + ' ' + score + '/' + size + '</b>';
+      optsEl.innerHTML = '';
+      sayEl.textContent = tr('Best') + ': ' + best + '/' + size;
+      var nb = h.querySelector('#gAgain');
+      if (nb) nb.textContent = tr('Play again');
+    }
+    again(function () { restart(g); }, h);
+    paintScore();
+    ask();
+    return h;
+  }
+
+  /* ---------------- guess the picture ---------------- */
+  var PICTURES = [
+    { q: '🐘', a: 'فيل' }, { q: '🦁', a: 'أسد' }, { q: '🐟', a: 'سمكة' }, { q: '🐍', a: 'تعبان' },
+    { q: '🦋', a: 'فراشة' }, { q: '🐢', a: 'سلحفاة' }, { q: '🐝', a: 'نحلة' }, { q: '🐫', a: 'جمل' },
+    { q: '🍉', a: 'بطيخ' }, { q: '🍌', a: 'موز' }, { q: '🍕', a: 'بيتزا' }, { q: '🥕', a: 'جزر' },
+    { q: '🍇', a: 'عنب' }, { q: '🌵', a: 'صبار' }, { q: '🌻', a: 'عبّاد الشمس' }, { q: '🍓', a: 'فراولة' },
+    { q: '🚗', a: 'عربية' }, { q: '✈️', a: 'طيارة' }, { q: '🚢', a: 'سفينة' }, { q: '🚲', a: 'عجلة' },
+    { q: '🏠', a: 'بيت' }, { q: '🔑', a: 'مفتاح' }, { q: '☂️', a: 'شمسية' }, { q: '🕰️', a: 'ساعة' },
+    { q: '📚', a: 'كتب' }, { q: '🎸', a: 'جيتار' }, { q: '👑', a: 'تاج' }, { q: '🎈', a: 'بالونة' },
+    { q: '🌙', a: 'قمر' }, { q: '☀️', a: 'شمس' }, { q: '⚽', a: 'كورة' }, { q: '🧦', a: 'شراب' },
+    { q: '🍞', a: 'عيش' }, { q: '🧀', a: 'جبنة' }, { q: '☕', a: 'قهوة' }, { q: '🦷', a: 'سنة' }
+  ];
+  SOLO.picword = function (g) {
+    return quiz(g, { key: 'picword', cls: 'g-pic', hint: 'What is in the picture?', items: PICTURES, size: 10 });
+  };
+
+  /* ---------------- guess the song ----------------
+     There is no music in this build: no audio file ships with the site, and a
+     licensed clip is not something the code can supply. The game is the words
+     instead - a famous line, and the song it opens. */
+  var SONGS = [
+    { q: 'أهواك، أهواك، ولو رحت بعيد', a: 'أهواك' },
+    { q: 'ألف ليلة وليلة، حبيبي', a: 'ألف ليلة وليلة' },
+    { q: 'أنت عمري، اللي ابتدا حبي معاك', a: 'أنت عمري' },
+    { q: 'يا فؤادي لا تسل أين الهوى', a: 'الأطلال' },
+    { q: 'قامت تعجن في الفجرية', a: 'الحلوة دي' },
+    { q: 'سيرة الحب، سيرة الحب', a: 'سيرة الحب' },
+    { q: 'فاتت جنبنا، فاتت جنبنا', a: 'فاتت جنبنا' },
+    { q: 'حب إيه اللي انت جاي تقول عليه', a: 'حب إيه' },
+    { q: 'أنا في انتظارك، والليل طويل', a: 'أنا في انتظارك' },
+    { q: 'عوّدت عيني ع الحبايب', a: 'عوّدت عيني' },
+    { q: 'تملي معاك، ولو حتى بعيد عني', a: 'تملي معاك' },
+    { q: 'نور العين، يا نور العين', a: 'نور العين' },
+    { q: 'لسه فاكر، لسه فاكر', a: 'لسه فاكر' },
+    { q: 'بحلم بيك، والليل طوّال', a: 'بحلم بيك' },
+    { q: 'على قد الشوق اللي في عيوني', a: 'على قد الشوق' },
+    { q: 'أول مرة تحب يا قلبي', a: 'أول مرة تحب' },
+    { q: 'يا حبيبتي يا مصر', a: 'يا حبيبتي يا مصر' },
+    { q: 'بلادي بلادي بلادي، لكِ حبي وفؤادي', a: 'بلادي بلادي' },
+    { q: 'زوروني كل سنة مرة', a: 'زوروني' },
+    { q: 'الجندول، الجندول', a: 'الجندول' },
+    { q: 'يا ورد على فل وياسمين', a: 'يا ورد على فل' },
+    { q: 'أنا كل ما أقول التوبة', a: 'أنا كل ما أقول التوبة' },
+    { q: 'يا مسافر وحدك، وفي الغربة', a: 'يا مسافر وحدك' },
+    { q: 'يا حبيبي يا نور العين، يا أغلى من عيني', a: 'يا حبيبي يا نور العين' }
+  ];
+  SOLO.song = function (g) {
+    return quiz(g, {
+      key: 'song', cls: 'g-lyric', hint: 'Which song is this line from?',
+      items: SONGS.map(function (s) { return { q: '«' + s.q + '»', a: s.a }; }), size: 10
+    });
+  };
+
+  /* ---------------- mini sudoku ---------------- */
+  function sudokuOk(g, r, c, v) {
+    for (var i = 0; i < 6; i++) {
+      if (g[r * 6 + i] === v) return false;
+      if (g[i * 6 + c] === v) return false;
+    }
+    var br = Math.floor(r / 2) * 2, bc = Math.floor(c / 3) * 3;
+    for (var rr = br; rr < br + 2; rr++) {
+      for (var cc = bc; cc < bc + 3; cc++) if (g[rr * 6 + cc] === v) return false;
+    }
+    return true;
+  }
+  function sudokuFill(g) {
+    var idx = g.indexOf(0);
+    if (idx === -1) return true;
+    var r = Math.floor(idx / 6), c = idx % 6;
+    var vals = shuffle([1, 2, 3, 4, 5, 6]);
+    for (var i = 0; i < 6; i++) {
+      if (sudokuOk(g, r, c, vals[i])) {
+        g[idx] = vals[i];
+        if (sudokuFill(g)) return true;
+        g[idx] = 0;
+      }
+    }
+    return false;
+  }
+  function sudokuPuzzle(givens) {
+    var full = new Array(36).fill(0);
+    sudokuFill(full);
+    var puzzle = full.slice();
+    var order = shuffle(full.map(function (_, i) { return i; }));
+    var taken = 0;
+    for (var i = 0; i < order.length && taken < 36 - givens; i++) {
+      puzzle[order[i]] = 0;
+      taken++;
+    }
+    return { full: full, puzzle: puzzle };
+  }
+  SOLO.sudoku = function (g) {
+    var made = sudokuPuzzle(19);
+    var cells = made.puzzle.map(function (v) { return { v: v, given: v !== 0 }; });
+    var sel = -1;
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Fill every row, column and box with 1 to 6')) +
+      '<div class="g-sud" id="gSud" role="grid" aria-label="' + esc(t('Sudoku board')) + '"></div>' +
+      '<div class="g-numpad" id="gPad">' +
+        [1, 2, 3, 4, 5, 6].map(function (n) {
+          return '<button type="button" class="g-numbtn" data-n="' + n + '">' + n + '</button>';
+        }).join('') +
+        '<button type="button" class="g-numbtn erase" data-n="0" aria-label="' + esc(t('Erase')) + '">⌫</button>' +
+      '</div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var grid = h.querySelector('#gSud'), say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    function conflicts() {
+      var bad = {};
+      for (var i = 0; i < 36; i++) {
+        var v = cells[i].v;
+        if (!v) continue;
+        var r = Math.floor(i / 6), c = i % 6;
+        for (var k = 0; k < 36; k++) {
+          if (k === i || cells[k].v !== v) continue;
+          var r2 = Math.floor(k / 6), c2 = k % 6;
+          var sameBox = Math.floor(r / 2) === Math.floor(r2 / 2) && Math.floor(c / 3) === Math.floor(c2 / 3);
+          if (r === r2 || c === c2 || sameBox) { bad[i] = true; bad[k] = true; }
+        }
+      }
+      return bad;
+    }
+    function paint() {
+      var bad = conflicts();
+      grid.innerHTML = cells.map(function (cell, i) {
+        var r = Math.floor(i / 6), c = i % 6;
+        var box = (Math.floor(r / 2) + Math.floor(c / 3)) % 2;
+        return '<button type="button" class="g-scell' + (cell.given ? ' given' : '') +
+          (i === sel ? ' sel' : '') + (bad[i] ? ' bad' : '') + '" data-i="' + i + '" data-box="' + box + '">' +
+          (cell.v || '') + '</button>';
+      }).join('');
+      var filled = cells.filter(function (c2) { return c2.v; }).length;
+      scoreEl.textContent = filled + '/36';
+      if (filled === 36 && Object.keys(bad).length === 0) {
+        say.textContent = tr('Solved.');
+        grid.querySelectorAll('.g-scell').forEach(function (b) { b.disabled = true; });
+      }
+    }
+    grid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-scell');
+      if (!b) return;
+      var i = +b.getAttribute('data-i');
+      if (cells[i].given) { sel = -1; paint(); return; }
+      sel = i;
+      paint();
+    });
+    h.querySelector('#gPad').addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-numbtn');
+      if (!b) return;
+      if (sel < 0) { say.textContent = tr('Pick a square first.'); return; }
+      cells[sel].v = +b.getAttribute('data-n');
+      say.textContent = '';
+      paint();
+    });
+    again(function () { restart(g); }, h);
+    paint();
+    return h;
+  };
+
+  /* ---------------- jigsaw ---------------- */
+  var ART = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">' +
+      '<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs>' +
+      '<rect width="300" height="300" fill="url(#s)"/>' +
+      '<circle cx="210" cy="80" r="34" fill="#fde047"/>' +
+      '<rect y="180" width="300" height="120" fill="#0e7490"/>' +
+      '<path d="M0 200 q40 -18 80 0 t80 0 t80 0 t80 0 v18 q-40 18 -80 0 t-80 0 t-80 0 t-80 0z" fill="#0891b2"/>' +
+      '<path d="M0 240 q40 -18 80 0 t80 0 t80 0 t80 0 v20 q-40 18 -80 0 t-80 0 t-80 0 t-80 0z" fill="#155e75"/>' +
+    '</svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">' +
+      '<rect width="300" height="300" fill="#bfdbfe"/>' +
+      '<circle cx="60" cy="60" r="26" fill="#fde047"/>' +
+      '<rect y="200" width="300" height="100" fill="#4d7c0f"/>' +
+      '<rect x="90" y="130" width="120" height="80" fill="#d6d3d1"/>' +
+      '<path d="M80 130 L150 80 L220 130z" fill="#b91c1c"/>' +
+      '<rect x="135" y="165" width="30" height="45" fill="#7c2d12"/>' +
+      '<rect x="100" y="145" width="25" height="25" fill="#93c5fd"/>' +
+      '<rect x="175" y="145" width="25" height="25" fill="#93c5fd"/>' +
+      '<rect x="230" y="150" width="12" height="60" fill="#78350f"/>' +
+      '<circle cx="236" cy="140" r="30" fill="#15803d"/>' +
+    '</svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">' +
+      '<rect width="300" height="300" fill="#0f172a"/>' +
+      '<circle cx="220" cy="70" r="30" fill="#f8fafc"/>' +
+      '<circle cx="208" cy="62" r="26" fill="#0f172a"/>' +
+      '<circle cx="60" cy="50" r="3" fill="#e2e8f0"/><circle cx="110" cy="90" r="2.5" fill="#e2e8f0"/>' +
+      '<circle cx="160" cy="40" r="2" fill="#e2e8f0"/><circle cx="90" cy="140" r="2" fill="#e2e8f0"/>' +
+      '<circle cx="250" cy="150" r="2.5" fill="#e2e8f0"/><circle cx="40" cy="200" r="2" fill="#e2e8f0"/>' +
+      '<path d="M0 260 L90 170 L170 250 L240 190 L300 240 v60 H0z" fill="#1e293b"/>' +
+      '<path d="M0 300 L0 275 L300 250 v50z" fill="#334155"/>' +
+    '</svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">' +
+      '<rect width="300" height="300" fill="#fde68a"/>' +
+      '<circle cx="70" cy="70" r="28" fill="#f97316"/>' +
+      '<rect y="210" width="300" height="90" fill="#d97706"/>' +
+      '<path d="M60 210 L140 110 L220 210z" fill="#b45309"/>' +
+      '<path d="M170 210 L235 130 L300 210z" fill="#92400e"/>' +
+      '<circle cx="250" cy="70" r="4" fill="#7c2d12"/><circle cx="200" cy="45" r="3" fill="#7c2d12"/>' +
+    '</svg>'
+  ];
+  /* single quotes around the url: the tile's style attribute is written as
+     double-quoted HTML, and a double quote inside it would cut the value */
+  function artUrl(i) { return "url('data:image/svg+xml;charset=utf-8," + encodeURIComponent(ART[i]) + "')"; }
+  SOLO.jigsaw = function (g) {
+    var which = Math.floor(Math.random() * ART.length);
+    var pos = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    var tries = 0;
+    do { shuffle(pos); tries++; } while (tries < 30 && pos.join('') === '012345678');
+    var sel = -1, moves = 0;
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Tap two pieces to swap them until the picture is right')) +
+      '<div class="g-jref" id="gRef" aria-hidden="true"></div>' +
+      '<div class="g-jig" id="gJig" role="grid" aria-label="' + esc(t('Puzzle board')) + '"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var grid = h.querySelector('#gJig'), say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    var ref = h.querySelector('#gRef');
+    ref.style.backgroundImage = artUrl(which);
+    function paint() {
+      grid.innerHTML = pos.map(function (piece, slot) {
+        var r = Math.floor(piece / 3), c = piece % 3;
+        return '<button type="button" class="g-jtile' + (slot === sel ? ' sel' : '') + '" data-slot="' + slot + '"' +
+          ' style="background-image:' + artUrl(which) + ';background-size:300% 300%;background-position:' +
+          (c * 50) + '% ' + (r * 50) + '%" aria-label="' + esc(t('Piece')) + ' ' + (piece + 1) + '"></button>';
+      }).join('');
+      scoreEl.textContent = moves + ' ' + tr('moves');
+      if (pos.join('') === '012345678') {
+        say.textContent = tr('Solved.') + ' ' + moves + ' ' + tr('moves');
+        grid.querySelectorAll('.g-jtile').forEach(function (b) { b.disabled = true; });
+      }
+    }
+    grid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-jtile');
+      if (!b) return;
+      var slot = +b.getAttribute('data-slot');
+      if (sel === -1) { sel = slot; paint(); return; }
+      if (sel === slot) { sel = -1; paint(); return; }
+      var t2 = pos[sel]; pos[sel] = pos[slot]; pos[slot] = t2;
+      moves++;
+      sel = -1;
+      paint();
+    });
+    again(function () { restart(g); }, h);
+    paint();
+    return h;
+  };
+
+
+  /* ---------------- crossword ----------------
+     Three grids generated from one word list, with every run of two or more
+     letters checked against that list, so no square can spell a word the
+     player was never given a clue for. The grid is drawn right to left, the
+     way an Arabic row reads. */
+  var CW = [{"h": 7, "w": 7, "grid": [[null, null, null, null, "ج", "ب", "ل"], ["م", "ط", "ر", null, "ز", null, "ب"], ["د", null, null, null, "ي", null, "ن"], ["ي", null, "ط", "ي", "ر", null, null], ["ن", "ه", "ر", null, "ة", null, null], ["ة", null, "ي", null, null, null, null], [null, null, "ق", "ل", "م", null, null]], "entries": [{"dir": "across", "r": 0, "c": 4, "w": "جبل", "clue": "عالي أوي", "num": 1}, {"dir": "down", "r": 0, "c": 4, "w": "جزيرة", "clue": "أرض حواليها مية", "num": 1}, {"dir": "down", "r": 0, "c": 6, "w": "لبن", "clue": "بنشربه", "num": 2}, {"dir": "across", "r": 1, "c": 0, "w": "مطر", "clue": "بينزل من السما", "num": 3}, {"dir": "down", "r": 1, "c": 0, "w": "مدينة", "clue": "كبيرة وفيها ناس كتير", "num": 3}, {"dir": "across", "r": 3, "c": 2, "w": "طير", "clue": "بيطير", "num": 4}, {"dir": "down", "r": 3, "c": 2, "w": "طريق", "clue": "بنمشي فيه", "num": 4}, {"dir": "across", "r": 4, "c": 0, "w": "نهر", "clue": "مياه بتمشي", "num": 5}, {"dir": "across", "r": 6, "c": 2, "w": "قلم", "clue": "بنكتب بيه", "num": 6}]}, {"h": 5, "w": 7, "grid": [["ن", null, "ع", null, null, null, null], ["و", null, "س", "م", "ك", null, null], ["ر", "م", "ل", null, "ت", null, "ن"], [null, "ط", null, null, "ا", null, "ه"], ["و", "ر", "د", null, "ب", "ح", "ر"]], "entries": [{"dir": "down", "r": 0, "c": 0, "w": "نور", "clue": "بيضوي الدنيا", "num": 1}, {"dir": "down", "r": 0, "c": 2, "w": "عسل", "clue": "حلو وبيعملوه النحل", "num": 2}, {"dir": "across", "r": 1, "c": 2, "w": "سمك", "clue": "بيعيش في المية", "num": 3}, {"dir": "down", "r": 1, "c": 4, "w": "كتاب", "clue": "بنقرا فيه", "num": 4}, {"dir": "across", "r": 2, "c": 0, "w": "رمل", "clue": "في الصحرا", "num": 5}, {"dir": "down", "r": 2, "c": 1, "w": "مطر", "clue": "بينزل من السما", "num": 6}, {"dir": "down", "r": 2, "c": 6, "w": "نهر", "clue": "مياه بتمشي", "num": 7}, {"dir": "across", "r": 4, "c": 0, "w": "ورد", "clue": "ريحته حلوة", "num": 8}, {"dir": "across", "r": 4, "c": 4, "w": "بحر", "clue": "مياه كتير", "num": 9}]}, {"h": 7, "w": 7, "grid": [["ك", null, "ط", null, null, null, null], ["ت", "م", "ر", null, "ج", "ب", "ل"], ["ا", null, "ي", null, "س", null, "ب"], ["ب", null, "ق", "م", "ر", null, "ن"], [null, null, null, "ص", null, "و", null], [null, null, null, "ن", "و", "ر", null], [null, null, null, "ع", null, "د", null]], "entries": [{"dir": "down", "r": 0, "c": 0, "w": "كتاب", "clue": "بنقرا فيه", "num": 1}, {"dir": "down", "r": 0, "c": 2, "w": "طريق", "clue": "بنمشي فيه", "num": 2}, {"dir": "across", "r": 1, "c": 0, "w": "تمر", "clue": "فاكهة من الصحرا", "num": 3}, {"dir": "across", "r": 1, "c": 4, "w": "جبل", "clue": "عالي أوي", "num": 4}, {"dir": "down", "r": 1, "c": 4, "w": "جسر", "clue": "بيعدي فوق النهر", "num": 4}, {"dir": "down", "r": 1, "c": 6, "w": "لبن", "clue": "بنشربه", "num": 5}, {"dir": "across", "r": 3, "c": 2, "w": "قمر", "clue": "بيبان بالليل", "num": 6}, {"dir": "down", "r": 3, "c": 3, "w": "مصنع", "clue": "بيتصنع فيه", "num": 7}, {"dir": "down", "r": 4, "c": 5, "w": "ورد", "clue": "ريحته حلوة", "num": 8}, {"dir": "across", "r": 5, "c": 3, "w": "نور", "clue": "بيضوي الدنيا", "num": 9}]}];
+  SOLO.crossword = function (g) {
+    var p = CW[Math.floor(Math.random() * CW.length)];
+    var rows = p.h, cols = p.w;
+    var solution = {};
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        if (p.grid[r][c]) solution[r + ',' + c] = p.grid[r][c];
+      }
+    }
+    var typed = {};
+    var sel = null;
+    var entries = p.entries.map(function (e) {
+      var cells = [];
+      for (var i = 0; i < e.w.length; i++) {
+        cells.push(e.dir === 'across' ? { r: e.r, c: e.c + i } : { r: e.r + i, c: e.c });
+      }
+      return { num: e.num, dir: e.dir, clue: e.clue, w: e.w, cells: cells };
+    });
+    var starts = {};
+    entries.forEach(function (e) { starts[e.cells[0].r + ',' + e.cells[0].c] = e.num; });
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Tap a square, then type the letters')) +
+      '<div class="g-cw" id="gCw" role="grid" aria-label="' + esc(t('Crossword board')) + '"></div>' +
+      '<div class="g-keys g-cwkeys" id="gCwKeys">' + AR_LETTERS.map(function (l) {
+        return '<button type="button" class="g-key" data-l="' + l + '">' + l + '</button>';
+      }).join('') + '<button type="button" class="g-key wide" data-back="1">' + esc(t('Erase')) + '</button></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>' +
+      '<div class="g-clues" id="gClues"></div>');
+    var grid = h.querySelector('#gCw'), say = h.querySelector('#gSay');
+    grid.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+    var scoreEl = h.querySelector('#gScore');
+    function entryOf(cell) {
+      var list = entries.filter(function (e) {
+        return e.cells.some(function (x) { return x.r === cell.r && x.c === cell.c; });
+      });
+      if (!list.length) return null;
+      var same = list.filter(function (e) { return e.dir === sel.dir; })[0];
+      return same || list[0];
+    }
+    function paint() {
+      var active = sel ? entryOf(sel) : null;
+      var html = '';
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          var key = r + ',' + c;
+          if (!solution[key]) { html += '<span class="g-cwblock"></span>'; continue; }
+          var on = active && active.cells.some(function (x) { return x.r === r && x.c === c; });
+          var bad = typed[key] && typed[key] !== solution[key];
+          html += '<button type="button" class="g-cwcell' + (on ? ' on' : '') +
+            (sel && sel.r === r && sel.c === c ? ' cur' : '') + (bad ? ' bad' : '') + '" data-r="' + r + '" data-c="' + c + '">' +
+            (starts[key] ? '<i>' + starts[key] + '</i>' : '') +
+            '<span class="g-cwl">' + esc(typed[key] || '') + '</span></button>';
+        }
+      }
+      grid.innerHTML = html;
+      var filled = Object.keys(solution).filter(function (k) { return typed[k]; }).length;
+      scoreEl.textContent = filled + '/' + Object.keys(solution).length;
+      var clues = '<div class="g-cluecol"><h4>' + esc(t('Across')) + '</h4>' +
+        entries.filter(function (e) { return e.dir === 'across'; }).map(function (e) {
+          return '<button type="button" class="g-clue' + (active === e ? ' on' : '') + '" data-num="' + e.num + '" data-dir="across">' +
+            '<b>' + e.num + '</b> ' + esc(e.clue) + ' <em>(' + e.w.length + ')</em></button>';
+        }).join('') + '</div>' +
+        '<div class="g-cluecol"><h4>' + esc(t('Down')) + '</h4>' +
+        entries.filter(function (e) { return e.dir === 'down'; }).map(function (e) {
+          return '<button type="button" class="g-clue' + (active === e ? ' on' : '') + '" data-num="' + e.num + '" data-dir="down">' +
+            '<b>' + e.num + '</b> ' + esc(e.clue) + ' <em>(' + e.w.length + ')</em></button>';
+        }).join('') + '</div>';
+      h.querySelector('#gClues').innerHTML = clues;
+      if (filled === Object.keys(solution).length) {
+        var wrong = Object.keys(solution).filter(function (k) { return typed[k] !== solution[k]; }).length;
+        if (!wrong) {
+          say.textContent = tr('Solved.');
+          grid.querySelectorAll('.g-cwcell').forEach(function (b) { b.disabled = true; });
+        } else {
+          say.textContent = tr('Some letters are wrong.') ;
+        }
+      }
+    }
+    grid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-cwcell');
+      if (!b) return;
+      var r = +b.getAttribute('data-r'), c = +b.getAttribute('data-c');
+      if (sel && sel.r === r && sel.c === c) {
+        var list = entries.filter(function (e) {
+          return e.cells.some(function (x) { return x.r === r && x.c === c; });
+        });
+        if (list.length > 1) sel = { r: r, c: c, dir: sel.dir === 'across' ? 'down' : 'across' };
+      } else sel = { r: r, c: c, dir: sel ? sel.dir : 'across' };
+      paint();
+    });
+    h.querySelector('#gClues').addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-clue');
+      if (!b) return;
+      var num = +b.getAttribute('data-num'), dir = b.getAttribute('data-dir');
+      var e = entries.filter(function (x) { return x.num === num && x.dir === dir; })[0];
+      if (e) { sel = { r: e.cells[0].r, c: e.cells[0].c, dir: e.dir }; paint(); }
+    });
+    h.querySelector('#gCwKeys').addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-key');
+      if (!b || !sel) return;
+      var e = entryOf(sel);
+      var at = e ? e.cells.findIndex(function (x) { return x.r === sel.r && x.c === sel.c; }) : -1;
+      if (b.hasAttribute('data-back')) {
+        typed[sel.r + ',' + sel.c] = '';
+        paint();
+        return;
+      }
+      var l = b.getAttribute('data-l');
+      if (!l) return;
+      typed[sel.r + ',' + sel.c] = l;
+      if (e && at >= 0 && at < e.cells.length - 1) sel = { r: e.cells[at + 1].r, c: e.cells[at + 1].c, dir: e.dir };
+      paint();
+    });
+    again(function () { restart(g); }, h);
+    sel = { r: entries[0].cells[0].r, c: entries[0].cells[0].c, dir: entries[0].dir };
+    paint();
+    return h;
+  };
+
+  /* ---------------- dominoes ---------------- */
+  var PIPS = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function halfHtml(n) {
+    var on = PIPS[n] || [];
+    var out = '<span class="g-dom-half">';
+    for (var i = 0; i < 9; i++) out += '<i' + (on.indexOf(i) !== -1 ? ' class="on"' : '') + '></i>';
+    return out + '</span>';
+  }
+  function domHtml(a, b, cls, attrs) {
+    return '<button type="button" class="g-dom ' + (cls || '') + '" ' + (attrs || '') + '>' +
+      halfHtml(a) + halfHtml(b) + '</button>';
+  }
+  SOLO.domino = function (g) {
+    var deck = [], a, b;
+    for (a = 0; a <= 6; a++) for (b = a; b <= 6; b++) deck.push([a, b]);
+    shuffle(deck);
+    var hand = deck.splice(0, 7), ai = deck.splice(0, 7), yard = deck;
+    var chain = [], over = false, pending = null, turn = 'you', timer = null;
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Match a tile to one of the two open ends')) +
+      '<div class="g-chain" id="gChain"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>' +
+      '<div class="g-hand" id="gHand"></div>');
+    var chainEl = h.querySelector('#gChain'), handEl = h.querySelector('#gHand');
+    var say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    function ends() { return chain.length ? [chain[0][0], chain[chain.length - 1][1]] : [null, null]; }
+    function fits(tile) {
+      if (!chain.length) return ['first'];
+      var e = ends(), out = [];
+      if (tile[0] === e[0] || tile[1] === e[0]) out.push('left');
+      if (tile[0] === e[1] || tile[1] === e[1]) out.push('right');
+      return out;
+    }
+    function place(tile, side) {
+      if (!chain.length) { chain.push([tile[0], tile[1]]); return; }
+      var e = ends();
+      if (side === 'left') chain.unshift(tile[0] === e[0] ? [tile[1], tile[0]] : [tile[0], tile[1]]);
+      else chain.push(tile[1] === e[1] ? [tile[0], tile[1]] : [tile[1], tile[0]]);
+    }
+    function sum(list) { return list.reduce(function (s, t) { return s + t[0] + t[1]; }, 0); }
+    function paint() {
+      chainEl.innerHTML = chain.length ? chain.map(function (t) { return domHtml(t[0], t[1], 'chain'); }).join('') :
+        '<span class="g-hint">' + esc(t('Play any tile to start')) + '</span>';
+      handEl.innerHTML = hand.map(function (t, i) {
+        var ok = fits(t).length > 0;
+        return domHtml(t[0], t[1], ok ? 'playable' : '', 'data-i="' + i + '"');
+      }).join('');
+      scoreEl.textContent = tr('Tiles left') + ': ' + hand.length + ' · ' + tr('Opponent') + ': ' + ai.length +
+        ' · ' + tr('Boneyard') + ': ' + yard.length;
+    }
+    function blockedEnd() {
+      over = true;
+      var mine = sum(hand), theirs = sum(ai);
+      say.textContent = (mine < theirs ? tr('You won on points.') : mine > theirs ? tr('You lost on points.') : tr('A draw.')) +
+        ' ' + mine + ' - ' + theirs;
+      paint();
+    }
+    function drawFor(list) {
+      var got = false;
+      while (yard.length) {
+        var t = yard.pop();
+        list.push(t);
+        got = true;
+        if (fits(t).length) break;
+      }
+      return got;
+    }
+    function aiTurn() {
+      if (over) return;
+      timer = null;
+      var pick = -1, bestSum = -1;
+      for (var i = 0; i < ai.length; i++) {
+        if (fits(ai[i]).length && sum([ai[i]]) > bestSum) { bestSum = sum([ai[i]]); pick = i; }
+      }
+      if (pick === -1) {
+        if (drawFor(ai)) { timer = setTimeout(aiTurn, 400); return; }
+        say.textContent = tr('The opponent cannot play.');
+        turn = 'you';
+        playerTurn(true);
+        return;
+      }
+      var tile = ai.splice(pick, 1)[0];
+      var f = fits(tile);
+      place(tile, f[0] === 'left' ? 'left' : 'right');
+      paint();
+      if (!ai.length) { over = true; say.textContent = tr('You lost. The opponent finished.'); paint(); return; }
+      turn = 'you';
+      playerTurn(false);
+    }
+    /* the player's turn, including the two things a real game asks of them:
+       draw while nothing fits, and pass when the boneyard is empty */
+    function playerTurn(afterPass) {
+      if (over) return;
+      if (hand.some(function (t) { return fits(t).length; })) {
+        if (!afterPass) say.textContent = tr('Your turn');
+        paint();
+        return;
+      }
+      if (yard.length) {
+        say.innerHTML = esc(tr('Nothing fits. Draw a tile.')) + ' ' +
+          '<button type="button" class="g-btn small" data-draw="1">' + esc(t('Draw')) + '</button>';
+        paint();
+        return;
+      }
+      var aiCan = ai.some(function (t) { return fits(t).length; });
+      if (!aiCan) { blockedEnd(); return; }
+      say.textContent = tr('You passed. Your turn is over.');
+      turn = 'ai';
+      timer = setTimeout(aiTurn, 600);
+    }
+    handEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-dom');
+      if (!b || over || turn !== 'you') return;
+      var i = +b.getAttribute('data-i');
+      var tile = hand[i];
+      var f = fits(tile);
+      if (!f.length) { say.textContent = tr('That tile does not fit.'); return; }
+      if (f.length === 2 && chain.length) {
+        pending = i;
+        paint();
+        say.innerHTML = esc(tr('Which side?')) + ' ' +
+          '<button type="button" class="g-btn small" data-side="left">' + esc(tr('Right end')) + '</button> ' +
+          '<button type="button" class="g-btn small" data-side="right">' + esc(tr('Left end')) + '</button>';
+        return;
+      }
+      hand.splice(i, 1);
+      place(tile, f[0] === 'left' ? 'left' : 'right');
+      say.textContent = '';
+      paint();
+      if (!hand.length) { over = true; say.textContent = tr('You won. Your hand is empty.'); return; }
+      turn = 'ai';
+      timer = setTimeout(aiTurn, 650);
+    });
+    h.addEventListener('click', function (ev) {
+      var sideBtn = ev.target.closest('[data-side]');
+      if (sideBtn && pending !== null) {
+        var tile = hand[pending];
+        hand.splice(pending, 1);
+        pending = null;
+        place(tile, sideBtn.getAttribute('data-side'));
+        say.textContent = '';
+        paint();
+        if (!hand.length) { over = true; say.textContent = tr('You won. Your hand is empty.'); return; }
+        turn = 'ai';
+        timer = setTimeout(aiTurn, 650);
+        return;
+      }
+      var drawBtn = ev.target.closest('[data-draw]');
+      if (drawBtn && turn === 'you' && !over) {
+        drawFor(hand);
+        say.textContent = tr('You drew a tile.');
+        paint();
+        playerTurn(false);
+      }
+    });
+    again(function () { restart(g); }, h);
+    onClose(function () { clearTimeout(timer); timer = null; });
+    paint();
+    playerTurn(false);
+    return h;
+  };
+
+  /* ---------------- cards (klondike) ---------------- */
+  var SUITS = ['♠', '♥', '♦', '♣'];
+  var RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  function isRed(c) { return c.s === 1 || c.s === 2; }
+  function cardHtml(c, attrs, cls) {
+    if (!c) return '<span class="g-cd empty ' + (cls || '') + '" ' + (attrs || '') + '></span>';
+    if (!c.up) return '<span class="g-cd back ' + (cls || '') + '" ' + (attrs || '') + '></span>';
+    return '<span class="g-cd' + (isRed(c) ? ' red' : '') + (cls ? ' ' + cls : '') + '" ' + (attrs || '') + '>' +
+      '<b>' + RANKS[c.r - 1] + '</b><i>' + SUITS[c.s] + '</i></span>';
+  }
+  SOLO.cards = function (g) {
+    var deck = [], s, r, i, j;
+    for (s = 0; s < 4; s++) for (r = 1; r <= 13; r++) deck.push({ r: r, s: s });
+    shuffle(deck);
+    var tab = [[], [], [], [], [], [], []], stock = [], waste = [], found = [[], [], [], []];
+    for (i = 0; i < 7; i++) {
+      for (j = i; j < 7; j++) {
+        var c = deck.pop();
+        c.up = (i === j);
+        tab[j].push(c);
+      }
+    }
+    stock = deck;
+    var sel = null, moves = 0, won = false;
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('Move the cards to the four piles, ace first')) +
+      '<div class="g-sol" id="gSol"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var board = h.querySelector('#gSol'), say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    function paint() {
+      var html = '<div class="g-soltop">' +
+        '<span class="g-pile" data-draw="1">' + (stock.length ? cardHtml({ r: 0, s: 0, up: false }) :
+          '<span class="g-cd empty reload">↻</span>') + '</span>' +
+        '<span class="g-pile" data-waste="1">' + (waste.length ? cardHtml(waste[waste.length - 1], 'data-sel="waste"') : '') + '</span>' +
+        '<span class="g-solgap"></span>';
+      for (var f = 0; f < 4; f++) {
+        html += '<span class="g-pile" data-found="' + f + '">' +
+          (found[f].length ? cardHtml(found[f][found[f].length - 1], 'data-selfound="' + f + '"') : '<span class="g-cd empty">' + SUITS[f] + '</span>') +
+          '</span>';
+      }
+      html += '</div><div class="g-soltab">';
+      for (var t2 = 0; t2 < 7; t2++) {
+        html += '<div class="g-col" data-col="' + t2 + '">';
+        if (!tab[t2].length) html += '<span class="g-cd empty" data-col="' + t2 + '" data-idx="-1"></span>';
+        tab[t2].forEach(function (card, k) {
+          var on = sel && sel.from === 'tab' && sel.pile === t2 && k >= sel.idx;
+          html += cardHtml(card, 'data-col="' + t2 + '" data-idx="' + k + '"',
+            (card.up ? ' up' : '') + (on ? ' sel' : ''));
+        });
+        html += '</div>';
+      }
+      html += '</div>';
+      board.innerHTML = html;
+      var done = found.reduce(function (n, f) { return n + f.length; }, 0);
+      scoreEl.textContent = done + '/52 · ' + moves + ' ' + tr('moves');
+    }
+    function seqOk(pile, idx) {
+      for (var k = idx; k < pile.length; k++) {
+        if (!pile[k].up) return false;
+        if (k > idx) {
+          if (pile[k].r !== pile[k - 1].r - 1) return false;
+          if (isRed(pile[k]) === isRed(pile[k - 1])) return false;
+        }
+      }
+      return true;
+    }
+    function takeSel() {
+      if (!sel) return [];
+      if (sel.from === 'waste') return [waste[waste.length - 1]];
+      if (sel.from === 'found') return [found[sel.pile][found[sel.pile].length - 1]];
+      return tab[sel.pile].slice(sel.idx);
+    }
+    function removeSel() {
+      if (!sel) return;
+      if (sel.from === 'waste') { waste.pop(); }
+      else if (sel.from === 'found') { found[sel.pile].pop(); }
+      else {
+        tab[sel.pile].length = sel.idx;
+        var last = tab[sel.pile][tab[sel.pile].length - 1];
+        if (last && !last.up) last.up = true;
+      }
+      sel = null;
+    }
+    function tryTab(col) {
+      var cards = takeSel();
+      if (!cards.length) return false;
+      var pile = tab[col];
+      var top = pile[pile.length - 1];
+      var ok = top ? (top.up && isRed(top) !== isRed(cards[0]) && top.r === cards[0].r + 1) : cards[0].r === 13;
+      if (!ok) { say.textContent = tr('That card cannot go there.'); return false; }
+      removeSel();
+      cards.forEach(function (c) { pile.push(c); });
+      moves++;
+      return true;
+    }
+    function tryFound(f) {
+      var cards = takeSel();
+      if (cards.length !== 1) { say.textContent = tr('One card at a time.'); return false; }
+      var pile = found[f], card = cards[0], top = pile[pile.length - 1];
+      var ok = top ? (top.s === card.s && card.r === top.r + 1) : card.r === 1;
+      if (!ok) { say.textContent = tr('That card cannot go there.'); return false; }
+      removeSel();
+      pile.push(card);
+      moves++;
+      return true;
+    }
+    function checkWin() {
+      var done = found.reduce(function (n, f) { return n + f.length; }, 0);
+      if (done === 52 && !won) {
+        won = true;
+        say.textContent = tr('You won.') + ' ' + moves + ' ' + tr('moves');
+      }
+    }
+    board.addEventListener('click', function (ev) {
+      if (won) return;
+      var el = ev.target.closest('[data-draw],[data-waste],[data-found],[data-selfound],[data-col]');
+      if (!el) return;
+      say.textContent = '';
+      if (el.hasAttribute('data-draw')) {
+        if (stock.length) { var c = stock.pop(); c.up = true; waste.push(c); moves++; }
+        else if (waste.length) { while (waste.length) { var w = waste.pop(); w.up = false; stock.push(w); } moves++; }
+        sel = null;
+        paint();
+        return;
+      }
+      if (el.hasAttribute('data-waste')) {
+        if (!waste.length) return;
+        sel = { from: 'waste' };
+        paint();
+        return;
+      }
+      if (el.hasAttribute('data-selfound')) {
+        sel = { from: 'found', pile: +el.getAttribute('data-selfound') };
+        paint();
+        return;
+      }
+      if (el.hasAttribute('data-found')) {
+        if (sel && tryFound(+el.getAttribute('data-found'))) { paint(); checkWin(); return; }
+        sel = null; paint();
+        return;
+      }
+      var col = +el.getAttribute('data-col');
+      var idx = +el.getAttribute('data-idx');
+      if (sel) {
+        if (tryTab(col)) { paint(); checkWin(); return; }
+        sel = null;
+        paint();
+        return;
+      }
+      var pile = tab[col];
+      if (idx < 0 || !pile.length) { sel = null; paint(); return; }
+      if (!pile[idx].up) {
+        if (idx === pile.length - 1) { pile[idx].up = true; moves++; }
+        paint();
+        return;
+      }
+      if (!seqOk(pile, idx)) { say.textContent = tr('Only a run can move together.'); return; }
+      sel = { from: 'tab', pile: col, idx: idx };
+      paint();
+    });
+    again(function () { restart(g); }, h);
+    paint();
+    return h;
+  };
+
+  /* ---------------- small chess ----------------
+     Full moves, captures, castling, promotion and the three endings (mate,
+     stalemate, and the fifty-move-free draw of a bare king against a bare
+     king). En passant is left out, the way the small board games leave it out.
+     The board is a string per square: upper case is white, lower case black. */
+  var CH_VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+  var CH_GLYPH = {
+    K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
+    k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟'
+  };
+  function chSide(p) { return p ? (p === p.toUpperCase() ? 'w' : 'b') : ''; }
+  function chOn(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+  function chAt(bd, r, c) { return chOn(r, c) ? bd[r * 8 + c] : ''; }
+  function chFindKing(bd, side) {
+    var k = side === 'w' ? 'K' : 'k';
+    for (var i = 0; i < 64; i++) if (bd[i] === k) return i;
+    return -1;
+  }
+  function chAttacked(bd, sq, bySide) {
+    var r = Math.floor(sq / 8), c = sq % 8;
+    var p = bySide === 'w' ? 'P' : 'p';
+    var dir = bySide === 'w' ? 1 : -1; /* a white pawn attacks upward from below */
+    if (chAt(bd, r + dir, c - 1) === p || chAt(bd, r + dir, c + 1) === p) return true;
+    var N = bySide === 'w' ? 'N' : 'n';
+    var kn = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+    for (var i = 0; i < kn.length; i++) if (chAt(bd, r + kn[i][0], c + kn[i][1]) === N) return true;
+    var K = bySide === 'w' ? 'K' : 'k';
+    for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      if (chAt(bd, r + dr, c + dc) === K) return true;
+    }
+    var R = bySide === 'w' ? 'R' : 'r', B = bySide === 'w' ? 'B' : 'b', Q = bySide === 'w' ? 'Q' : 'q';
+    var lines = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+    for (var l = 0; l < lines.length; l++) {
+      var rr = r + lines[l][0], cc = c + lines[l][1];
+      while (chOn(rr, cc)) {
+        var t2 = bd[rr * 8 + cc];
+        if (t2) {
+          if (chSide(t2) === bySide) {
+            var isStraight = l < 4;
+            if (t2.toUpperCase() === Q || (isStraight ? t2.toUpperCase() === R : t2.toUpperCase() === B)) return true;
+          }
+          break;
+        }
+        rr += lines[l][0];
+        cc += lines[l][1];
+      }
+    }
+    return false;
+  }
+  function chPseudo(bd, side, rights) {
+    var out = [];
+    for (var i = 0; i < 64; i++) {
+      var p = bd[i];
+      if (!p || chSide(p) !== side) continue;
+      var r = Math.floor(i / 8), c = i % 8, up = p.toUpperCase();
+      function add(to, extra) {
+        if (!chOn(Math.floor(to / 8), to % 8)) return;
+        var t2 = bd[to];
+        if (t2 && chSide(t2) === side) return;
+        var m = { f: i, t: to, p: p, cap: t2 || '' };
+        if (extra) Object.assign(m, extra);
+        out.push(m);
+      }
+      if (up === 'P') {
+        var dir = side === 'w' ? -8 : 8;
+        var startRow = side === 'w' ? 6 : 1;
+        var lastRow = side === 'w' ? 0 : 7;
+        var one = i + dir;
+        if (chOn(Math.floor(one / 8), one % 8) && !bd[one]) {
+          if (Math.floor(one / 8) === lastRow) add(one, { promo: side === 'w' ? 'Q' : 'q' });
+          else {
+            add(one);
+            var two = i + dir * 2;
+            if (r === startRow && !bd[two]) add(two);
+          }
+        }
+        [-1, 1].forEach(function (dc) {
+          var to = i + dir + dc;
+          if (!chOn(Math.floor(to / 8), c + dc)) return;
+          if (bd[to] && chSide(bd[to]) !== side) {
+            if (Math.floor(to / 8) === lastRow) add(to, { promo: side === 'w' ? 'Q' : 'q' });
+            else add(to);
+          }
+        });
+        continue;
+      }
+      if (up === 'N') {
+        [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]].forEach(function (d) {
+          if (chOn(r + d[0], c + d[1])) add((r + d[0]) * 8 + (c + d[1]));
+        });
+        continue;
+      }
+      if (up === 'K') {
+        for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          if (chOn(r + dr, c + dc)) add((r + dr) * 8 + (c + dc));
+        }
+        /* castling: the king and the rook have not moved, the way between is
+           empty, and the king does not walk through an attacked square */
+        if (rights) {
+          var homeRow = side === 'w' ? 7 : 0;
+          if (i === homeRow * 8 + 4 && !chAttacked(bd, i, side === 'w' ? 'b' : 'w')) {
+            if (rights[side + 'k'] && !bd[homeRow * 8 + 5] && !bd[homeRow * 8 + 6] &&
+              !chAttacked(bd, homeRow * 8 + 5, side === 'w' ? 'b' : 'w') &&
+              !chAttacked(bd, homeRow * 8 + 6, side === 'w' ? 'b' : 'w')) {
+              out.push({ f: i, t: homeRow * 8 + 6, p: p, cap: '', castle: 'k' });
+            }
+            if (rights[side + 'q'] && !bd[homeRow * 8 + 3] && !bd[homeRow * 8 + 2] && !bd[homeRow * 8 + 1] &&
+              !chAttacked(bd, homeRow * 8 + 3, side === 'w' ? 'b' : 'w') &&
+              !chAttacked(bd, homeRow * 8 + 2, side === 'w' ? 'b' : 'w')) {
+              out.push({ f: i, t: homeRow * 8 + 2, p: p, cap: '', castle: 'q' });
+            }
+          }
+        }
+        continue;
+      }
+      var dirs = up === 'R' ? [[-1, 0], [1, 0], [0, -1], [0, 1]] :
+        up === 'B' ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] :
+          [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+      for (var d2 = 0; d2 < dirs.length; d2++) {
+        var rr2 = r + dirs[d2][0], cc2 = c + dirs[d2][1];
+        while (chOn(rr2, cc2)) {
+          var to2 = rr2 * 8 + cc2;
+          if (bd[to2]) {
+            if (chSide(bd[to2]) !== side) out.push({ f: i, t: to2, p: p, cap: bd[to2] });
+            break;
+          }
+          out.push({ f: i, t: to2, p: p, cap: '' });
+          rr2 += dirs[d2][0];
+          cc2 += dirs[d2][1];
+        }
+      }
+    }
+    return out;
+  }
+  function chApply(bd, m, rights) {
+    var next = bd.slice();
+    next[m.t] = m.promo || m.p;
+    next[m.f] = '';
+    if (m.castle === 'k') { next[m.t - 1] = next[m.t + 1]; next[m.t + 1] = ''; }
+    if (m.castle === 'q') { next[m.t + 1] = next[m.t - 2]; next[m.t - 2] = ''; }
+    var nr = rights ? Object.assign({}, rights) : null;
+    if (nr) {
+      var up = m.p.toUpperCase();
+      if (up === 'K') { nr[chSide(m.p) + 'k'] = false; nr[chSide(m.p) + 'q'] = false; }
+      if (up === 'R') {
+        if (m.f === 63) nr.wk = false;
+        if (m.f === 56) nr.wq = false;
+        if (m.f === 7) nr.bk = false;
+        if (m.f === 0) nr.bq = false;
+      }
+    }
+    return { bd: next, rights: nr };
+  }
+  function chLegal(bd, side, rights) {
+    var out = [];
+    var all = chPseudo(bd, side, rights);
+    for (var i = 0; i < all.length; i++) {
+      var res = chApply(bd, all[i], rights);
+      var k = chFindKing(res.bd, side);
+      if (k === -1) continue;
+      if (!chAttacked(res.bd, k, side === 'w' ? 'b' : 'w')) out.push(all[i]);
+    }
+    return out;
+  }
+  function chEval(bd) {
+    var s = 0;
+    for (var i = 0; i < 64; i++) {
+      var p = bd[i];
+      if (!p) continue;
+      var v = CH_VAL[p.toLowerCase()];
+      var r = Math.floor(i / 8), c = i % 8;
+      /* the middle is worth a little: it keeps the engine off the rim */
+      var centre = 3 - Math.max(Math.abs(3.5 - r), Math.abs(3.5 - c));
+      v += centre * (p.toLowerCase() === 'n' || p.toLowerCase() === 'p' ? 4 : 1);
+      s += chSide(p) === 'w' ? v : -v;
+    }
+    return s;
+  }
+  function chSearch(bd, side, rights, depth, alpha, beta) {
+    var moves = chLegal(bd, side, rights);
+    if (!moves.length) {
+      var k = chFindKing(bd, side);
+      if (k >= 0 && chAttacked(bd, k, side === 'w' ? 'b' : 'w')) return side === 'w' ? -90000 - depth : 90000 + depth;
+      return 0;
+    }
+    if (depth === 0) return side === 'w' ? chEval(bd) : -chEval(bd);
+    moves.sort(function (a, b) { return (b.cap ? CH_VAL[b.cap.toLowerCase()] : 0) - (a.cap ? CH_VAL[a.cap.toLowerCase()] : 0); });
+    var best = -Infinity;
+    for (var i = 0; i < moves.length; i++) {
+      var res = chApply(bd, moves[i], rights);
+      var score = -chSearch(res.bd, side === 'w' ? 'b' : 'w', res.rights, depth - 1, -beta, -alpha);
+      if (score > best) best = score;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+  function chBest(bd, side, rights, depth) {
+    var moves = chLegal(bd, side, rights);
+    if (!moves.length) return null;
+    moves.sort(function (a, b) { return (b.cap ? CH_VAL[b.cap.toLowerCase()] : 0) - (a.cap ? CH_VAL[a.cap.toLowerCase()] : 0); });
+    var best = null, bestScore = -Infinity, tie = [];
+    for (var i = 0; i < moves.length; i++) {
+      var res = chApply(bd, moves[i], rights);
+      var score = -chSearch(res.bd, side === 'w' ? 'b' : 'w', res.rights, depth - 1, -Infinity, Infinity);
+      if (score > bestScore + 0.5) { bestScore = score; tie = [moves[i]]; }
+      else if (Math.abs(score - bestScore) <= 0.5) tie.push(moves[i]);
+    }
+    return tie.length ? tie[Math.floor(Math.random() * tie.length)] : moves[0];
+  }
+  SOLO.chess = function (g) {
+    var bd = [
+      'r', 'n', 'b', 'q', 'k', 'b', 'n', 'r',
+      'p', 'p', 'p', 'p', 'p', 'p', 'p', 'p',
+      '', '', '', '', '', '', '', '',
+      '', '', '', '', '', '', '', '',
+      '', '', '', '', '', '', '', '',
+      '', '', '', '', '', '', '', '',
+      'P', 'P', 'P', 'P', 'P', 'P', 'P', 'P',
+      'R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'
+    ];
+    var rights = { wk: true, wq: true, bk: true, bq: true };
+    var turn = 'w', sel = -1, moves = [], last = null, over = false, timer = null;
+    var h = shell(t(g.name),
+      top('') +
+      hint(t('You are white. Tap a piece, then tap where it goes.')) +
+      '<div class="g-chess" id="gChess" role="grid" aria-label="' + esc(t('Chess board')) + '"></div>' +
+      '<p class="g-say" id="gSay" aria-live="polite"></p>');
+    var boardEl = h.querySelector('#gChess'), say = h.querySelector('#gSay'), scoreEl = h.querySelector('#gScore');
+    function status() {
+      var mine = chLegal(bd, 'w', rights), theirs = chLegal(bd, 'b', rights);
+      var kW = chFindKing(bd, 'w'), kB = chFindKing(bd, 'b');
+      var inCheckW = kW >= 0 && chAttacked(bd, kW, 'b');
+      var inCheckB = kB >= 0 && chAttacked(bd, kB, 'w');
+      if (!theirs.length) {
+        over = true;
+        if (inCheckB) return tr('Checkmate. You won.');
+        return tr('Stalemate. A draw.');
+      }
+      if (!mine.length) {
+        over = true;
+        if (inCheckW) return tr('Checkmate. You lost.');
+        return tr('Stalemate. A draw.');
+      }
+      if (turn === 'w') return inCheckW ? tr('Check. Your turn.') : tr('Your turn');
+      return inCheckB ? tr('Check on the computer.') : tr('The computer is thinking.');
+    }
+    function paint() {
+      var targets = {};
+      moves.forEach(function (m) { if (m.f === sel) targets[m.t] = true; });
+      var html = '';
+      for (var i = 0; i < 64; i++) {
+        var r = Math.floor(i / 8), c = i % 8;
+        var dark = (r + c) % 2 === 1;
+        var p = bd[i];
+        html += '<button type="button" class="g-chsq' + (dark ? ' dark' : '') +
+          (sel === i ? ' sel' : '') + (last && (last.f === i || last.t === i) ? ' last' : '') +
+          (targets[i] ? ' to' : '') + '" data-i="' + i + '">' +
+          (p ? '<span class="g-chp ' + (chSide(p) === 'w' ? 'w' : 'b') + '">' + CH_GLYPH[p] + '</span>' : '') +
+          '</button>';
+      }
+      boardEl.innerHTML = html;
+      var mineCount = bd.filter(function (p2) { return p2 && chSide(p2) === 'w'; }).length;
+      var theirsCount = bd.filter(function (p2) { return p2 && chSide(p2) === 'b'; }).length;
+      scoreEl.textContent = tr('You') + ': ' + mineCount + ' · ' + tr('Computer') + ': ' + theirsCount;
+      /* the line under the board is worked out from the position itself, so a
+         mate or a stalemate shows even when it happened on the computer's move */
+      say.textContent = status();
+    }
+    function aiMove() {
+      timer = null;
+      if (over) return;
+      var m = chBest(bd, 'b', rights, 3);
+      if (!m) { paint(); return; }
+      var res = chApply(bd, m, rights);
+      bd = res.bd;
+      rights = res.rights;
+      last = m;
+      turn = 'w';
+      paint();
+    }
+    boardEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.g-chsq');
+      if (!b || over || turn !== 'w') return;
+      var i = +b.getAttribute('data-i');
+      var p = bd[i];
+      if (sel >= 0) {
+        var pick = moves.filter(function (m) { return m.f === sel && m.t === i; })[0];
+        if (pick) {
+          var res = chApply(bd, pick, rights);
+          bd = res.bd;
+          rights = res.rights;
+          last = pick;
+          sel = -1;
+          moves = [];
+          turn = 'b';
+          paint();
+          if (over) return;
+          timer = setTimeout(aiMove, 350);
+          return;
+        }
+      }
+      if (p && chSide(p) === 'w') {
+        sel = i;
+        moves = chLegal(bd, 'w', rights).filter(function (m) { return m.f === i; });
+      } else {
+        sel = -1;
+        moves = [];
+      }
+      paint();
+    });
+    again(function () { restart(g); }, h);
+    onClose(function () { clearTimeout(timer); timer = null; });
+    paint();
+    return h;
+  };
+
+  /* @@APPEND@@ */
+})();
