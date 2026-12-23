@@ -267,12 +267,15 @@
     window.__nokLottieLoading = true;
     var sc = document.createElement('script');
     sc.src = 'assets/lottie_light.min.js';
-    sc.onload = function () {
-      LOTTIE_LIB = window.lottie;
+    var flush = function (lib) {
+      window.__nokLottieLoading = false;
+      LOTTIE_LIB = lib || null;
       var q = window.__nokLottieReady || [];
       window.__nokLottieReady = [];
       q.forEach(function (f) { try { f(LOTTIE_LIB); } catch (e) {} });
     };
+    sc.onload = function () { flush(window.lottie || null); };
+    sc.onerror = function () { flush(null); };
     document.head.appendChild(sc);
   }
 
