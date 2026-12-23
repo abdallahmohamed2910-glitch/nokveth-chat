@@ -4884,6 +4884,10 @@
      recording is still there, and the button says what it will do */
   function failedWhy(err) {
     var both = String((err && (err.code || err.name)) || '') + ' ' + String((err && err.message) || '');
+    /* an upload that already wrote its reason in the page's own language
+       keeps it: "the server has no key" is worth more than "it failed" */
+    var said = String((err && err.message) || '');
+    if (/[\u0600-\u06FF]/.test(said)) return said;
     if (navigator.onLine === false) return ar() ? 'مفيش نت — دوس إعادة لما يرجع' : 'No connection - try again when it is back';
     if (/room-closed/i.test(both)) return ar() ? 'الروم اتقفل قبل الإرسال' : 'The room closed before it was sent';
     if (/permission-denied|not allowed|blocked/i.test(both)) return ar() ? 'مش مسموح تبعت هنا' : 'You cannot send here';

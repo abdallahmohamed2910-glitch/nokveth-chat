@@ -244,33 +244,78 @@
     return real === expected;
   }
 
-  /* the Worker signs the upload and keeps the Cloudinary secret. Until it has
-     one, /sign answers sign_missing and the old preset is used, so the page
-     never breaks in the gap between this build and the secret being set. */
-  function signUpload(cfg, opts) {
-    var worker = (window.NOKVETH_CONFIG && window.NOKVETH_CONFIG.worker && window.NOKVETH_CONFIG.worker.endpoint) || '';
-    if (!worker) return Promise.resolve(null);
+  /* EVERY upload is signed by the Worker, which is the only place the
+     Cloudinary API secret exists. There is no unsigned path any more: the
+     preset is Signed, and a page that could still fall back to it would be
+     the open door this route exists to close. A refused signature is an
+     upload that stops with a sentence a person can read, not a silent retry
+     against the open preset. */
+  function workerBase() {
+    var c = window.NOKVETH_CONFIG || {};
+    var base = (c.worker && c.worker.endpoint) || (c.push && c.push.endpoint) || '';
+    return String(base).replace(/\/+$/, '');
+  }
+
+  function signFail(code, arText, enText) {
+    var e = new Error(arabic() ? arText : enText);
+    e.code = code;
+    return e;
+  }
+
+  function signUpload(opts) {
+    var base = workerBase();
+    if (!base) {
+      return Promise.reject(signFail('no_worker',
+        'الرفع مش مضبوط: عنوان السيرفر مش في assets/config.js.',
+        'Uploads are not configured: the server address is missing in assets/config.js.'));
+    }
     var token = typeof opts.token === 'function' ? opts.token() : opts.token;
     return Promise.resolve(token).then(function (t) {
-      if (!t) return null;
-      return fetch(String(worker).replace(/\/+$/, '') + '/sign', {
+      if (!t) {
+        throw signFail('no_token',
+          'لازم تكون داخل بحسابك عشان ترفع. سجّل دخول وجرّب تاني.',
+          'Sign in to your account to upload, then try again.');
+      }
+      return fetch(base + '/sign', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t },
         body: JSON.stringify({ folder: opts.folder || 'nokveth' })
-      }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
-    }).catch(function () { return null; });
+      }).then(function (r) {
+        if (r.ok) return r.json();
+        return r.json().catch(function () { return {}; }).then(function (body) {
+          var code = String((body && body.error) || ('http_' + r.status));
+          if (code === 'sign_missing') {
+            throw signFail('sign_missing',
+              'الرفع مش شغال دلوقتي: السيرفر مش لاقي مفتاح Cloudinary. المشكلة عنده مش عندك — جرّب بعد شوية.',
+              'Uploads are down right now: the server has no Cloudinary key. Nothing is wrong on your side.');
+          }
+          if (code === 'too_many') {
+            throw signFail('too_many',
+              'رفعت كتير في وقت قصير. استنى دقيقتين وجرّب تاني.',
+              'Too many uploads in a short time. Wait a couple of minutes.');
+          }
+          throw signFail(code,
+            'السيرفر مارضيش يوقّع الرفع. جرّب تاني بعد شوية.',
+            'The server did not sign the upload. Try again in a moment.');
+        });
+      });
+    }).catch(function (err) {
+      if (err && err.code) throw err;
+      throw signFail('network',
+        'مش قادر أوصل للسيرفر عشان يوقّع الرفع. اتأكد من النت وجرّب تاني.',
+        'Could not reach the server to sign the upload. Check your connection and try again.');
+    });
   }
 
   function uploader(file, opts) {
     opts = opts || {};
     var cfg = (window.NOKVETH_CONFIG && window.NOKVETH_CONFIG.cloudinary) || {};
     var cloud = cfg.cloudName;
-    var preset = cfg.uploadPreset;
-    if (!cloud || !preset) {
+    if (!cloud) {
       return {
         promise: Promise.reject(new Error(arabic()
-          ? 'الرفع مش مضبوط: محتاج cloudName وuploadPreset في assets/config.js.'
-          : 'Upload is not configured: cloudName and uploadPreset are missing in assets/config.js.')),
+          ? 'الرفع مش مضبوط: محتاج cloudName في assets/config.js.'
+          : 'Upload is not configured: cloudName is missing in assets/config.js.')),
         cancel: function () {}
       };
     }
@@ -336,23 +381,20 @@
             : 'That file is not the kind its name says. Pick another one.'));
           return;
         }
-        /* a signed upload carries the Worker's signature instead of the open
-           preset: same request, same progress, only the credential changes */
-        return signUpload(cfg, opts).then(function (sig) {
+        /* the one credential a Cloudinary upload accepts from this page: the
+           Worker's signature for this request. No signature, no upload. */
+        return signUpload(opts).then(function (sig) {
           if (aborted) return;
-          if (sig && sig.signature) {
-            form.append('api_key', sig.apiKey);
-            form.append('timestamp', String(sig.timestamp));
-            form.append('folder', sig.folder);
-            form.append('signature', sig.signature);
-          } else {
-            form.append('upload_preset', preset);
-            if (opts.folder) form.append('folder', opts.folder);
-          }
+          form.append('api_key', sig.apiKey);
+          form.append('timestamp', String(sig.timestamp));
+          form.append('folder', sig.folder);
+          form.append('signature', sig.signature);
           xhr.send(form);
+        }).catch(function (err) {
+          if (!aborted) reject(err);
         });
-      }).catch(function () {
-        if (!aborted) xhr.send(form);
+      }).catch(function (err) {
+        if (!aborted) reject(err || new Error(arabic() ? 'الرفع فشل.' : 'Upload failed.'));
       });
     });
 

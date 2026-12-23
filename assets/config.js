@@ -43,8 +43,10 @@ window.NOKVETH_CONFIG = {
   cloudinary: {
     // Cloudinary dashboard -> Dashboard -> "Cloud name"
     cloudName: "e1d5n0vi",
-    // Cloudinary -> gear icon Settings -> Upload -> Upload presets
-    // -> the preset whose Signing mode is "Unsigned" -> its name
+    // Kept only so a page cached from an older build still finds the name it
+    // asks for. Nothing in this build uploads through a preset: every upload
+    // is signed by the Worker (/sign), and the preset itself is Signed, so an
+    // unsigned request is refused by Cloudinary rather than accepted.
     uploadPreset: "nokveth"
   },
   calls: {

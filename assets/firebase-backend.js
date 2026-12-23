@@ -1977,19 +1977,49 @@
     return '';
   }
 
+  /* the one credential a Cloudinary upload accepts from this page: a
+     signature from the Worker, which is the only place the API secret lives.
+     The preset is Signed, so there is no unsigned request to fall back to -
+     and a page that quietly tried one would be the open door this route
+     exists to close. A refused signature stops the upload with a sentence a
+     person can read. */
+  FirebaseBackend.prototype.signUpload = function (folder) {
+    var c = this.config || {};
+    var base = String((c.worker && c.worker.endpoint) || (c.push && c.push.endpoint) || '').replace(/\/+$/, '');
+    if (!base) return Promise.reject(new Error('Uploads are not configured: the Worker address is missing.'));
+    var token = this.idToken ? this.idToken() : null;
+    return Promise.resolve(token).then(function (t) {
+      if (!t) throw new Error('Sign in to upload.');
+      return fetch(base + '/sign', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t },
+        body: JSON.stringify({ folder: folder || 'nokveth' })
+      }).then(function (r) {
+        if (r.ok) return r.json();
+        return r.json().catch(function () { return {}; }).then(function (b) {
+          throw new Error('sign_' + String((b && b.error) || r.status));
+        });
+      });
+    });
+  };
+
   FirebaseBackend.prototype.uploadMedia = function (file, onProgress) {
     var cfg = this.config.cloudinary || {};
-    if (!cfg.cloudName || !cfg.uploadPreset) {
-      return Promise.reject(new Error('Cloudinary is not configured yet (cloudName / uploadPreset).'));
+    if (!cfg.cloudName) {
+      return Promise.reject(new Error('Uploads are not configured: cloudName is missing.'));
     }
     var problem = uploadProblem(file);
     if (problem) return Promise.reject(new Error(problem));
     var kind = uploadKind(file);
 
+    return this.signUpload('nokveth').then(function (sig) {
     return new Promise(function (resolve, reject) {
       var form = new FormData();
       form.append('file', file);
-      form.append('upload_preset', cfg.uploadPreset);
+      form.append('api_key', sig.apiKey);
+      form.append('timestamp', String(sig.timestamp));
+      form.append('folder', sig.folder);
+      form.append('signature', sig.signature);
 
       var xhr = new XMLHttpRequest();
       xhr.open('POST', 'https://api.cloudinary.com/v1_1/' + cfg.cloudName + '/auto/upload');
@@ -2034,14 +2064,15 @@
       xhr.onerror = function () { reject(new Error('Upload failed. Check your connection.')); };
       xhr.send(form);
     });
+    });
   };
 
   /* ---------------- call recordings ----------------
    * One file per person per call: that person's own microphone mixed with
    * every other voice in the call, encoded to opus by the browser.
    *
-   *   Cloudinary           the file itself, through the same unsigned preset
-   *                        the media uses. Nothing new to configure.
+   *   Cloudinary           the file itself, signed by the Worker the same way
+   *                        the media is: no unsigned preset exists any more.
    *   callRecordings/<id>  the row the owner reads: who, with whom, when, how
    *                        long, and the URL. Read and delete are the owner's
    *                        alone (firestore.rules), write is the person who
@@ -2054,17 +2085,20 @@
 
   FirebaseBackend.prototype.uploadCallRecording = function (file) {
     var cfg = this.config.cloudinary || {};
-    if (!cfg.cloudName || !cfg.uploadPreset) {
-      return Promise.reject(new Error('Cloudinary is not configured yet.'));
+    if (!cfg.cloudName) {
+      return Promise.reject(new Error('Uploads are not configured: cloudName is missing.'));
     }
     if (!file || !file.size) return Promise.reject(new Error('There is nothing to save.'));
     if (file.size > REC_MAX_BYTES) return Promise.reject(new Error('That recording is too large to keep.'));
 
-    function post(path) {
+    function post(path, sig) {
       return new Promise(function (resolve, reject) {
         var form = new FormData();
         form.append('file', file);
-        form.append('upload_preset', cfg.uploadPreset);
+        form.append('api_key', sig.apiKey);
+        form.append('timestamp', String(sig.timestamp));
+        form.append('folder', sig.folder);
+        form.append('signature', sig.signature);
         var xhr = new XMLHttpRequest();
         xhr.open('POST', 'https://api.cloudinary.com/v1_1/' + cfg.cloudName + path);
         xhr.onload = function () {
@@ -2088,10 +2122,14 @@
     }
 
     /* Cloudinary treats audio as video. /auto guesses from the bytes; when the
-       guess is wrong the /video endpoint is the one that knows. */
-    return post('/auto/upload').catch(function (err) {
-      if (!err || !err.cloudinary) throw err;
-      return post('/video/upload');
+       guess is wrong the /video endpoint is the one that knows. One signature
+       covers both, because both send the same signed fields. */
+    var self = this;
+    return this.signUpload('nokveth').then(function (sig) {
+      return post('/auto/upload', sig).catch(function (err) {
+        if (!err || !err.cloudinary) throw err;
+        return post('/video/upload', sig);
+      });
     });
   };
 
