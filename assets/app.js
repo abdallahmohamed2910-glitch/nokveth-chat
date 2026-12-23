@@ -3361,6 +3361,7 @@
         '<button type="button" class="icon-btn" id="watchToggle" aria-label="Play or pause">⏸</button>' +
         '<button type="button" class="icon-btn" id="watchFull" aria-label="Full screen">⛶</button>' +
         '<button type="button" class="icon-btn" id="watchQueueBtn" title="Queue" aria-label="Queue">☰</button>' +
+        '<button type="button" class="icon-btn" id="watchStop" title="' + (ar() ? 'اقفل الشاشة' : 'Stop and close') + '" aria-label="Stop and close">⏹</button>' +
         '<button type="button" class="icon-btn" id="watchClose" aria-label="Leave">✕</button>' +
       '</div>' +
       '<div class="watch-stage"><div id="watchPlayer"></div>' +
@@ -3372,6 +3373,7 @@
       '</div>';
     placeWatchBar(bar);
     $('#watchClose').addEventListener('click', collapseWatch);
+    $('#watchStop').addEventListener('click', exitWatch);
     /* a minimised bar is one press away from the picture again */
     bar.querySelector('.watch-top').addEventListener('click', function (ev) {
       if (ev.target.closest('button')) return;
@@ -3863,6 +3865,15 @@
     }
     paintNowLabel();
     paintWatchStrip();
+  }
+
+  /* leaving a watch is not minimising it. The ✕ keeps the sound going and goes
+     thin; this one stops what is playing and takes the picture away. The person
+     who started it stops it for the room; anyone else leaves without touching
+     what everyone else is watching. */
+  function exitWatch() {
+    if (watchState.mine) stopForEveryone();
+    else leaveWatch();
   }
 
   function expandWatch() {
