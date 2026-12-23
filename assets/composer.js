@@ -15,7 +15,11 @@
   'use strict';
   if (!window.NOK_EMOJIFY) return;
   var AREAS = ['input', 'dmInput', 'roomInput'];
-  var EMOJI = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*(?:[\u{1F3FB}-\u{1F3FF}])?|[\u{E000}-\u{F8FF}]/gu;
+  /* a flag is a pair of regional indicators and a keycap is a digit plus a
+     combining enclosing keycap: neither is Extended_Pictographic, so both were
+     missed here and the layer showed the raw characters while the bubble drew a
+     tile. The same three shapes the message pass knows. */
+  var EMOJI = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*(?:[\u{1F3FB}-\u{1F3FF}])?|[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|[\u{E000}-\u{F8FF}]/gu;
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
