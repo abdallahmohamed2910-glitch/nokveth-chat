@@ -7092,6 +7092,29 @@
       }
     });
 
+    /* A burning message can land in three lists: the room, a private chat and a
+       user's own room. The room's card was wired; the other two drew the same
+       card and no handler, so a tap did nothing at all - no open, no error. */
+    function wireBurnOpen(listId, find, convOf) {
+      var el = document.getElementById(listId);
+      if (!el) return;
+      el.addEventListener('click', function (ev) {
+        var card = ev.target.closest('.msg[data-burn]');
+        if (!card || card.getAttribute('data-burn') !== 'sealed') return;
+        var msg = find(card.getAttribute('data-id'));
+        if (!msg) return;
+        ev.preventDefault();
+        openBurn(msg, convOf ? convOf() : null);
+      });
+    }
+    wireBurnOpen('dmMessages', function (id) {
+      return (state.dm.messages || []).filter(function (m) { return m.id === id; })[0];
+    }, function () { return state.dm.convId; });
+    wireBurnOpen('roomMsgs', function (id) {
+      var list = (state.room && state.room.messages) || [];
+      return list.filter(function (m) { return m.id === id; })[0];
+    }, function () { return null; });
+
     $('#messageList').addEventListener('click', function (ev) {
       var burnCard = ev.target.closest('.msg[data-burn]');
       if (burnCard && burnCard.getAttribute('data-burn') === 'sealed') {
@@ -7444,6 +7467,7 @@
         if (kind === 'record') { openRecorder(); return; }
         $('#attachMenu').hidden = true;
         if (kind === 'whisper') {
+          /* the picker refuses a plan that has no whispers in it, in its own words */
           hintOnce('whisper', window.NokvethI18n.t('hint.whisper'), btn);
           openWhisperPicker();
           return;
@@ -8189,8 +8213,18 @@
 
   /* ---------- the members panel: who is in, and what each may send ---------- */
   function openRoomMembers() {
-    var room = state.room.data;
-    if (!room) return;
+    /* The panel belongs to a room, but the button that opens it lives in the
+       room header - and a private chat hides that header. So the room is
+       resolved here instead of assumed: the open room, else the last one
+       opened, else the room this person supervises, else the first room they
+       can see. With no room at all the same panel lists the people instead of
+       doing nothing. */
+    var room = state.room.data || roomById(state.room.id);
+    if (!room) {
+      var mine = (state.rooms || []).filter(function (r) { return roomSupervisor(r); });
+      room = mine[0] || (state.rooms || [])[0] || null;
+    }
+    if (!room) { openPeoplePanel(); return; }
     var sup = roomSupervisor(room);
     var byUid = {};
     (state.accounts || []).forEach(function (acc) { byUid[acc.uid] = acc; });
@@ -8233,7 +8267,9 @@
         addable.map(function (acc) { return '<option value="' + esc(acc.uid) + '">' + esc(acc.name) + '</option>'; }).join('') +
         '</select></div>' : '') +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" id="rmDone">' + T('تم', 'Done') + '</button></div></div></div>';
+      '<div class="modal-foot">' +
+      (sup ? '<button type="button" class="btn primary" id="rmAddGo">' + T('ضيف', 'Add') + '</button>' : '') +
+      '<button type="button" class="btn ghost" id="rmDone">' + T('تم', 'Done') + '</button></div></div></div>';
 
     function close() { root.innerHTML = ''; }
     $('#rmClose').addEventListener('click', close);
@@ -8241,7 +8277,7 @@
     $('#rmScrim').addEventListener('click', function (ev) { if (ev.target.id === 'rmScrim') close(); });
     root.querySelectorAll('[data-member][data-kind]').forEach(function (box) {
       box.addEventListener('change', function () {
-        state.backend.setRoomMemberPerm(state.room.id, box.getAttribute('data-member'), box.getAttribute('data-kind'), box.checked)
+        state.backend.setRoomMemberPerm(room.id, box.getAttribute('data-member'), box.getAttribute('data-kind'), box.checked)
           .catch(function (err) { box.checked = !box.checked; toast(esc(friendlyError(err) || T('مش قادر أغيّر ده.', 'Could not change that.'))); });
       });
     });
@@ -8249,22 +8285,78 @@
       btn.addEventListener('click', function () {
         var uid = btn.getAttribute('data-kick');
         btn.disabled = true;
-        state.backend.removeRoomMember(state.room.id, uid).then(function () {
+        state.backend.removeRoomMember(room.id, uid).then(function () {
+          remember(uid, false);
           close();
+          openRoomMembers();
           toast(T('اتشال.', 'Removed.'));
         }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || T('مش قادر أشيلهم.', 'Could not remove them.'))); });
       });
     });
+    /* The room's member list is one array that the header, the panel and the
+       next open all read. It is moved here the moment the write lands, so the
+       count never waits on a snapshot that may arrive after the person has
+       already looked. */
+    function remember(uid, inRoom) {
+      var data = state.room.data;
+      if (!data || data.id !== room.id) return;
+      var list = (data.members || []).slice();
+      var at = list.indexOf(uid);
+      if (inRoom && at === -1) list.push(uid);
+      if (!inRoom && at !== -1) list.splice(at, 1);
+      data.members = list;
+      if (data.perms) { if (inRoom) { if (!data.perms[uid]) data.perms[uid] = {}; } else { delete data.perms[uid]; } }
+      paintRoomHeader();
+    }
+
     var add = $('#rmAdd');
-    if (add) {
-      add.addEventListener('change', function () {
-        var uid = add.value;
-        if (!uid) return;
-        add.disabled = true;
-        state.backend.addRoomMember(state.room.id, uid).then(function () { close(); toast(T('اتضاف.', 'Added.')); })
-          .catch(function (err) { add.disabled = false; toast(esc(friendlyError(err) || T('مش قادر أضيفهم.', 'Could not add them.'))); });
+    var addGo = $('#rmAddGo');
+    var adding = false;
+    function doAdd() {
+      var uid = add ? add.value : '';
+      if (!uid) { toast(T('اختار شخص الأول.', 'Pick a person first.')); return; }
+      if (adding) return;
+      adding = true;
+      if (addGo) addGo.disabled = true;
+      if (add) add.disabled = true;
+      state.backend.addRoomMember(room.id, uid).then(function () {
+        adding = false;
+        remember(uid, true);
+        /* the panel comes back with the new row and the new count in it */
+        close();
+        openRoomMembers();
+        toast(T('اتضاف.', 'Added.'));
+      }).catch(function (err) {
+        adding = false;
+        if (addGo) addGo.disabled = false;
+        if (add) add.disabled = false;
+        toast(esc(friendlyError(err) || T('مش قادر أضيفهم.', 'Could not add them.')));
       });
     }
+    if (add) add.addEventListener('change', doAdd);
+    if (addGo) addGo.addEventListener('click', doAdd);
+  }
+
+  /* the members panel with no room behind it: the people on the site, which is
+     what a person in a private chat is looking for anyway */
+  function openPeoplePanel() {
+    var rows = (state.accounts || []).filter(function (a) { return a.uid; })
+      .sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); })
+      .map(function (a) {
+        var isMe = state.me && a.uid === state.me.uid;
+        return '<div class="room-member" data-uid="' + esc(a.uid) + '"><div class="room-member-head">' +
+          avatarTag(a.name) + '<strong>' + esc(a.name) + (isMe ? ' (you)' : '') + '</strong></div></div>';
+      }).join('');
+    var root = $('#modalRoot');
+    root.innerHTML = '<div class="modal-scrim" id="ppScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>' + window.NokvethI18n.t('side.members') + '</h3>' +
+      '<button class="icon-btn" id="ppClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body"><div class="room-members">' + (rows || '<p class="hint">' + window.NokvethI18n.t('side.noMembers') + '</p>') + '</div></div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="ppDone">' + T('تم', 'Done') + '</button></div></div></div>';
+    function close() { root.innerHTML = ''; }
+    $('#ppClose').addEventListener('click', close);
+    $('#ppDone').addEventListener('click', close);
+    $('#ppScrim').addEventListener('click', function (ev) { if (ev.target.id === 'ppScrim') close(); });
   }
 
   /* ---------- the Supervisor's own room settings ---------- */
@@ -8596,6 +8688,8 @@
     });
     $('#roomBack').addEventListener('click', closeRoomView);
     $('#roomMembersBtn').addEventListener('click', openRoomMembers);
+    var dmMembers = $('#dmMembersBtn');
+    if (dmMembers) dmMembers.addEventListener('click', openRoomMembers);
     $('#roomSettingsBtn').addEventListener('click', openRoomSettings);
     $('#roomReplyCancel').addEventListener('click', function () {
       state.room.replyTo = null;
