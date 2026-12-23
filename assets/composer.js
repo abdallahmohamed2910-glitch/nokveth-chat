@@ -23,6 +23,9 @@
   function emojiOf(n) {
     if (n.nodeName === 'IMG') return n.getAttribute('data-e') || n.getAttribute('alt') || '';
     if (n.nodeType === 1 && n.classList && n.classList.contains('nkemo-anim')) return n.getAttribute('data-e') || '';
+    /* a sprite tile is a span, and the character it stands for has to come back
+       out of it: the textarea is what gets sent */
+    if (n.nodeType === 1 && n.classList && n.classList.contains('nkemo')) return n.getAttribute('data-e') || '';
     return null;
   }
 
@@ -89,6 +92,10 @@
         } else {
           frag.appendChild(img);
         }
+      } else if (img && img.nodeName === 'SPAN') {
+        /* no animation for this character: the picker's tile, built by
+           NOKVETH_EMOJIFY, so the composer and the bubble agree */
+        frag.appendChild(img);
       } else {
         frag.appendChild(document.createTextNode(m[0]));
       }

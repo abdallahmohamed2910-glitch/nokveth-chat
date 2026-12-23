@@ -291,21 +291,69 @@
   var FAILED = {};
   var SKIP_TAG = { A: 1, CODE: 1, PRE: 1, TEXTAREA: 1, SCRIPT: 1, STYLE: 1 };
 
+  /* the picker's own sheet: 48 tiles a row, 40 rows, one tile per character in
+     NOKVETH_EMOJI. Everything the picker can produce has a tile here, which is
+     what a character with no animation in the local set falls back to - a flag
+     drawn as two letters is a character the device font could not render, not
+     an emoji. */
+  var SPR_COLS = 48, SPR_ROWS = 40, SPR_IDX = null;
+  function sprIndex() {
+    if (!SPR_IDX) {
+      SPR_IDX = {};
+      var all = window.NOK_EMOJI || [];
+      for (var i = 0; i < all.length; i++) if (all[i] && all[i].u) SPR_IDX[all[i].u] = i;
+    }
+    return SPR_IDX;
+  }
+  function sprCell(seq) {
+    var idx = sprIndex();
+    var i = idx[seq];
+    if (i === undefined) {
+      var bare = String(seq).replace(/\uFE0F/g, '');
+      i = idx[bare];
+      if (i === undefined) {
+        var noTone = bare.replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
+        if (noTone !== bare) i = idx[noTone];
+      }
+    }
+    if (i === undefined) return null;
+    var col = i % SPR_COLS, row = Math.floor(i / SPR_COLS);
+    if (row >= SPR_ROWS) return null;
+    return {
+      x: -(col / (SPR_COLS - 1)) * 100,
+      y: -(row / (SPR_ROWS - 1)) * 100
+    };
+  }
+  function spriteOf(seq) {
+    var c = sprCell(seq);
+    if (!c) return null;
+    var el = document.createElement('span');
+    el.className = 'nkemo nk-spr';
+    el.setAttribute('data-e', seq);
+    el.setAttribute('draggable', 'false');
+    el.style.backgroundImage = 'url(assets/emoji-sprite.webp)';
+    el.style.backgroundSize = (SPR_COLS * 100) + '% auto';
+    el.style.backgroundRepeat = 'no-repeat';
+    el.style.backgroundPosition = c.x + '% ' + c.y + '%';
+    return el;
+  }
+
   function animImgFor(seq) {
     var file = tile(seq);
-    if (!file) return null;
-    var hex = String(file).replace(/\.png$/i, '');
-    if (FAILED[hex]) return null;
-    var ap = apngOf(hex);
-    if (!ap) return null;
-    var im = document.createElement('img');
-    im.className = 'nkemo nkemo-apng';
-    im.src = ap;
-    im.alt = seq;
-    im.setAttribute('data-e', seq);
-    im.setAttribute('draggable', 'false');
-    im.decoding = 'async';
-    return im;
+    var hex = file ? String(file).replace(/\.png$/i, '') : '';
+    var ap = hex && !FAILED[hex] ? apngOf(hex) : '';
+    if (ap) {
+      var im = document.createElement('img');
+      im.className = 'nkemo nkemo-apng';
+      im.src = ap;
+      im.alt = seq;
+      im.setAttribute('data-e', seq);
+      im.setAttribute('draggable', 'false');
+      im.decoding = 'async';
+      return im;
+    }
+    /* no animation for this one: the picker's tile, never the device font */
+    return spriteOf(seq);
   }
 
   function emojifyText(root) {
@@ -473,13 +521,20 @@
         return '<img class="nkemo nkv" src="' + escAttr(f) + '" alt="' + escAttr(m) +
           '" draggable="false" loading="lazy" decoding="async">';
       }
-      /* the local animated file is the only artwork shipped for the standard
-         set: assets/emoji/ holds the product's own block and nothing else, so
-         assets/emoji/<hex>.png 404s for every standard emoji */
+      /* the local animated file first: assets/emoji/ holds the product's own
+         block and nothing else, so assets/emoji/<hex>.png 404s for every
+         standard emoji */
       var ap = apngOf(String(f).replace(/\.png$/i, ''));
-      if (!ap) return m;
-      return '<img class="nkemo nkemo-apng' + (pua ? ' nkv' : '') + '" src="' + escAttr(ap) +
-        '" alt="' + escAttr(m) + '" draggable="false" loading="lazy" decoding="async">';
+      if (ap) {
+        return '<img class="nkemo nkemo-apng' + (pua ? ' nkv' : '') + '" src="' + escAttr(ap) +
+          '" alt="' + escAttr(m) + '" draggable="false" loading="lazy" decoding="async">';
+      }
+      /* no animation: the picker's tile, the same picture the picker drew */
+      var cell = sprCell(m);
+      if (!cell) return m;
+      return '<span class="nkemo nk-spr" data-e="' + escAttr(m) + '" draggable="false" ' +
+        'style="background-image:url(assets/emoji-sprite.webp);background-size:' + (SPR_COLS * 100) +
+        '% auto;background-repeat:no-repeat;background-position:' + cell.x + '% ' + cell.y + '%"></span>';
     });
   };
 })();

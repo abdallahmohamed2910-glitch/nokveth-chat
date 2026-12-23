@@ -216,6 +216,19 @@
   -webkit-user-drag: none;
 }
 
+/* a character with no animation in the local set is drawn from the picker's
+   sheet, so it is a span with a background rather than an image. Same box as an
+   image, in a bubble and in the composer. */
+.msg-text .nkemo.nk-spr,
+.input-wrap .nk-edit .nkemo.nk-spr {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -.38em;
+  margin: 0 .05em;
+  line-height: 1;
+  background-repeat: no-repeat;
+}
 .msg-text .nkemo-anim {
   display: inline-block;
   width: 1.2em;
