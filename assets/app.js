@@ -2420,7 +2420,8 @@
   function pollHtml(msg, place) {
     var poll = parsePoll(msg.text);
     if (!poll) return '';
-    var me = (state.me && state.me.name) || '';
+    /* a vote is stored as the voter's uid, the same as every other reaction */
+    var me = (state.me && state.me.uid) || '';
     var reactions = msg.reactions || {};
     var mine = pollVoteOf(reactions, me);
     var total = 0;
@@ -2465,7 +2466,7 @@
     }
     var target = EMOJIS[index];
     if (!target) return;
-    var me = (state.me && state.me.name) || '';
+    var me = (state.me && state.me.uid) || '';
     var now = pollVoteOf(msg.reactions || {}, me);
     var set = place === 'room'
       ? function (emoji) { return state.backend.setRoomReaction(state.room.id, id, emoji); }
@@ -7534,7 +7535,10 @@
     var reactionHtml = Object.keys(reactions).map(function (emoji) {
       var people = reactions[emoji] || [];
       if (!people.length) return '';
-      var isMine = state.me && people.some(function (n) { return same(n, state.me.name); });
+      /* reactors are uids; a row written before that was true holds names */
+      var isMine = state.me && people.some(function (n) {
+        return same(n, state.me.uid) || same(n, state.me.name);
+      });
       return '<button type="button" class="reaction' + (isMine ? ' mine' : '') + '" data-room-react="' + esc(emoji) +
         '" data-id="' + esc(m.id) + '" title="' + esc(people.join(', ')) + '"><span>' + esc(emoji) + '</span><span>' + people.length + '</span></button>';
     }).join('');
@@ -7566,7 +7570,11 @@
       (isSup ? '<span class="sup-badge">Supervisor</span>' : '') + '</span>' +
       '<time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
       '<div class="bubble">' + replyHtml +
-      (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '') +
+      /* a poll in a room is a poll, not its own source text: without this the
+         message showed "[poll] Which day? - Friday - Saturday" and the votes
+         had nowhere to appear */
+      (parsePoll(m.text) ? pollHtml(m, 'room')
+        : (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '')) +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' +
       (reactionHtml && !parsePoll(m.text) ? '<div class="reactions">' + reactionHtml + '</div>' : '') +

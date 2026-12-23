@@ -3268,12 +3268,17 @@
     var fs = this._fs;
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     var ref = fs.doc(this.db, 'rooms', roomId, 'messages', id);
-    var me = this.session.name;
+    /* the rules compare the reaction list against request.auth.uid, so a
+       reactor is a uid here exactly as it is in the public room. Writing the
+       name instead - which this did - made every room reaction, and every poll
+       vote with it, a permission-denied. */
+    var me = this.session.uid;
+    var myName = this.session.name;
     return fs.runTransaction(this.db, function (tx) {
       return tx.get(ref).then(function (snap) {
         if (!snap.exists()) return;
         var reactions = Object.assign({}, (snap.data() || {}).reactions || {});
-        var who = (reactions[emoji] || []).slice();
+        var who = (reactions[emoji] || []).filter(function (x) { return x !== myName; }).slice();
         var i = who.indexOf(me);
         if (i === -1) who.push(me); else who.splice(i, 1);
         if (who.length) reactions[emoji] = who; else delete reactions[emoji];

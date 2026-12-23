@@ -8,7 +8,7 @@
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<link rel="icon" href="assets/favicon.svg?v=87" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.svg?v=88" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
@@ -16,9 +16,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nokveth">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="assets/app.css?v=87">
-<link rel="stylesheet" href="assets/emoji.css?v=87">
-<link rel="stylesheet" href="assets/cutout.css?v=87">
+<link rel="stylesheet" href="assets/app.css?v=88">
+<link rel="stylesheet" href="assets/emoji.css?v=88">
+<link rel="stylesheet" href="assets/cutout.css?v=88">
 </head>
 <body>
 
@@ -26,7 +26,7 @@
 <!-- the opening: one screen, one button, nothing to fill in -->
 <div id="heroScreen" class="hero-screen" hidden>
   <div class="hero-inner">
-    <span class="hero-mark"><img src="assets/favicon.svg?v=87" alt="" width="96" height="96"></span>
+    <span class="hero-mark"><img src="assets/favicon.svg?v=88" alt="" width="96" height="96"></span>
     <h1 class="hero-title">Nokveth Chat</h1>
     <p class="hero-line" data-i18n="hero.line">One public room. Everybody sees every message.</p>
     <!-- the name sits where the button used to be: readable, not a whisper -->
@@ -37,7 +37,7 @@
 <div id="authScreen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="mark"><img src="assets/favicon.svg?v=87" alt="" width="34" height="34"></span>
+      <span class="mark"><img src="assets/favicon.svg?v=88" alt="" width="34" height="34"></span>
       <div>
         <h1>Nokveth Chat</h1>
         <p data-i18n="app.tagline">One public room. Name and password only.</p>
@@ -107,7 +107,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="brand">
-        <span class="mark"><img src="assets/favicon.svg?v=87" alt="" width="34" height="34"></span>
+        <span class="mark"><img src="assets/favicon.svg?v=88" alt="" width="34" height="34"></span>
         <div class="brand-text">
           <strong>Nokveth Chat</strong>
           <span class="room" data-i18n="side.publicRoom">Public room</span>
@@ -160,7 +160,7 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
       <div class="head-info">
-        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=87" alt="" width="26" height="26"></span>
+        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=88" alt="" width="26" height="26"></span>
         <div class="head-text">
           <h2 id="headTitle">Nokveth Chat</h2>
           <span id="headSub" data-i18n="head.sub">Everyone sees everything</span>
@@ -219,7 +219,7 @@
       <div class="chat-fade"></div>
       <div class="messages" id="messages">
       <div class="room-intro">
-        <span class="mark big"><img src="assets/favicon.svg?v=87" alt="" width="56" height="56"></span>
+        <span class="mark big"><img src="assets/favicon.svg?v=88" alt="" width="56" height="56"></span>
         <h3>Welcome</h3>
         <p>One room. Everyone who opens Nokveth Chat sees every message here.</p>
       </div>
@@ -279,6 +279,7 @@
       <button type="button" class="icon-btn mic-btn" id="voiceBtn" title="Record a voice note" aria-label="Record voice note" data-i18n-title="ui.voiceNote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
       <button type="button" class="icon-btn burn-btn" id="burnBtn" title="Burning message: opens once" aria-label="Burning message" data-i18n-title="ui.burn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4.2 5 8.4a5 5 0 0 1-10 0C7 8.6 9.5 6.6 12 3z"/><path d="M12 20a2.6 2.6 0 0 0 2.6-2.6c0-1.6-2.6-4-2.6-4s-2.6 2.4-2.6 4A2.6 2.6 0 0 0 12 20z"/></svg></button>
       <button type="button" class="icon-btn" id="scheduleBtn" title="Send later" aria-label="Send later" data-i18n-title="ui.schedule"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+        <button type="button" class="icon-btn" id="pollBtn" title="Poll" aria-label="Poll"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></button>
         <button type="button" class="icon-btn whisper-btn" id="whisperBtn" title="Whisper to one person" aria-label="Whisper to one person" data-i18n-title="ui.whisper"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
       <button type="button" class="icon-btn emoji-btn" id="emojiBtn" title="Emoji" aria-label="Emoji" data-i18n-title="ui.emoji"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
       <button type="submit" class="send-btn" id="sendBtn" data-i18n="composer.send">Send</button>
@@ -385,6 +386,7 @@
         <button type="button" class="icon-btn sticker-btn" id="roomStickerBtn" title="Stickers" aria-label="Stickers" data-i18n-title="ui.stickers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7L14 20H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M20 13.5h-4.5A2 2 0 0 0 13.5 16v4"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
         <button type="button" class="icon-btn" id="roomVoiceBtn" title="Record a voice note" aria-label="Record a voice note" data-i18n-title="ui.voiceNote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
         <button type="button" class="icon-btn" id="roomScheduleBtn" title="Send later" aria-label="Send later" data-i18n-title="ui.schedule"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+        <button type="button" class="icon-btn" id="roomPollBtn" title="Poll" aria-label="Poll"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></button>
         <button type="submit" class="send-btn" id="roomSend" data-i18n="composer.send">Send</button>
       </form>
       <div class="upload-strip" id="roomUploadStrip" hidden></div>
@@ -480,39 +482,39 @@
 
 <input type="file" id="filePicker" hidden>
 
-<script defer src="assets/guard.js?v=87"></script>
-<script defer src="assets/emoji-data.js?v=87"></script>
-<script defer src="assets/lottie-index.js?v=87"></script>
-<script defer src="assets/anim-index.js?v=87"></script>
-<script defer src="assets/emoji-inline.js?v=87"></script>
-<script defer src="assets/composer.js?v=87"></script>
-<script defer src="assets/emoji.js?v=87"></script>
-<script defer src="assets/i18n-literals.js?v=87"></script>
-<script defer src="assets/i18n.js?v=87"></script>
-<script defer src="assets/config.js?v=87"></script>
-<script defer src="assets/stickers.js?v=87"></script>
-<script defer src="assets/firebase-backend.js?v=87"></script>
-<script defer src="assets/offline.js?v=87"></script>
-<script defer src="assets/media.js?v=87"></script>
-<script defer src="assets/notify.js?v=87"></script>
-<script defer src="assets/push.js?v=87"></script>
-<script defer src="assets/lock.js?v=87"></script>
-  <script defer src="assets/dash.js?v=87"></script>
-  <script defer src="assets/plans-owner.js?v=87"></script>
-<script defer src="assets/recorder.js?v=87"></script>
-<script defer src="assets/calls.js?v=87"></script>
-<script defer src="assets/emoji-custom.js?v=87"></script>
-<script defer src="assets/cutout.js?v=87"></script>
-<script defer src="assets/app.js?v=87"></script>
-<script defer src="assets/drafts.js?v=87"></script>
-<script defer src="assets/zoom.js?v=87"></script>
-<script defer src="assets/player.js?v=87"></script>
-<script defer src="assets/gallery.js?v=87"></script>
-<script defer src="assets/sound.js?v=87"></script>
-<script defer src="assets/splash.js?v=87"></script>
-<script defer src="assets/games.js?v=87"></script>
-<script defer src="assets/games-solo.js?v=87"></script>
-<script defer src="assets/games-online.js?v=87"></script>
-<script defer src="assets/games-owner.js?v=87"></script>
+<script defer src="assets/guard.js?v=88"></script>
+<script defer src="assets/emoji-data.js?v=88"></script>
+<script defer src="assets/lottie-index.js?v=88"></script>
+<script defer src="assets/anim-index.js?v=88"></script>
+<script defer src="assets/emoji-inline.js?v=88"></script>
+<script defer src="assets/composer.js?v=88"></script>
+<script defer src="assets/emoji.js?v=88"></script>
+<script defer src="assets/i18n-literals.js?v=88"></script>
+<script defer src="assets/i18n.js?v=88"></script>
+<script defer src="assets/config.js?v=88"></script>
+<script defer src="assets/stickers.js?v=88"></script>
+<script defer src="assets/firebase-backend.js?v=88"></script>
+<script defer src="assets/offline.js?v=88"></script>
+<script defer src="assets/media.js?v=88"></script>
+<script defer src="assets/notify.js?v=88"></script>
+<script defer src="assets/push.js?v=88"></script>
+<script defer src="assets/lock.js?v=88"></script>
+  <script defer src="assets/dash.js?v=88"></script>
+  <script defer src="assets/plans-owner.js?v=88"></script>
+<script defer src="assets/recorder.js?v=88"></script>
+<script defer src="assets/calls.js?v=88"></script>
+<script defer src="assets/emoji-custom.js?v=88"></script>
+<script defer src="assets/cutout.js?v=88"></script>
+<script defer src="assets/app.js?v=88"></script>
+<script defer src="assets/drafts.js?v=88"></script>
+<script defer src="assets/zoom.js?v=88"></script>
+<script defer src="assets/player.js?v=88"></script>
+<script defer src="assets/gallery.js?v=88"></script>
+<script defer src="assets/sound.js?v=88"></script>
+<script defer src="assets/splash.js?v=88"></script>
+<script defer src="assets/games.js?v=88"></script>
+<script defer src="assets/games-solo.js?v=88"></script>
+<script defer src="assets/games-online.js?v=88"></script>
+<script defer src="assets/games-owner.js?v=88"></script>
 </body>
 </html>
