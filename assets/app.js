@@ -657,6 +657,7 @@
     var heroEl = $('#heroScreen');
     if (heroEl) heroEl.hidden = true;
     $('#app').hidden = false;
+    startWatch();
 
     $('#meName').textContent = state.me.name;
     var meChipAvatar = $('#meAvatar');
@@ -2376,6 +2377,329 @@
     draw();
   }
 
+  /* ---------------- watch together ---------------- */
+
+  /* A YouTube link stays a link: nothing is downloaded and nothing is stored
+     but the address the person typed. The picture itself is YouTube's own
+     frame, made only when somebody presses play, and taken away when the bar
+     is closed - at which point the message is a link again.
+
+     The room's `watch` document says which video, where in it, whether it is
+     playing, and what is queued. Anybody may write it, so anybody may pause,
+     skip or reorder; the last person to touch it is the one whose position
+     the room follows. */
+  var YT_API = 'https://www.youtube.com/iframe_api';
+  var watchState = { key: '', doc: null, player: null, videoId: '', ready: false, mine: false, receivedAt: 0, timer: 0, queueOpen: false };
+
+  function watchKey() {
+    return state.room.open && state.room.id ? state.room.id : 'general';
+  }
+
+  /* every shape of YouTube address, and nothing else: the id is eleven
+     characters, which is also what keeps it safe to put in a frame URL */
+  function youTubeId(text) {
+    var m = /(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(String(text || ''));
+    return m ? m[1] : '';
+  }
+
+  /* YouTube's oEmbed answers with the title for any video address, with no
+     key and no quota. It is asked once, when a track joins the queue, and the
+     answer is kept on the entry; the id is only the fallback. */
+  function ytTitle(id) {
+    if (!id) return Promise.resolve('');
+    var url = 'https://www.youtube.com/oembed?format=json&url=' +
+      encodeURIComponent('https://www.youtube.com/watch?v=' + id);
+    return fetch(url, { mode: 'cors', credentials: 'omit' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { return j && j.title ? String(j.title).slice(0, 90) : ''; })
+      .catch(function () { return ''; });
+  }
+
+  function queueId(entry) {
+    if (!entry) return '';
+    return typeof entry === 'object' ? String(entry.id || '') : String(entry);
+  }
+
+  function queueTitle(entry) {
+    return typeof entry === 'object' ? String(entry.title || '') : '';
+  }
+
+  function ytCardHtml(msg) {
+    var id = youTubeId(msg.text);
+    if (!id) return '';
+    return '<div class="yt-card">' +
+      '<button type="button" class="yt-play" data-yt="' + esc(id) + '" aria-label="Play in the room">' +
+        '<span class="yt-tri" aria-hidden="true">▶</span><span>' + (ar() ? 'شغّل في الروم' : 'Play in the room') + '</span>' +
+      '</button>' +
+      '<a class="yt-open" href="https://www.youtube.com/watch?v=' + esc(id) + '" target="_blank" rel="noopener">YouTube</a>' +
+    '</div>';
+  }
+
+  function watchBar() {
+    var bar = $('#watchBar');
+    if (bar) return bar;
+    bar = document.createElement('div');
+    bar.id = 'watchBar';
+    bar.className = 'watch-bar';
+    bar.hidden = true;
+    bar.innerHTML =
+      '<div class="watch-top">' +
+        '<span class="watch-dot" aria-hidden="true"></span>' +
+        '<span class="watch-now" id="watchNow">' + (ar() ? 'شغال في الروم' : 'Playing in the room') + '</span>' +
+        '<button type="button" class="icon-btn" id="watchQueueBtn" title="Queue" aria-label="Queue">☰</button>' +
+        '<button type="button" class="icon-btn" id="watchToggle" aria-label="Play or pause">⏸</button>' +
+        '<button type="button" class="icon-btn" id="watchClose" aria-label="Close">✕</button>' +
+      '</div>' +
+      '<div class="watch-stage"><div id="watchPlayer"></div></div>' +
+      '<ol class="watch-queue" id="watchQueue" hidden></ol>';
+    /* above the composer, inside the chat column: the room keeps its size and
+       nothing is ever covered by the video */
+    var composer = document.getElementById('composer');
+    if (composer && composer.parentNode) composer.parentNode.insertBefore(bar, composer);
+    else document.body.appendChild(bar);
+    $('#watchClose').addEventListener('click', closeWatch);
+    $('#watchToggle').addEventListener('click', function () {
+      if (!watchState.player) return;
+      var playing = watchState.player.getPlayerState && watchState.player.getPlayerState() === 1;
+      if (playing) watchState.player.pauseVideo(); else watchState.player.playVideo();
+    });
+    $('#watchQueueBtn').addEventListener('click', function () {
+      watchState.queueOpen = !watchState.queueOpen;
+      paintWatchQueue();
+    });
+    return bar;
+  }
+
+  function paintWatchQueue() {
+    var list = $('#watchQueue');
+    if (!list) return;
+    var queue = (watchState.doc && watchState.doc.queue) || [];
+    list.hidden = !watchState.queueOpen;
+    if (!watchState.queueOpen) return;
+    if (!queue.length) {
+      list.innerHTML = '<li class="watch-empty">' + (ar() ? 'الطابور فاضي.' : 'The queue is empty.') + '</li>';
+      return;
+    }
+    list.innerHTML = queue.map(function (entry, i) {
+      var id = queueId(entry);
+      var label = queueTitle(entry) || id;
+      return '<li class="watch-item">' +
+        '<img class="watch-thumb" src="https://i.ytimg.com/vi/' + esc(id) + '/mqdefault.jpg" alt="" loading="lazy">' +
+        '<a class="watch-link" href="https://www.youtube.com/watch?v=' + esc(id) + '" target="_blank" rel="noopener" title="' + esc(label) + '">' + esc(label) + '</a>' +
+        '<button type="button" data-wq="up" data-i="' + i + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button type="button" data-wq="down" data-i="' + i + '" aria-label="Move down"' + (i === queue.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button type="button" data-wq="skip" data-i="' + i + '" aria-label="Play this now">▶</button>' +
+        '<button type="button" data-wq="drop" data-i="' + i + '" aria-label="Remove">✕</button>' +
+      '</li>';
+    }).join('');
+  }
+
+  function writeWatch(patch) {
+    var doc = watchState.doc || {};
+    var next = {
+      videoId: patch.videoId !== undefined ? patch.videoId : (doc.videoId || ''),
+      at: patch.at !== undefined ? patch.at : (doc.at || 0),
+      playing: patch.playing !== undefined ? patch.playing : !!doc.playing,
+      queue: patch.queue !== undefined ? patch.queue : (doc.queue || [])
+    };
+    return state.backend.setWatch(watchState.key || watchKey(), next).catch(function (err) {
+      toast(esc(friendlyError(err) || (ar() ? 'مش قادر أحدّث التشغيل.' : 'Could not update the playback.')));
+    });
+  }
+
+  /* ---- the player ---- */
+  function loadYouTubeApi() {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var already = document.querySelector('script[src="' + YT_API + '"]');
+      window.onYouTubeIframeAPIReady = function () { resolve(); };
+      if (!already) {
+        var tag = document.createElement('script');
+        tag.src = YT_API;
+        tag.async = true;
+        document.head.appendChild(tag);
+      }
+    });
+  }
+
+  function mountPlayer(videoId, startAt, playing) {
+    watchBar();
+    return loadYouTubeApi().then(function () {
+      if (watchState.player && watchState.videoId === videoId) return;
+      if (watchState.player && watchState.player.loadVideoById) {
+        watchState.videoId = videoId;
+        watchState.player.loadVideoById({ videoId: videoId, startSeconds: Math.max(0, startAt || 0) });
+        return;
+      }
+      watchState.videoId = videoId;
+      watchState.player = new window.YT.Player('watchPlayer', {
+        videoId: videoId,
+        playerVars: {
+          playsinline: 1, rel: 0, modestbranding: 1,
+          start: Math.max(0, Math.floor(startAt || 0)),
+          autoplay: playing ? 1 : 0,
+          origin: location.origin
+        },
+        events: {
+          onReady: function () {
+            watchState.ready = true;
+            if (playing) watchState.player.playVideo();
+          },
+          onStateChange: function (ev) {
+            /* my own taps are the truth for the room: write them at once */
+            if (!watchState.mine) return;
+            if (ev.data === 1 || ev.data === 2) {
+              writeWatch({ at: watchState.player.getCurrentTime() || 0, playing: ev.data === 1 });
+            }
+            if (ev.data === 0) nextInQueue();
+          },
+          onError: function (ev) {
+            embedRefused(ev && ev.data);
+          }
+        }
+      });
+    });
+  }
+
+  /* 101 and 150: the owner does not allow embedding. 100: gone or private.
+     153: no referer. 2: a malformed id. 5: the HTML5 player gave up. None of
+     these can be predicted before the frame runs, so they are answered here. */
+  function embedRefused(code) {
+    var reasons = {
+      2: ar() ? 'الرابط مش مظبوط.' : 'That link is not right.',
+      5: ar() ? 'المشغل مش قادر يشغل الفيديو ده.' : 'The player could not play this video.',
+      100: ar() ? 'الفيديو اتشال أو خاص.' : 'That video is gone or private.',
+      101: ar() ? 'صاحب الفيديو مانع تشغيله على مواقع تانية.' : 'The owner does not allow this video on other sites.',
+      150: ar() ? 'صاحب الفيديو مانع تشغيله على مواقع تانية.' : 'The owner does not allow this video on other sites.',
+      153: ar() ? 'يوتيوب رفض الطلب.' : 'YouTube refused the request.'
+    };
+    var id = watchState.videoId;
+    toast(esc(reasons[code] || (ar() ? 'مش قادر أشغل الفيديو ده.' : 'Could not play that video.')) +
+      ' <a href="https://www.youtube.com/watch?v=' + esc(id) + '" target="_blank" rel="noopener">YouTube</a>');
+    /* a queue must not stall on one video nobody can embed */
+    if (watchState.mine) setTimeout(function () { nextInQueue(); }, 3000);
+  }
+
+  function nextInQueue() {
+    var doc = watchState.doc || {};
+    var queue = (doc.queue || []).slice();
+    if (!queue.length) {
+      writeWatch({ playing: false, at: 0 });
+      return;
+    }
+    var nextId = queueId(queue.shift());
+    if (!nextId) { writeWatch({ playing: false, at: 0, queue: queue }); return; }
+    writeWatch({ videoId: nextId, at: 0, playing: true, queue: queue });
+  }
+
+  function applyWatch(doc) {
+    watchState.doc = doc;
+    if (!doc || !doc.videoId) { hideWatchBar(); return; }
+    watchBar().hidden = false;
+    watchState.mine = !!(state.me && doc.by === state.me.uid);
+    watchState.receivedAt = Date.now();
+    /* where the room should be right now: the written position plus the time
+       that has passed on this device since the write arrived - never the
+       difference between two clocks, which two phones never agree on */
+    var target = Number(doc.at) || 0;
+    if (doc.playing) target += Math.max(0, (Date.now() - watchState.receivedAt) / 1000);
+    if (watchState.videoId !== doc.videoId) {
+      mountPlayer(doc.videoId, target, !!doc.playing);
+    } else if (watchState.player && watchState.player.getCurrentTime) {
+      var now = watchState.player.getCurrentTime() || 0;
+      /* a heartbeat every three seconds must not turn into a seek every three
+         seconds: only a real drift is corrected */
+      if (Math.abs(now - target) > 4) watchState.player.seekTo(target, true);
+      var playing = watchState.player.getPlayerState && watchState.player.getPlayerState() === 1;
+      if (doc.playing && !playing) watchState.player.playVideo();
+      if (!doc.playing && playing) watchState.player.pauseVideo();
+    }
+    var now2 = $('#watchNow');
+    if (now2) {
+      now2.textContent = doc.by === (state.me && state.me.uid)
+        ? (ar() ? 'أنت اللي بتشغّل' : 'You are driving')
+        : (ar() ? 'شغال في الروم' : 'Playing in the room');
+    }
+    paintWatchQueue();
+    startHeartbeat();
+  }
+
+  function startHeartbeat() {
+    if (watchState.timer) return;
+    watchState.timer = setInterval(function () {
+      if (!watchState.mine || !watchState.player || !watchState.doc) return;
+      if (!watchState.doc.playing) return;
+      if (!watchState.player.getCurrentTime) return;
+      writeWatch({ at: watchState.player.getCurrentTime() || 0, playing: true });
+    }, 3000);
+  }
+
+  function openWatch(id) {
+    var key = watchKey();
+    if (watchState.key !== key) {
+      stopWatch();
+      watchState.key = key;
+    }
+    var doc = watchState.doc || {};
+    var queue = (doc.queue || []).slice();
+    watchBar().hidden = false;
+    /* something is already on: the new link joins the queue instead of
+       cutting the room off mid-video */
+    if (doc.videoId && doc.videoId !== id) {
+      if (!queue.some(function (q) { return queueId(q) === id; })) queue.push({ id: id, title: '' });
+      toast(ar() ? 'اتضاف للطابور.' : 'Added to the queue.');
+      var added = writeWatch({ queue: queue });
+      /* the title arrives a moment later and is written over the empty one */
+      ytTitle(id).then(function (title) {
+        if (!title) return;
+        var now = (watchState.doc && watchState.doc.queue) || [];
+        writeWatch({ queue: now.map(function (q) { return queueId(q) === id ? { id: id, title: title } : q; }) });
+      });
+      return added;
+    }
+    return writeWatch({ videoId: id, at: 0, playing: true, queue: queue });
+  }
+
+  function closeWatch() {
+    hideWatchBar();
+    if (state.backend && state.backend.clearWatch) state.backend.clearWatch(watchState.key || watchKey());
+  }
+
+  function hideWatchBar() {
+    var bar = $('#watchBar');
+    if (bar) bar.hidden = true;
+    if (watchState.player && watchState.player.pauseVideo) {
+      try { watchState.player.pauseVideo(); } catch (e) {}
+    }
+    watchState.videoId = '';
+    if (watchState.player && watchState.player.destroy) {
+      try { watchState.player.destroy(); } catch (e) {}
+    }
+    watchState.player = null;
+    watchState.ready = false;
+  }
+
+  function stopWatch() {
+    if (watchState.unsub) { try { watchState.unsub(); } catch (e) {} }
+    watchState.unsub = null;
+    if (watchState.timer) { clearInterval(watchState.timer); watchState.timer = 0; }
+    hideWatchBar();
+    watchState.doc = null;
+    watchState.key = '';
+  }
+
+  function startWatch() {
+    var key = watchKey();
+    if (watchState.key === key && watchState.unsub) return;
+    stopWatch();
+    watchState.key = key;
+    if (!state.backend || !state.backend.onWatch) return;
+    watchState.unsub = state.backend.onWatch(key, function (doc) {
+      if (!doc) { watchState.doc = null; hideWatchBar(); return; }
+      applyWatch(doc);
+    });
+  }
+
   function renderMessages(opts) {
     watchReactions(state.messages);
     opts = opts || {};
@@ -2517,7 +2841,8 @@
           (whisperContent(msg) && whisperContent(msg).text
             ? '<div class="msg-text" dir="auto">' + highlightMentions(whisperContent(msg).text) + '</div>'
             : (parsePoll(msg.text) ? pollHtml(msg, 'main')
-              : (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : ''))) +
+              : (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : '')) +
+          (msg.text ? ytCardHtml(msg) : '')) +
           (whisperContent(msg) && whisperContent(msg).media
             ? mediaHtml({ media: whisperContent(msg).media }, whisperContent(msg).media.url)
             : mediaHtml(msg, item.url)) +
@@ -3690,6 +4015,7 @@
       forwardedHtml(m) +
       (parsePoll(m.text) ? pollHtml(m, 'room')
         : (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '')) +
+      (m.text ? ytCardHtml(m) : '') +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' + seenHtml +
       (mine && !state.dm.readOnly
@@ -4881,6 +5207,23 @@
     if (mentionsBtn) mentionsBtn.addEventListener('click', openMentions);
     var pollBtn = $('#pollBtn');
     if (pollBtn) pollBtn.addEventListener('click', function () { openPollComposer('main'); });
+    document.addEventListener('click', function (ev) {
+      var q = ev.target.closest('[data-wq]');
+      if (!q) return;
+      var i = Number(q.getAttribute('data-i'));
+      var doc = watchState.doc || {};
+      var queue = (doc.queue || []).slice();
+      if (!queue[i] && q.getAttribute('data-wq') !== 'skip') return;
+      var what = q.getAttribute('data-wq');
+      if (what === 'up' && i > 0) { var a = queue[i - 1]; queue[i - 1] = queue[i]; queue[i] = a; writeWatch({ queue: queue }); }
+      else if (what === 'down' && i < queue.length - 1) { var b = queue[i + 1]; queue[i + 1] = queue[i]; queue[i] = b; writeWatch({ queue: queue }); }
+      else if (what === 'drop') { queue.splice(i, 1); writeWatch({ queue: queue }); }
+      else if (what === 'skip') {
+        var jump = queueId(queue[i]);
+        if (!jump) return;
+        writeWatch({ videoId: jump, at: 0, playing: true, queue: queue.filter(function (_, k) { return k !== i; }) });
+      }
+    });
     $('#searchClose').addEventListener('click', function () { toggleSearch(false); });
     $('#searchInput').addEventListener('input', function (ev) {
       var value = ev.target.value;
@@ -4961,6 +5304,8 @@
         castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'main');
         return;
       }
+      var ytPlay = ev.target.closest('[data-yt]');
+      if (ytPlay) { openWatch(ytPlay.getAttribute('data-yt')); return; }
       var reactionBtn = ev.target.closest('[data-react]');
       if (reactionBtn) {
         var rMsg = state.messages.filter(function (m) { return m.id === reactionBtn.getAttribute('data-id'); })[0];
@@ -5163,6 +5508,7 @@
       state.backend.setTyping(input.value.length > 0);
       maybeMention();
     });
+    startWatch();
     input.addEventListener('keydown', function (e) {
       if (mentionKey(e, input, $('#mentionMenu'))) return;
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -5834,6 +6180,7 @@
     $('#drawerScrim').hidden = true;
     paintRoomHeader();
     renderRoom();
+    startWatch();
     var target = { kind: 'room2', roomId: id };
     state.room.unsubs.push(state.backend.watchRoom(id, function (r) {
       if (!r) { closeRoomView(); toast('That room was deleted.'); return; }
@@ -5862,6 +6209,8 @@
   }
 
   function closeRoomView() {
+    stopWatch();
+    startWatch();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
     state.room = { open: false, id: '', data: null, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null };
     $('#roomView').hidden = true;
@@ -6359,6 +6708,8 @@
         castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'room');
         return;
       }
+      var ytPlay = ev.target.closest('[data-yt]');
+      if (ytPlay) { openWatch(ytPlay.getAttribute('data-yt')); return; }
       var reactBtn = ev.target.closest('[data-room-react]');
       if (reactBtn) {
         state.backend.setRoomReaction(state.room.id, reactBtn.getAttribute('data-id'), reactBtn.getAttribute('data-room-react'))

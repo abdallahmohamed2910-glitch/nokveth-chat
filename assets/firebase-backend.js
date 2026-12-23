@@ -170,6 +170,47 @@
     return user.getIdToken();
   };
 
+  /* ---------------- watch together ---------------- */
+
+  /* One document per room says what is playing: which video, where in it,
+     whether it is playing, and what is queued next. Any member may write it,
+     because anyone allowed may pause, skip or reorder - the rules say so. */
+  FirebaseBackend.prototype.onWatch = function (key, cb) {
+    var fs = this._fs;
+    if (!fs || !this.db) return function () {};
+    return fs.onSnapshot(fs.doc(this.db, 'watch', String(key)), function (snap) {
+      cb(snap && typeof snap.exists === 'function' && snap.exists() ? snap.data() : null);
+    }, function () { cb(null); });
+  };
+
+  FirebaseBackend.prototype.setWatch = function (key, patch) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    var queue = Array.isArray(patch.queue) ? patch.queue.slice(0, 50) : [];
+    var data = {
+      videoId: String(patch.videoId || '').slice(0, 16),
+      at: Math.max(0, Math.min(86400, Number(patch.at) || 0)),
+      playing: !!patch.playing,
+      /* a queue entry is an id and the title YouTube gave us for it: the id
+         is what plays, the title is what the room reads */
+      queue: queue.map(function (v) {
+        if (v && typeof v === 'object') {
+          return { id: String(v.id || '').slice(0, 16), title: String(v.title || '').slice(0, 90) };
+        }
+        return { id: String(v || '').slice(0, 16), title: '' };
+      }),
+      by: this.session.uid,
+      updatedAt: fs.serverTimestamp()
+    };
+    return fs.setDoc(fs.doc(this.db, 'watch', String(key)), data);
+  };
+
+  FirebaseBackend.prototype.clearWatch = function (key) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.resolve();
+    return fs.deleteDoc(fs.doc(this.db, 'watch', String(key))).catch(function () {});
+  };
+
   FirebaseBackend.prototype.init = function () {
     var self = this;
     return Promise.all([
