@@ -3390,7 +3390,14 @@
     /* an album is a list, and the API player takes a single video id: the
        provider's own frame is the one that can play a list, so a playlist
        goes straight to the frame */
-    if (entry.provider === 'youtube' && !isMusicEntry(entry)) {
+    /* the API player takes one video id. A playlist entry carries "list:<id>"
+       as its id and its address is a videoseries frame, so it must not come
+       down this branch: the player was created with an empty video id and never
+       loaded. Only a real eleven-character video id belongs here; everything
+       else falls through to the frame below, which sets the address from
+       entry.src. */
+    if (entry.provider === 'youtube' && !isMusicEntry(entry) &&
+        /^[A-Za-z0-9_-]{11}$/.test(String(entry.id || ''))) {
       armWatchdog(entry);
       return loadYouTubeApi().then(function () {
         watchState.player = new window.YT.Player('watchPlayer', {
