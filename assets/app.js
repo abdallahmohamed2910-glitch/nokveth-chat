@@ -3567,8 +3567,15 @@
     var left = Math.min(rect.left, window.innerWidth - pop.offsetWidth - 12);
     pop.style.top = top + 'px';
     pop.style.left = Math.max(8, left) + 'px';
+    /* a tap on the message that owns this panel is not an outside click: the
+       message's own handler decides whether it stays or goes */
+    var onOutside = function (ev) {
+      if (article.contains(ev.target)) return;
+      closeSeenPopover();
+      document.removeEventListener('click', onOutside);
+    };
     setTimeout(function () {
-      document.addEventListener('click', closeSeenPopover, { once: true });
+      document.addEventListener('click', onOutside);
     }, 0);
   }
 
@@ -6360,7 +6367,15 @@
       if (article) {
         var open = article.classList.contains('show-actions');
         $$('.msg.show-actions').forEach(function (m) { m.classList.remove('show-actions'); });
-        if (!open) article.classList.add('show-actions');
+        if (open) {
+          /* the second tap closes what the first one opened. Before this it
+             closed the actions and opened a fresh popover, which the document
+             listener armed by the first tap then removed on the same click -
+             the panel flashed and came back empty, which is what he saw. */
+          closeSeenPopover();
+          return;
+        }
+        article.classList.add('show-actions');
         var tapped = state.messages.filter(function (m) { return m.id === article.getAttribute('data-id'); })[0];
         if (tapped) openSeenPopover(article, tapped);
         return;
