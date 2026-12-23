@@ -3033,7 +3033,11 @@
   function isMusicEntry(entry) {
     if (!entry) return false;
     var src = String(entry.src || entry || '');
-    return /^https:\/\/www\.youtube-nocookie\.com\/embed\/(?:videoseries\?list=|[A-Za-z0-9_-]{11}\?list=)[A-Za-z0-9_-]+$/.test(src);
+    /* only a track that carries its list is an album. A bare playlist page
+       (videoseries) has no track, so taking its stage out of the layout left it
+       playing in a 2x2 frame off-screen: the bar said "you are driving" over
+       silence. Give a bare playlist the picture; keep the thin bar for albums. */
+    return /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?list=[A-Za-z0-9_-]+$/.test(src);
   }
 
   function watchKey() {
@@ -8403,6 +8407,12 @@
     state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false };
     state.roomAtBottom = true;
     hideRoomJump();
+    /* a room replaces the private chat on screen. The DM panel was only closed
+       when state.dm.open said so, so a panel left up (a summary, or a DM closed
+       without the flag) stayed above the room: the room then rendered in the
+       bottom half, and the watch player and the whole conversation were pushed
+       down out of the screen */
+    $('#dmView').hidden = true;
     $('#roomView').hidden = false;
     $('.chat').classList.add('dm-open');
     $('#sidebar').classList.remove('open');
