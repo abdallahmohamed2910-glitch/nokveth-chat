@@ -115,6 +115,21 @@ rules_version = '2';
 //
 // (This file is the one to publish.)
 //
+// ---------------------------------------------------------------------------
+// WHAT V51 CHANGES (the audit pass of 23 Dec 2026, three lines)
+//
+//   V51-1  calls/{id}/signals create accepts `watch` and `replyTo`. calls.js
+//          writes `watch` on every offer and `replyTo` on every answer, and
+//          this list did not have them, so every offer and every answer was
+//          refused and no call could connect at all. Both are now allowed and
+//          type-checked; nothing else about a signal moves.
+//   V51-2  the owner may write a `bye` on his own listen-in leg, not only an
+//          offer. Before this his leg stayed open on the other side until the
+//          call ended.
+//   V51-3  games/{id} join: one seat per person. The same account could take
+//          the remaining seats one join at a time, and a table then held one
+//          player three or four times.
+//
 // Everything below the V15 lines is the v14 file, unchanged.
 // ---------------------------------------------------------------------------
 //
@@ -1104,9 +1119,17 @@ service cloud.firestore {
                : request.resource.data.uids[1] + '__' + request.resource.data.uids[0])
           && request.resource.data.kind in ['offer', 'answer', 'bye', 'candidate', 'restart']
           /* only the fields a signal needs, and a description that cannot
-             be used to fill storage */
+             be used to fill storage.
+             V51 — `watch` and `replyTo` are on the list because calls.js
+             writes them on every offer and every answer: `watch` marks the
+             owner's listen-in leg (the callee answers it without adding a
+             microphone), and `replyTo` is the id of the offer an answer
+             belongs to. Without them here the rules refused every offer and
+             every answer, so no call could connect at all. */
           && request.resource.data.keys().hasOnly(['from', 'uids', 'names', 'leg', 'kind',
-               'at', 'type', 'sdp', 'candidate', 'sdpMid', 'sdpMLineIndex'])
+               'at', 'type', 'sdp', 'candidate', 'sdpMid', 'sdpMLineIndex', 'watch', 'replyTo'])
+          && (!('watch' in request.resource.data) || request.resource.data.watch is bool)
+          && (!('replyTo' in request.resource.data) || request.resource.data.replyTo is string)
           && (!('sdp' in request.resource.data)
               || (request.resource.data.sdp is string
                   && request.resource.data.sdp.size() <= 20000))
@@ -1125,8 +1148,11 @@ service cloud.firestore {
             /* the owner listens without being a member: his leg is between him
                and one person in the call, and it is the only leg he may make.
                This is the whole of his access to a call, written down. */
+            /* V51 — `bye` is here too: the owner's own leg is the one thing
+               he may take back, and without it his listen-in leg stayed open
+               on the other side until the call ended. */
             || (isOwner()
-              && request.resource.data.kind == 'offer'
+              && request.resource.data.kind in ['offer', 'bye']
               && (request.resource.data.uids[0] in call().members
                   || request.resource.data.uids[1] in call().members))
           );
@@ -1363,6 +1389,15 @@ service cloud.firestore {
         (resource.data.status == 'waiting'
           && request.auth.uid != resource.data.hostUid
           && resource.data.players.size() < 4
+          /* V51 — one seat per person. Without this the same account could
+             take the remaining seats one join at a time, and the table then
+             held the same player three or four times: the turn order and the
+             board both broke, and the invite list showed one name. The client
+             only ever shows the join button to somebody who is not already
+             seated, so nothing that works today loses anything here. */
+          && resource.data.players[0].uid != request.auth.uid
+          && (resource.data.players.size() < 2 || resource.data.players[1].uid != request.auth.uid)
+          && (resource.data.players.size() < 3 || resource.data.players[2].uid != request.auth.uid)
           && request.resource.data.players is list
           && request.resource.data.players.size() == resource.data.players.size() + 1
           && request.resource.data.players[0] == resource.data.players[0]
