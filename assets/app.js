@@ -434,8 +434,22 @@
   function toast(html, actionLabel, action) {
     if (window.NokvethSound && /could not|failed|مش قادر|تعذر/i.test(String(html))) window.NokvethSound.error();
     var host = $('#toasts');
+    if (!host) return null;
+    /* the same sentence is one toast, not a column: a second identical message
+       brings the one already on screen back to the bottom and gives it a fresh
+       life instead of stacking another copy under it */
+    var same = Array.prototype.slice.call(host.children).filter(function (n) {
+      return n.getAttribute('data-msg') === String(html);
+    })[0];
+    if (same) {
+      if (same._life) clearTimeout(same._life);
+      host.appendChild(same);
+      same._life = setTimeout(function () { same.remove(); }, 5000);
+      return same;
+    }
     var el = document.createElement('div');
     el.className = 'toast';
+    el.setAttribute('data-msg', String(html));
     el.innerHTML = '<span>' + html + '</span>';
     if (actionLabel && action) {
       var btn = document.createElement('button');
@@ -444,7 +458,12 @@
       el.appendChild(btn);
     }
     host.appendChild(el);
-    setTimeout(function () { el.remove(); }, 6500);
+    /* a toast is a moment, not a fixture: three at once is the most anyone
+       reads, and each one leaves on its own */
+    var live = Array.prototype.slice.call(host.children);
+    while (live.length > 3) { var gone = live.shift(); if (gone._life) clearTimeout(gone._life); gone.remove(); }
+    el._life = setTimeout(function () { el.remove(); }, 5000);
+    return el;
   }
 
   /* Every error that reaches a person passes through here. Firebase's own
@@ -2966,6 +2985,19 @@
      out. A link that matches nothing is not an embed: it is a card that opens
      in a new tab, because a frame around a page that refuses to be framed is
      a white rectangle and nothing else. */
+  /* the label under a card is read by a person, so it is the brand's own name
+     and never the lowercase key the parser matches on */
+  function providerLabel(p) {
+    var names = {
+      youtube: 'YouTube', drive: 'Drive', telegram: 'Telegram', vimeo: 'Vimeo',
+      dailymotion: 'Dailymotion', twitch: 'Twitch', streamable: 'Streamable',
+      soundcloud: 'SoundCloud', tiktok: 'TikTok', twitter: 'X',
+      facebook: 'Facebook', instagram: 'Instagram',
+      file: ar() ? 'ملف' : 'File', link: ar() ? 'لينك' : 'Link'
+    };
+    return names[p] || p;
+  }
+
   var VIDEO_PROVIDERS = [
     { name: 'youtube',
       re: /(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i,
@@ -3189,7 +3221,7 @@
           '</button>' +
         '</div>' +
       '</div>' +
-      '<a class="yt-open" href="' + esc(v.src) + '" target="_blank" rel="noopener">' + esc(v.provider) + '</a>' + hint +
+      '<a class="yt-open" href="' + esc(v.src) + '" target="_blank" rel="noopener">' + esc(providerLabel(v.provider)) + '</a>' + hint +
     '</div>';
   }
 

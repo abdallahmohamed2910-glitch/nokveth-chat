@@ -139,3 +139,10 @@
 /* the delete question, asked in the sheet rather than in a browser dialog */
 .al-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text-2);padding-top:4px}
 .al-confirm span{flex:1 1 100%}
+
+/* a link card's play button and provider label must never wrap: the cover and
+   the name may shrink, the button may not. Without this the button loses its
+   width in a narrow message column and its label breaks onto two lines. */
+.yt-face{flex:1 1 auto;min-width:0}
+.yt-play{white-space:nowrap;flex:none}
+.yt-open{white-space:nowrap;flex:none}
