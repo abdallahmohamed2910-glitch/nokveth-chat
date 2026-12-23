@@ -2226,6 +2226,156 @@
     });
   }
 
+  /* ---------------- a poll in the room ---------------- */
+
+  /* A poll is a message, and a vote is a reaction. That is not a shortcut: the
+     room's rules accept exactly these six emoji as reaction keys and exactly
+     these keys on a message, so a poll built this way needs no rules deploy
+     and no new collection, and "who voted for what" is answered by the
+     reaction lists that already exist. The price is six options, which is
+     what the composer offers. */
+  var POLL_MARK = '[poll]';
+  var POLL_MAX = 6;
+
+  function parsePoll(text) {
+    var body = String(text || '');
+    if (body.indexOf(POLL_MARK) !== 0) return null;
+    var lines = body.split('\n').map(function (l) { return l.trim(); });
+    var question = lines[0].slice(POLL_MARK.length).trim();
+    var options = lines.slice(1)
+      .filter(function (l) { return /^[-•]\s*\S/.test(l); })
+      .map(function (l) { return l.replace(/^[-•]\s*/, '').slice(0, 90); })
+      .filter(Boolean)
+      .slice(0, POLL_MAX);
+    if (!question || options.length < 2) return null;
+    return { question: question, options: options };
+  }
+
+  function pollVoteOf(reactions, who) {
+    var found = -1;
+    EMOJIS.forEach(function (e, i) {
+      if ((reactions[e] || []).some(function (n) { return same(n, who); })) found = i;
+    });
+    return found;
+  }
+
+  function pollHtml(msg, place) {
+    var poll = parsePoll(msg.text);
+    if (!poll) return '';
+    var me = (state.me && state.me.name) || '';
+    var reactions = msg.reactions || {};
+    var mine = pollVoteOf(reactions, me);
+    var rows = poll.options.map(function (label, i) {
+      var emoji = EMOJIS[i];
+      var voters = reactions[emoji] || [];
+      var isMine = i === mine;
+      return '<button type="button" class="poll-opt' + (isMine ? ' mine' : '') + '"' +
+          ' data-poll="' + i + '" data-id="' + esc(msg.id) + '" data-place="' + esc(place) + '"' +
+          ' aria-pressed="' + (isMine ? 'true' : 'false') + '">' +
+        '<span class="poll-face" aria-hidden="true">' + esc(emoji) + '</span>' +
+        '<span class="poll-label">' + esc(label) + '</span>' +
+        '<span class="poll-count">' + voters.length + '</span>' +
+        '<span class="poll-who">' + (voters.length ? esc(reactorNames(voters).join(' · ')) : '') + '</span>' +
+      '</button>';
+    }).join('');
+    return '<div class="poll" data-id="' + esc(msg.id) + '">' +
+      '<div class="poll-q">' + esc(poll.question) + '</div>' +
+      '<div class="poll-opts">' + rows + '</div>' +
+      '<div class="poll-hint">' + (ar() ? 'اضغط على اختيارك. تقدر تغيّره وقت ما تحب.'
+        : 'Tap an option to vote. You can change it any time.') + '</div>' +
+    '</div>';
+  }
+
+  function castVote(id, index, place) {
+    var list = place === 'room' ? (state.room.messages || []) : (state.messages || []);
+    var msg = list.filter(function (m) { return m.id === id; })[0];
+    if (!msg) return;
+    if (place === 'room') {
+      if (!roomPerm(state.room.data, 'reactions')) return toast(ar() ? 'مش مسموح لك تصوّت في الروم دي.' : 'You cannot vote in this room.');
+    } else if (!can('reactions')) {
+      return permRefused('Reactions');
+    }
+    var target = EMOJIS[index];
+    if (!target) return;
+    var me = (state.me && state.me.name) || '';
+    var now = pollVoteOf(msg.reactions || {}, me);
+    var set = place === 'room'
+      ? function (emoji) { return state.backend.setRoomReaction(state.room.id, id, emoji); }
+      : function (emoji) { return state.backend.setReaction(id, emoji); };
+    var work = Promise.resolve();
+    if (now === index) {
+      work = set(target);                        /* the same option again takes the vote back */
+    } else {
+      if (now >= 0) work = work.then(function () { return set(EMOJIS[now]); });
+      work = work.then(function () { return set(target); });
+    }
+    work.catch(function (err) { toast(esc(friendlyError(err) || 'Could not save your vote.')); });
+  }
+
+  function postPoll(text, place) {
+    if (place === 'room') {
+      var roomInput = $('#roomInput');
+      if (!roomInput) return;
+      roomInput.value = text;
+      roomSend();
+    } else {
+      var input = $('#input');
+      if (!input) return;
+      input.value = text;
+      sendMessage();
+    }
+  }
+
+  function pollOptionRow(i) {
+    return '<label class="poll-row"><span class="poll-face" aria-hidden="true">' + esc(EMOJIS[i] || '•') + '</span>' +
+      '<input class="poll-input" data-opt="' + i + '" maxlength="90" autocomplete="off" placeholder="' +
+      (ar() ? 'اختيار ' + (i + 1) : 'Option ' + (i + 1)) + '"></label>';
+  }
+
+  function openPollComposer(place) {
+    var root = $('#modalRoot');
+    var count = 2;
+    var draw = function () {
+      var rows = '';
+      for (var i = 0; i < count; i++) rows += pollOptionRow(i);
+      root.innerHTML =
+        '<div class="modal-scrim" id="pollScrim"><div class="modal">' +
+        '<div class="modal-head"><h3>' + (ar() ? 'استطلاع جديد' : 'New poll') + '</h3>' +
+        '<button class="icon-btn" id="pollClose" aria-label="Close">✕</button></div>' +
+        '<div class="modal-body">' +
+        '<div class="field"><label for="pollQ">' + (ar() ? 'السؤال' : 'Question') + '</label>' +
+        '<input id="pollQ" maxlength="140" autocomplete="off" placeholder="' + (ar() ? 'تسأل عن إيه؟' : 'What do you want to ask?') + '"></div>' +
+        '<div class="field"><label>' + (ar() ? 'الاختيارات' : 'Options') + '</label>' +
+        '<div id="pollRows">' + rows + '</div>' +
+        (count < POLL_MAX ? '<button type="button" class="btn ghost" id="pollAdd">+ ' + (ar() ? 'اختيار' : 'Option') + '</button>' : '') +
+        '</div>' +
+        '<button type="button" class="btn primary" id="pollMake" style="width:100%">' + (ar() ? 'انشر الاستطلاع' : 'Post the poll') + '</button>' +
+        '</div></div></div>';
+      root.hidden = false;
+      $('#pollClose').addEventListener('click', function () { root.hidden = true; root.innerHTML = ''; });
+      $('#pollScrim').addEventListener('click', function (ev) { if (ev.target.id === 'pollScrim') { root.hidden = true; root.innerHTML = ''; } });
+      var add = $('#pollAdd');
+      if (add) add.addEventListener('click', function () { count += 1; draw(); });
+      $('#pollMake').addEventListener('click', function () {
+        var question = ($('#pollQ').value || '').trim();
+        var options = [];
+        $$('#pollRows .poll-input').forEach(function (inp) {
+          var v = (inp.value || '').trim();
+          if (v) options.push(v);
+        });
+        if (question.length < 3) return toast(ar() ? 'اكتب سؤال الأول.' : 'Write the question first.');
+        if (options.length < 2) return toast(ar() ? 'محتاج اختيارين على الأقل.' : 'A poll needs at least two options.');
+        var text = POLL_MARK + ' ' + question.slice(0, 140) + '\n' + options.map(function (o) { return '- ' + o.slice(0, 90); }).join('\n');
+        root.hidden = true;
+        root.innerHTML = '';
+        postPoll(text, place);
+      });
+      var q = $('#pollQ');
+      if (q) q.focus();
+    };
+    draw();
+  }
+
   function renderMessages(opts) {
     watchReactions(state.messages);
     opts = opts || {};
@@ -2366,12 +2516,13 @@
           replyHtml +
           (whisperContent(msg) && whisperContent(msg).text
             ? '<div class="msg-text" dir="auto">' + highlightMentions(whisperContent(msg).text) + '</div>'
-            : (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : '')) +
+            : (parsePoll(msg.text) ? pollHtml(msg, 'main')
+              : (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : ''))) +
           (whisperContent(msg) && whisperContent(msg).media
             ? mediaHtml({ media: whisperContent(msg).media }, whisperContent(msg).media.url)
             : mediaHtml(msg, item.url)) +
           '</div>' +
-          (reactionHtml ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
+          (reactionHtml && !parsePoll(msg.text) ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
           seenHtml +
           '</div>' + actions +
           '</article>';
@@ -3537,7 +3688,8 @@
       '<div class="msg-head"><span class="name">' + esc(authorLabel(m.author)) + '</span><time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
       '<div class="bubble">' +
       forwardedHtml(m) +
-      (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '') +
+      (parsePoll(m.text) ? pollHtml(m, 'room')
+        : (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '')) +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' + seenHtml +
       (mine && !state.dm.readOnly
@@ -4727,6 +4879,8 @@
     $('#searchBtn').addEventListener('click', function () { toggleSearch(); });
     var mentionsBtn = $('#mentionsBtn');
     if (mentionsBtn) mentionsBtn.addEventListener('click', openMentions);
+    var pollBtn = $('#pollBtn');
+    if (pollBtn) pollBtn.addEventListener('click', function () { openPollComposer('main'); });
     $('#searchClose').addEventListener('click', function () { toggleSearch(false); });
     $('#searchInput').addEventListener('input', function (ev) {
       var value = ev.target.value;
@@ -4800,6 +4954,11 @@
             } catch (err) { deleteFailed(dRow, err); }
           });
         }
+        return;
+      }
+      var pollOpt = ev.target.closest('[data-poll]');
+      if (pollOpt) {
+        castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'main');
         return;
       }
       var reactionBtn = ev.target.closest('[data-react]');
@@ -5060,6 +5219,10 @@
           if (!can('burn')) return permRefused('Burning messages');
           hintOnce('burn', window.NokvethI18n.t('hint.burn'), btn);
           setBurnRoom(!state.burnRoom);
+          return;
+        }
+        if (kind === 'poll') {
+          openPollComposer('main');
           return;
         }
         if (kind === 'sticker') {
@@ -5635,7 +5798,7 @@
       (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '') +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' +
-      (reactionHtml ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
+      (reactionHtml && !parsePoll(m.text) ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
       '</div>' + actions + '</article>';
   }
 
@@ -6143,6 +6306,8 @@
     $('#roomInput').addEventListener('input', function () {
       maybeMention($('#roomInput'), $('#roomMentionMenu'));
     });
+    var roomPollBtn = $('#roomPollBtn');
+    if (roomPollBtn) roomPollBtn.addEventListener('click', function () { openPollComposer('room'); });
     $('#roomInput').addEventListener('keydown', function (ev) {
       if (mentionKey(ev, $('#roomInput'), $('#roomMentionMenu'))) return;
       if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); roomSend(); }
@@ -6189,6 +6354,11 @@
       $('#roomRecBar').hidden = true;
     });
     $('#roomMsgList').addEventListener('click', function (ev) {
+      var pollOpt = ev.target.closest('[data-poll]');
+      if (pollOpt) {
+        castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'room');
+        return;
+      }
       var reactBtn = ev.target.closest('[data-room-react]');
       if (reactBtn) {
         state.backend.setRoomReaction(state.room.id, reactBtn.getAttribute('data-id'), reactBtn.getAttribute('data-room-react'))
