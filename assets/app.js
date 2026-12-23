@@ -164,8 +164,13 @@
 
   /* the clock and the day dividers speak the language the interface is in */
   function localeTag() {
-    return (window.NokvethI18n && window.NokvethI18n.lang() === 'ar')
-      ? 'ar-EG-u-nu-latn' : 'en-GB';
+    /* the interface language is already on <html> at first paint, before
+       setLang() runs: take it from there so the first render is not formatted
+       with the wrong locale and corrected a tick later */
+    var tag = document.documentElement.getAttribute('lang')
+      || (window.NokvethI18n && window.NokvethI18n.lang && window.NokvethI18n.lang())
+      || 'ar';
+    return tag === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
   }
   function formatTime(ts) {
     var d = new Date(ts), now = new Date();
@@ -3126,7 +3131,7 @@
         (ar() ? 'افتح الرابط' : 'Open the link') + '</a></div>';
     }
     var label = v.provider === 'drive' ? (ar() ? 'شغّل من درايف' : 'Play from Drive')
-      : v.playlist ? (ar() ? 'سمّع الألبوم' : 'Play the album')
+      : v.playlist ? (ar() ? 'شغّل الألبوم' : 'Play the album')
       : (ar() ? 'شغّل في الروم' : 'Play in the room');
     /* a Drive file that is not shared with anyone who has the link shows
        Google's own request-access page inside the frame, and no page can look
@@ -8368,7 +8373,7 @@
       avatarTag(m.author) +
       '<div class="msg-body">' +
       '<div class="msg-head"><span class="name' + (isSup ? ' owner' : '') + '">' + esc(authorLabel(m.author)) +
-      (isSup ? '<span class="sup-badge">Supervisor</span>' : '') + '</span>' +
+      (isSup ? '<span class="sup-badge">' + T('مشرف', 'Supervisor') + '</span>' : '') + '</span>' +
       '<time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
       '<div class="bubble">' + replyHtml +
       /* a poll in a room is a poll, not its own source text: without this the
@@ -8547,7 +8552,7 @@
       return '<div class="room-member" data-uid="' + esc(uid) + '">' +
         '<div class="room-member-head">' + avatarTag(acc.name) +
         '<strong>' + esc(acc.name) + (isMe ? ' (you)' : '') + '</strong>' +
-        (isOwnerOfRoom ? '<span class="sup-badge">Supervisor</span>' : '') +
+        (isOwnerOfRoom ? '<span class="sup-badge">' + T('مشرف', 'Supervisor') + '</span>' : '') +
         (sup && !isOwnerOfRoom ? '<button type="button" class="room-kick" data-kick="' + esc(uid) + '" data-name="' + esc(acc.name) + '">Remove</button>' : '') +
         '</div>' +
         (isOwnerOfRoom ? '<p class="hint">The Supervisor can send everything his own account allows.</p>' : '<div class="room-perms">' + cells + '</div>') +
