@@ -1444,6 +1444,40 @@ service cloud.firestore {
       allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
     }
 
+    // ---- the room summary --------------------------------------------------
+    /* V50 — "since my last visit" is answered by one document per account that
+       only that account writes. Presence cannot answer it: presence is deleted
+       the moment somebody leaves, so it remembers nothing about the last time.
+       The mark holds one number and nothing else. */
+    match /visits/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at is int
+        && request.resource.data.at > 0;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    /* V50 — the recaps live under summaries/<uid>/items, so the path itself
+       says whose inbox it is and a list query can never wander into somebody
+       else's. A recap is written once and never rewritten: it is a record of
+       what the room said, not a draft. */
+    match /summaries/{uid}/items/{itemId} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'text', 'createdAt', 'from', 'to',
+             'count', 'name', 'lang', 'model'])
+        && request.resource.data.uid == uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 8000
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60;
+      allow update: if false;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
     match /settings/{docId} {
       /* C3 — settings/setup is the only document readable before signing in:
          it says whether the owner account exists yet, and carries no uid. */
@@ -1495,6 +1529,38 @@ service cloud.firestore {
     // who made it. He picks the members and what each of them may send. Nobody
     // outside the members list can read the room, its messages or its waiting
     // messages; the owner of the site may read, never write.
+    /* ---------- watch together ------------------------------------------
+       One document per room holds what is playing: which video, where in it,
+       whether it is playing, and what is queued next. Any member may write
+       it, because anyone allowed may pause, skip or reorder - that is the
+       feature. A guest may not: he has one door and it is not this one.
+       The video id is checked to the eleven characters YouTube uses, so the
+       frame URL cannot be bent into something else; queue entries are ids as
+       well and are checked by the page before they are ever played. */
+    match /watch/{roomKey} {
+      function roomDoc() { return get(/databases/$(database)/documents/rooms/$(roomKey)).data; }
+      function inRoom() { return signedIn() && !isGuest() && request.auth.uid in roomDoc().members; }
+      function allowedHere() {
+        return signedIn() && !isGuest() && (roomKey == 'general' ? permOn('chat') : inRoom());
+      }
+      function valid() {
+        return request.resource.data.keys().hasOnly(['videoId', 'at', 'playing', 'updatedAt', 'by', 'queue'])
+          && request.resource.data.videoId is string
+          && request.resource.data.videoId.matches('^[A-Za-z0-9_-]{11}$')
+          && request.resource.data.at is number
+          && request.resource.data.at >= 0
+          && request.resource.data.at <= 86400
+          && request.resource.data.playing is bool
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.queue is list
+          && request.resource.data.queue.size() <= 50;
+      }
+      allow read: if member();
+      allow create, update: if allowedHere() && valid();
+      allow delete: if allowedHere();
+    }
+
     match /rooms/{roomId} {
       function isMember() { return signedIn() && !isGuest() && request.auth.uid in resource.data.members; }
       function made() { return get(/databases/$(database)/documents/rooms/$(roomId)).data; }

@@ -2,7 +2,9 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v52';
+var CACHE = 'nokveth-shell-v54';
+var CUTTER = 'nokveth-cutter-v1';
+var CUTTER_PATH = /\/assets\/(models|ort)\//;
 var SHELL = [
   './',
   './index.html',
@@ -24,8 +26,16 @@ var SHELL = [
   './assets/dash.js',
   './assets/plans-owner.js',
   './assets/guard.js',
+  './assets/emoji-data.js',
+  './assets/nokveth/data.js',
+  './assets/emoji-inline.js',
+  './assets/composer.js',
   './assets/emoji.js',
   './assets/emoji.css',
+  './assets/cutout.js',
+  './assets/emoji-custom.js',
+  './assets/cutout.css',
+  './assets/cutout-worker.js',
   './assets/config.js',
   './assets/firebase-backend.js',
   './assets/offline.js',
@@ -58,7 +68,7 @@ self.addEventListener('install', function (event) {
 self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE; })
+      return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== CUTTER; })
         .map(function (k) { return caches.delete(k); }));
     }).then(function () { return self.clients.claim(); })
   );
@@ -106,6 +116,28 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
+
+  /* a media element asks for a byte range, and the cache holds whole files:
+     answering a range out of the cache hands the player the wrong bytes and
+     breaks seeking. Those requests go to the network and are never cached. */
+  if (event.request.headers.get('range')) return;
+
+  /* the cutter's weights (4.6 MB) and its wasm runtime (11 MB) are the two
+     biggest files on the site and they never change between builds. They get
+     their own cache, filled the first time somebody taps "cut out" and kept
+     across every app update after that, so the download is paid once. */
+  if (CUTTER_PATH.test(url.pathname)) {
+    event.respondWith(caches.open(CUTTER).then(function (cache) {
+      return cache.match(event.request).then(function (hit) {
+        if (hit) return hit;
+        return fetch(event.request).then(function (res) {
+          if (res && res.status === 200) cache.put(event.request, res.clone());
+          return res;
+        });
+      });
+    }));
+    return;
+  }
 
   var navigating = event.request.mode === 'navigate'
     || /\/(index\.html)?$/.test(url.pathname)

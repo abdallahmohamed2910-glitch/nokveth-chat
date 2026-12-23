@@ -1,38 +1,162 @@
-/* Nokveth Chat — the composer emoji picker
+/* Nokveth Chat — composer emoji picker (image set, Telegram order)
  * ---------------------------------------------------------------------------
- * Its own file so the chat controller stays as it is: this only adds a button
- * to each composer and a popover above it. The list lives here, not on a
- * server, so the panel opens at once and works with no connection. One popover
- * serves both composers - the room's (#input) and the private thread's
- * (#dmInput) - and it inserts at the caret, so a person can type, drop an emoji
- * in the middle of a sentence and keep typing.
+ * Same contract as before: one popover serves the room composer (#input) and
+ * the private thread (#dmInput), it opens above the button that opened it and
+ * inserts at the caret. What changed is what is inside it:
+ *
+ *   - every standard emoji is a 64px PNG (Apple-style artwork) instead of a
+ *     system-font glyph, so nothing shows as tofu on any device;
+ *   - the order is Telegram's: recently used, then the eight groups, then
+ *     Nokveth's own set at the end;
+ *   - sections are painted only when they scroll into view, so opening the
+ *     panel with ~1900 emoji stays instant on a phone.
+ *
+ * Data comes from assets/emoji-data.js (window.NOK_EMOJI, NOK_EMOJI_GROUPS).
  */
 (function () {
   'use strict';
 
-  function esc(str) {
-    return String(str == null ? '' : str)
+  var GROUPS = window.NOK_EMOJI_GROUPS || [];
+  var ALL = window.NOK_EMOJI || [];
+  /* the Nokveth set is fetched from the picker itself, so no page needs its own
+     script tag for it and a rewritten page cannot silently lose the tab */
+  /* anything that wants to redraw once the set arrives queues here, so a picker
+     opened in the first milliseconds is not stuck with an empty Nokveth tab */
+  var setWaiters = [];
+  function onSetReady(fn) {
+    if (window.NOK_CUSTOM && window.NOK_CUSTOM.length) { try { fn(); } catch (e) {} return; }
+    if (setWaiters.indexOf(fn) === -1) setWaiters.push(fn);
+  }
+  function flushSet() {
+    var q = setWaiters;
+    setWaiters = [];
+    q.forEach(function (f) { try { f(); } catch (e) {} });
+  }
+  if (!window.NOK_CUSTOM) {
+    var nkData = document.createElement('script');
+    nkData.src = 'assets/nokveth/data.js';
+    nkData.async = false;
+    nkData.onload = flushSet;
+    document.head.appendChild(nkData);
+  }
+  function customList() { return window.NOK_CUSTOM || []; }
+
+  /* ---- the plan gate -------------------------------------------------------
+     The owner's plans table decides whether the set is on, under the key
+     emojiCustom. It is Free by default, so this only ever closes the tab if he
+     unticks the Free column himself; with no table at all it stays open. The
+     tier comes from the app when it publishes one (window.NokvethTier) and is
+     read as Free when it does not. Sending is what is gated: a message that
+     already carries one of these characters still draws it, so turning the
+     switch off never turns somebody's old messages into empty boxes. */
+  function customAllowed() {
+    var P = window.NokvethPlans;
+    if (!P || typeof P.allows !== 'function') return true;
+    var tier = (typeof window.NokvethTier === 'function') ? window.NokvethTier() : 'free';
+    var a = P.allows('emojiCustom', tier);
+    return a == null ? true : !!a;
+  }
+  var IMG = 'assets/emoji/';
+  var RECENT_KEY = 'nok_emoji_recent_v1';
+  /* GIPHY key comes from the site config (window.NOK_GIPHY_KEY in config.js).
+     Empty key is a normal state: the tab explains itself instead of failing. */
+  var GIPHY_KEY = String(window.NOK_GIPHY_KEY || '').trim();
+  var GIPHY = 'https://api.giphy.com/v1/gifs/';
+  var gifCache = {}, activeTab = 'recent';
+  var MAX_RECENT = 20;
+  var TAB_ICON = {
+    people: '1f600.png', nature: '1f43e.png', food: '1f354.png', activity: '26bd.png',
+    travel: '2708-fe0f.png', objects: '1f4a1.png', symbols: '2764-fe0f.png', flags: '1f3c1.png'
+  };
+
+  var byGroup = {};
+  ALL.forEach(function (e) { (byGroup[e.g] = byGroup[e.g] || []).push(e); });
+
+  /* every emoji is one tile of assets/emoji-sprite.webp: 48 tiles a row, 64px
+     each, drawn at 32px. One request instead of ~1900. */
+  var COLS = 48, TILE = 32;
+  var byId = {}, HEX = {};
+  var POS = {};
+  ALL.forEach(function (e, i) {
+    POS[e.u] = [-(i % COLS) * TILE, -Math.floor(i / COLS) * TILE];
+    byId[e.u] = e;
+    if (e.i) HEX[e.u] = String(e.i).replace(/\.png$/, '');
+  });
+  var LOTTIE_SET = {};
+  (window.NOK_LOTTIE || []).forEach(function (h) { LOTTIE_SET[h] = 1; });
+
+  /* Microsoft Fluent Emoji Animated (MIT) fills the gap Noto leaves: served from
+     the CDN, animated PNGs the browser plays on its own, loaded only while the
+     cell is on screen and dropped when it scrolls away. */
+  var APNG = window.NOK_APNG || {};
+  function apngFor(hex) {
+    if (!hex) return '';
+    return APNG[hex] || APNG[hex.replace(/-fe0f/g, '')] || '';
+  }
+
+  /* keywords are stored normalised: lowercase, no harakat, alef/yaa/taa folded,
+     so «ضحك» and «ضحك» with any spelling of the letters hit the same emoji. */
+  function norm(t) {
+    t = String(t == null ? '' : t).toLowerCase().trim();
+    t = t.replace(/[\u064b-\u0652\u0670\u0640]/g, '');
+    t = t.replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+         .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي');
+    return t.replace(/\s+/g, ' ').trim();
+  }
+
+  /* «ضحك» should return the laughing faces before anything that merely
+     mentions laughing in passing */
+  function score(e, q) {
+    var n = norm(e.n);
+    if (n === q) return 0;
+    if (n.indexOf(q) === 0) return 1;
+    var best = 3;
+    (e.k || []).forEach(function (k) {
+      if (k === q) best = Math.min(best, 0.5);
+      else if (k.indexOf(q) === 0) best = Math.min(best, 2);
+      else if (k.indexOf(q) !== -1) best = Math.min(best, 3);
+    });
+    return best;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  var CATS = [
-    { id: 'smile', icon: '\uD83D\uDE00', list: '\uD83D\uDE00 \uD83D\uDE03 \uD83D\uDE04 \uD83D\uDE01 \uD83D\uDE06 \uD83D\uDE05 \uD83D\uDE02 \uD83E\uDD23 \uD83D\uDE0A \uD83D\uDE07 \uD83D\uDE42 \uD83D\uDE43 \uD83D\uDE09 \uD83D\uDE0C \uD83D\uDE0D \uD83E\uDD70 \uD83D\uDE18 \uD83D\uDE17 \uD83D\uDE19 \uD83D\uDE1A \uD83D\uDE0B \uD83D\uDE1B \uD83D\uDE1D \uD83D\uDE1C \uD83E\uDD2A \uD83E\uDD28 \uD83E\uDDD0 \uD83E\uDD13 \uD83D\uDE0E \uD83E\uDD29 \uD83E\uDD73 \uD83D\uDE0F \uD83D\uDE12 \uD83D\uDE1E \uD83D\uDE14 \uD83D\uDE1F \uD83D\uDE15 \uD83D\uDE41 \uD83D\uDE23 \uD83D\uDE16 \uD83D\uDE2B \uD83D\uDE29 \uD83E\uDD7A \uD83D\uDE22 \uD83D\uDE2D \uD83D\uDE24 \uD83D\uDE21 \uD83E\uDD2C \uD83E\uDD2F \uD83D\uDE33 \uD83E\uDD75 \uD83E\uDD76 \uD83D\uDE31 \uD83D\uDE28 \uD83D\uDE30 \uD83D\uDE25 \uD83D\uDE13 \uD83E\uDD17 \uD83E\uDD14 \uD83E\uDEE3 \uD83E\uDD2D \uD83E\uDD2B \uD83E\uDD25 \uD83D\uDE36 \uD83D\uDE10 \uD83D\uDE11 \uD83D\uDE2C \uD83D\uDE44 \uD83D\uDE2F \uD83D\uDE26 \uD83D\uDE27 \uD83D\uDE2E \uD83D\uDE32 \uD83E\uDD71 \uD83D\uDE34 \uD83E\uDD24 \uD83D\uDE2A \uD83D\uDE35 \uD83E\uDD10 \uD83E\uDD74 \uD83E\uDD22 \uD83E\uDD2E \uD83E\uDD27 \uD83D\uDE37 \uD83E\uDD12 \uD83E\uDD15' },
-    { id: 'hand', icon: '\uD83D\uDC4D', list: '\uD83D\uDC4D \uD83D\uDC4E \uD83D\uDC4C \uD83E\uDD0C \uD83E\uDD0F \u270C\uFE0F \uD83E\uDD1E \uD83D\uDEF0 \uD83E\uDD1F \uD83E\uDD18 \uD83E\uDD19 \uD83D\uDC48 \uD83D\uDC49 \uD83D\uDC46 \uD83D\uDC47 \u261D\uFE0F \uD83D\uDEF5 \u270B \uD83E\uDD1A \uD83D\uDD90 \uD83D\uDD96 \uD83D\uDC4B \uD83E\uDD1D \uD83D\uDE4F \uD83D\uDCAA \uD83E\uDD3E \uD83E\uDEF6 \uD83D\uDC4F \uD83D\uDE4C \uD83D\uDC50 \uD83E\uDD32 \uD83E\uDD1C \uD83E\uDD1B \u270A \uD83D\uDC4A \uD83E\uDEF1 \uD83E\uDEF2 \uD83D\uDC40 \uD83D\uDC85 \uD83E\uDD33' },
-    { id: 'heart', icon: '\u2764\uFE0F', list: '\u2764\uFE0F \uD83E\uDDE1 \uD83D\uDC9B \uD83D\uDC9A \uD83D\uDC99 \uD83D\uDC9C \uD83D\uDDA4 \uD83E\uDD0D \uD83E\uDD0E \uD83D\uDC94 \u2763\uFE0F \uD83D\uDC95 \uD83D\uDC9E \uD83D\uDC93 \uD83D\uDC97 \uD83D\uDC96 \uD83D\uDC98 \uD83D\uDC9D \uD83D\uDC9F \u2665\uFE0F \uD83D\uDCAF \uD83D\uDCA2 \uD83D\uDCA5 \uD83D\uDCA6 \uD83D\uDCA8 \uD83D\uDD73 \uD83D\uDCAC \uD83D\uDCAD \uD83D\uDCA4 \u2728 \uD83D\uDCAB \uD83D\uDD25' },
-    { id: 'animal', icon: '\uD83D\uDC31', list: '\uD83D\uDC36 \uD83D\uDC31 \uD83D\uDC2D \uD83D\uDC39 \uD83D\uDC30 \uD83E\uDD8A \uD83D\uDC3B \uD83D\uDC3C \uD83D\uDC28 \uD83D\uDC2F \uD83E\uDD81 \uD83D\uDC2E \uD83D\uDC37 \uD83D\uDC38 \uD83D\uDC35 \uD83D\uDE48 \uD83D\uDE49 \uD83D\uDE4A \uD83D\uDC14 \uD83D\uDC27 \uD83D\uDC26 \uD83D\uDC24 \uD83E\uDD86 \uD83E\uDD85 \uD83E\uDD89 \uD83E\uDD87 \uD83D\uDC3A \uD83D\uDC17 \uD83D\uDC34 \uD83E\uDD84 \uD83D\uDC1D \uD83E\uDEB1 \uD83D\uDC1B \uD83E\uDD8B \uD83D\uDC0C \uD83D\uDC1E \uD83D\uDC1C \uD83E\uDEB0 \uD83D\uDD77 \uD83E\uDD82 \uD83D\uDC22 \uD83D\uDC0D \uD83E\uDD8E \uD83D\uDC19 \uD83E\uDD91 \uD83E\uDD90 \uD83E\uDD9E \uD83E\uDD80 \uD83D\uDC21 \uD83D\uDC20 \uD83D\uDC1F \uD83D\uDC2C \uD83D\uDC33 \uD83D\uDC0B \uD83E\uDD88 \uD83D\uDC0A \uD83D\uDC05 \uD83D\uDC06 \uD83E\uDD93 \uD83E\uDD8D \uD83D\uDC18 \uD83E\uDD9B \uD83E\uDD8F \uD83D\uDC2A \uD83D\uDC2B \uD83E\uDD92 \uD83E\uDD98 \uD83D\uDC04 \uD83D\uDC0E \uD83D\uDC16 \uD83D\uDC0F \uD83D\uDC11 \uD83E\uDD99 \uD83D\uDC10 \uD83E\uDD8C \uD83D\uDC15 \uD83D\uDC29 \uD83E\uDDAE \uD83D\uDC08 \uD83D\uDC13 \uD83E\uDD83 \uD83E\uDD9A \uD83E\uDD9C' },
-    { id: 'food', icon: '\uD83C\uDF54', list: '\uD83C\uDF4F \uD83C\uDF4E \uD83C\uDF50 \uD83C\uDF4A \uD83C\uDF4B \uD83C\uDF4C \uD83C\uDF49 \uD83C\uDF47 \uD83C\uDF53 \uD83E\uDED0 \uD83C\uDF48 \uD83C\uDF52 \uD83C\uDF51 \uD83E\uDD6D \uD83C\uDF4D \uD83E\uDD65 \uD83E\uDD5D \uD83C\uDF45 \uD83C\uDF46 \uD83E\uDD51 \uD83E\uDD6C \uD83E\uDD52 \uD83C\uDF36 \uD83E\uDED1 \uD83C\uDF3D \uD83E\uDD55 \uD83E\uDED2 \uD83E\uDDC4 \uD83E\uDDC5 \uD83E\uDD54 \uD83C\uDF60 \uD83E\uDD50 \uD83E\uDD6F \uD83C\uDF5E \uD83E\uDD56 \uD83E\uDD68 \uD83E\uDDC7 \uD83E\uDD5E \uD83E\uDDC8 \uD83C\uDF73 \uD83E\uDDC0 \uD83E\uDD53 \uD83E\uDD69 \uD83C\uDF57 \uD83C\uDF56 \uD83C\uDF2D \uD83C\uDF54 \uD83C\uDF5F \uD83C\uDF55 \uD83E\uDD6A \uD83E\uDD59 \uD83E\uDDC6 \uD83C\uDF2E \uD83C\uDF2F \uD83E\uDED4 \uD83E\uDD57 \uD83E\uDD58 \uD83E\uDD5B \uD83C\uDF5D \uD83C\uDF5C \uD83C\uDF72 \uD83C\uDF5B \uD83C\uDF59 \uD83C\uDF5A \uD83E\uDD5F \uD83E\uDD60 \uD83E\uDD61 \uD83C\uDF62 \uD83C\uDF61 \uD83E\uDD64 \uD83C\uDF69 \uD83C\uDF68 \uD83C\uDF67 \uD83E\uDDC1 \uD83C\uDF70 \uD83C\uDF82 \uD83C\uDF6E \uD83C\uDF6D \uD83C\uDF6C \uD83C\uDF6B \uD83C\uDF7F \uD83C\uDF6A \uD83C\uDF30 \uD83E\uDD5C \uD83C\uDF6F \uD83C\uDF7C \u2615 \uD83C\uDF75 \uD83E\uDDC3 \uD83E\uDDCB \uD83C\uDF7A \uD83C\uDF7B \uD83E\uDD42 \uD83C\uDF77 \uD83E\uDD43 \uD83C\uDF78 \uD83C\uDF79 \uD83E\uDDC9 \uD83C\uDF7E' },
-    { id: 'object', icon: '\u26BD', list: '\u26BD \uD83C\uDFC0 \uD83C\uDFC8 \u26BE \uD83E\uDD4E \uD83C\uDFBE \uD83C\uDFD0 \uD83C\uDFC9 \uD83E\uDD4F \uD83C\uDFB1 \uD83E\uDE80 \uD83C\uDFD3 \uD83C\uDFF8 \uD83C\uDFD2 \uD83C\uDFD1 \uD83E\uDD4D \uD83C\uDFCF \uD83E\uDE83 \uD83E\uDD4A \uD83E\uDD4B \uD83C\uDFBD \uD83D\uDEF9 \uD83D\uDEFC \uD83D\uDEF7 \u26F8 \uD83E\uDD4C \uD83C\uDFBF \u26F7 \uD83C\uDFC2 \uD83E\uDE82 \uD83C\uDFCB \uD83E\uDD3C \uD83E\uDD38 \u26F9 \uD83E\uDD3A \uD83C\uDFCC \uD83C\uDFC7 \uD83E\uDDD8 \uD83C\uDFC4 \uD83C\uDFCA \uD83E\uDD3D \uD83D\uDEA3 \uD83E\uDDD7 \uD83D\uDEB4 \uD83D\uDEB5 \uD83C\uDFAA \uD83C\uDFAD \uD83C\uDFA8 \uD83C\uDFAC \uD83C\uDFA4 \uD83C\uDFA7 \uD83C\uDFBC \uD83C\uDFB9 \uD83E\uDE98 \uD83C\uDFB7 \uD83C\uDFBA \uD83C\uDFB8 \uD83E\uDE95 \uD83C\uDFBB \uD83C\uDFB2 \uD83E\uDDE9 \uD83C\uDFAF \uD83C\uDFB3 \uD83C\uDFAE \uD83C\uDFB0 \uD83E\uDDF8 \uD83E\uDE85 \uD83E\uDEA9 \uD83E\uDE84 \uD83C\uDFA9 \uD83D\uDC51 \uD83D\uDC52 \uD83C\uDF93 \uD83E\uDDE2 \u26D1 \uD83D\uDCF1 \uD83D\uDCBB \u2328 \uD83D\uDDA5 \uD83D\uDDA8 \uD83D\uDDB1 \uD83D\uDCBE \uD83D\uDCBF \uD83D\uDCDF \uD83D\uDCF7 \uD83D\uDCF8 \uD83D\uDCF9 \uD83C\uDFA5 \uD83D\uDCDE \u260E \uD83D\uDCF4 \uD83D\uDCFA \uD83D\uDCFB \uD83C\uDF99 \u23F0 \u231A \u23F3 \uD83D\uDCA1 \uD83D\uDD26 \uD83D\uDD6F \uD83E\uDDEF \uD83D\uDD25 \uD83E\uDDE8 \uD83D\uDCA3 \uD83E\uDDF2 \uD83E\uDDEA \u2697 \uD83D\uDD2C \uD83D\uDD2D \uD83D\uDCE1 \uD83D\uDC89 \uD83D\uDC8A \uD83E\uDE79 \uD83E\uDE7A \uD83C\uDF21 \uD83D\uDEBD \uD83D\uDEBF \uD83D\uDEC1 \uD83E\uDDF4 \uD83E\uDDF7 \uD83E\uDDF9 \uD83E\uDDFB \uD83E\uDEA3 \uD83E\uDDFC \uD83E\uDEA5 \uD83E\uDDFD \uD83D\uDD11 \uD83D\uDDDD \uD83D\uDEAA \uD83E\uDE91 \uD83D\uDECB \uD83D\uDECF \uD83E\uDDF8 \uD83D\uDDBC \uD83D\uDECD \uD83C\uDF81 \uD83C\uDF88 \uD83C\uDF8F \uD83C\uDF80 \uD83E\uDEA2 \uD83E\uDDF5 \uD83E\uDEA1 \uD83E\uDDF6' },
-    { id: 'symbol', icon: '\u2728', list: '\u2728 \u2B50 \uD83C\uDF1F \uD83D\uDCAB \u26A1 \uD83D\uDD25 \uD83D\uDCA5 \u2757 \u2753 \u2755 \u2754 \u203C\uFE0F \u2049\uFE0F \uD83D\uDCA4 \uD83D\uDCA2 \uD83D\uDCAC \uD83D\uDCAD \uD83D\uDDEF \u2668\uFE0F \uD83C\uDFB5 \uD83C\uDFB6 \u2705 \u2611\uFE0F \u2714\uFE0F \u274C \u274E \u2795 \u2796 \u2797 \u2716\uFE0F \u267E \uD83D\uDCB2 \uD83D\uDCB1 \u2122\uFE0F \u00A9\uFE0F \u00AE\uFE0F \u3030\uFE0F \u27B0 \u27BF \uD83D\uDD1A \uD83D\uDD19 \uD83D\uDD1B \uD83D\uDD1D \uD83D\uDD1C \uD83D\uDD04 \uD83D\uDD03 \uD83D\uDD01 \uD83D\uDD00 \u25B6\uFE0F \u23F8 \u23F9 \u23FA \u23ED \u23EE \u23E9 \u23EA \u23EB \u23EC \u25C0\uFE0F \uD83D\uDD3C \uD83D\uDD3D \u27A1\uFE0F \u2B05\uFE0F \u2B06\uFE0F \u2B07\uFE0F \u2197\uFE0F \u2198\uFE0F \u2199\uFE0F \u2196\uFE0F \u2195\uFE0F \u2194\uFE0F \u21AA\uFE0F \u21A9\uFE0F \u2934\uFE0F \u2935\uFE0F \uD83D\uDD34 \uD83D\uDFE0 \uD83D\uDFE1 \uD83D\uDFE2 \uD83D\uDD35 \uD83D\uDFE3 \u26AB \u26AA \uD83D\uDFE4 \uD83D\uDD3A \uD83D\uDD3B \uD83D\uDD38 \uD83D\uDD39 \uD83D\uDD36 \uD83D\uDD37 \uD83D\uDD33 \uD83D\uDD32' },
-    { id: 'nature', icon: '\uD83C\uDF38', list: '\uD83C\uDF38 \uD83D\uDCAE \uD83C\uDFF5 \uD83C\uDF39 \uD83E\uDD40 \uD83C\uDF3A \uD83C\uDF3B \uD83C\uDF3C \uD83C\uDF37 \uD83C\uDF31 \uD83C\uDF32 \uD83C\uDF33 \uD83C\uDF34 \uD83C\uDF35 \uD83C\uDF3E \uD83C\uDF3F \u2618\uFE0F \uD83C\uDF40 \uD83C\uDF41 \uD83C\uDF42 \uD83C\uDF43 \uD83E\uDEB4 \uD83C\uDF11 \uD83C\uDF12 \uD83C\uDF13 \uD83C\uDF14 \uD83C\uDF15 \uD83C\uDF16 \uD83C\uDF17 \uD83C\uDF18 \uD83C\uDF19 \uD83C\uDF1A \uD83C\uDF1B \uD83C\uDF1C \uD83C\uDF1D \uD83C\uDF1E \uD83C\uDF24 \u26C5 \uD83C\uDF25 \u2601\uFE0F \uD83C\uDF26 \uD83C\uDF27 \u26C8 \uD83C\uDF28 \uD83C\uDF29 \u2744\uFE0F \u2603\uFE0F \u26C4 \uD83C\uDF2C \uD83D\uDCA7 \uD83D\uDCA6 \u2614 \u2602\uFE0F \uD83C\uDF0A \uD83C\uDF2B \uD83C\uDF08 \u2600\uFE0F \uD83C\uDF05 \uD83C\uDF04' },
-    { id: 'flag', icon: '\uD83C\uDDEA\uD83C\uDDEC', list: '\uD83C\uDDEA\uD83C\uDDEC \uD83C\uDDF8\uD83C\uDDE6 \uD83C\uDDE6\uD83C\uDDEA \uD83C\uDDF0\uD83C\uDDFC \uD83C\uDDF6\uD83C\uDDE6 \uD83C\uDDE7\uD83C\uDDED \uD83C\uDDF4\uD83C\uDDF2 \uD83C\uDDEF\uD83C\uDDF4 \uD83C\uDDF1\uD83C\uDDE7 \uD83C\uDDF8\uD83C\uDDFE \uD83C\uDDEE\uD83C\uDDF6 \uD83C\uDDF5\uD83C\uDDF8 \uD83C\uDDFE\uD83C\uDDEA \uD83C\uDDF8\uD83C\uDDE9 \uD83C\uDDF1\uD83C\uDDFE \uD83C\uDDF9\uD83C\uDDF3 \uD83C\uDDE9\uD83C\uDDFF \uD83C\uDDF2\uD83C\uDDE6 \uD83C\uDDF2\uD83C\uDDF7 \uD83C\uDDF8\uD83C\uDDF4 \uD83C\uDDF0\uD83C\uDDF2 \uD83C\uDDFA\uD83C\uDDF8 \uD83C\uDDEC\uD83C\uDDE7 \uD83C\uDDEB\uD83C\uDDF7 \uD83C\uDDE9\uD83C\uDDEA \uD83C\uDDEE\uD83C\uDDF9 \uD83C\uDDEA\uD83C\uDDF8 \uD83C\uDDF5\uD83C\uDDF9 \uD83C\uDDF9\uD83C\uDDF7 \uD83C\uDDF7\uD83C\uDDFA \uD83C\uDDE8\uD83C\uDDF3 \uD83C\uDDEF\uD83C\uDDF5 \uD83C\uDDF0\uD83C\uDDF7 \uD83C\uDDEE\uD83C\uDDF3 \uD83C\uDDF5\uD83C\uDDF0 \uD83C\uDDE7\uD83C\uDDF7 \uD83C\uDDE6\uD83C\uDDF7 \uD83C\uDDE8\uD83C\uDDE6 \uD83C\uDDE6\uD83C\uDDFA \uD83C\uDDF3\uD83C\uDDF1 \uD83C\uDDE7\uD83C\uDDEA \uD83C\uDDF8\uD83C\uDDEA \uD83C\uDDF3\uD83C\uDDF4 \uD83C\uDDE9\uD83C\uDDF0 \uD83C\uDDEB\uD83C\uDDEE \uD83C\uDDE8\uD83C\uDDED \uD83C\uDDE6\uD83C\uDDF9 \uD83C\uDDEC\uD83C\uDDF7 \uD83C\uDDF5\uD83C\uDDF1 \uD83C\uDDFA\uD83C\uDDE6 \uD83C\uDDEE\uD83C\uDDEA \uD83C\uDDF2\uD83C\uDDFD' }
-  ];
+  function recents() {
+    try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function pushRecent(id) {
+    var list = recents().filter(function (x) { return x !== id; });
+    list.unshift(id);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT))); } catch (e) {}
+  }
 
   var pop = null;
 
+  /* ---- animated cells ------------------------------------------------------
+     A cell that has an animation in Google's Noto animated set swaps its sprite
+     tile for a Lottie player the moment it is on screen, and gives the player
+     back when it scrolls away, so a whole category open at once stays smooth.
+     The library itself is only fetched the first time the picker opens. */
+  var LOTTIE_SRC = 'https://fonts.gstatic.com/s/e/notoemoji/latest/';
+  var LOTTIE_MAX = 48, LOTTIE_LIVE = 0, LOTTIE_LIB = null, lottieWanted = false;
+  /* the APNGs get their own budget: an animated PNG is one request plus a decode,
+     far cheaper than a Lottie player, so they can run in larger numbers without
+     starving the Lottie cells or the other way round */
+  var APNG_MAX = 12, APNG_LIVE = 0;
+  var cellIO = null, live = {};
   function close() {
     if (pop && pop.parentNode) pop.parentNode.removeChild(pop);
     pop = null;
+    if (cellIO) { cellIO.disconnect(); cellIO = null; }
+    Object.keys(live).forEach(function (k) {
+      var a = live[k];
+      if (a && a.destroy) { try { a.destroy(); } catch (e) {} }
+    });
+    live = {}; LOTTIE_LIVE = 0; APNG_LIVE = 0;
   }
 
   /* the emoji goes in where the cursor is, not at the end of the line */
@@ -50,46 +174,531 @@
     try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
   }
 
+  function cell(html, attrs) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'emoji-cell';
+    b.innerHTML = html;
+    for (var k in attrs) b.setAttribute(k, attrs[k]);
+    return b;
+  }
+
+  function imgCell(file, value, label, custom) {
+    if (custom) {
+      var attrs = { 'data-e': value, title: label || '' };
+      var cid = String(value || '').codePointAt ? String(value || '').codePointAt(0) : 0;
+      var chx = cid ? cid.toString(16) : '';
+      if (chx && window.NOK_NKV && window.NOK_NKV[chx]) attrs['data-l'] = chx;
+      if (chx && window.NOK_APNG && window.NOK_APNG[chx]) attrs['data-a'] = window.NOK_APNG[chx];
+      return cell('<img loading="lazy" decoding="async" alt="" src="' + esc(file) + '">', attrs);
+    }
+    var p = POS[value] || [0, 0];
+    var e = byId[value] || {};
+    var attrs = { 'data-e': value, title: label || '' };
+    if (e.g) attrs['data-g'] = e.g;
+    var hex = HEX[value];
+    if (hex && LOTTIE_SET[hex]) attrs['data-l'] = hex;
+    else {
+      var ap = apngFor(hex);
+      if (ap) {
+        attrs['data-a'] = ap;
+        return cell('<i style="background-position:' + p[0] + 'px ' + p[1] + 'px"></i>', attrs);
+      }
+    }
+    return cell('<i style="background-position:' + p[0] + 'px ' + p[1] + 'px"></i>', attrs);
+  }
+
   function open(anchor, ta) {
     if (pop) { close(); return; }
     var box = document.createElement('div');
     box.className = 'emoji-pop';
     box.setAttribute('role', 'dialog');
-    box.innerHTML = '<div class="emoji-tabs">' + CATS.map(function (c, i) {
-      return '<button type="button" class="emoji-tab' + (i === 0 ? ' on' : '') + '" data-cat="' + c.id +
-        '" title="' + esc(c.id) + '" aria-label="' + esc(c.id) + '">' + c.icon + '</button>';
-    }).join('') + '</div><div class="emoji-grid"></div>';
+    box.innerHTML =
+      '<div class="emoji-tabs"></div>' +
+      '<div class="emoji-search"><input type="search" placeholder="بحث" aria-label="بحث"></div>' +
+      '<div class="emoji-scroll"></div>';
     document.body.appendChild(box);
     pop = box;
 
-    var grid = box.querySelector('.emoji-grid');
-    function paint(catId) {
-      var cat = CATS.filter(function (c) { return c.id === catId; })[0] || CATS[0];
-      grid.innerHTML = cat.list.split(' ').map(function (e) {
-        return '<button type="button" class="emoji-cell" data-e="' + esc(e) + '">' + e + '</button>';
-      }).join('');
-      Array.prototype.forEach.call(box.querySelectorAll('.emoji-tab'), function (b) {
-        b.classList.toggle('on', b.getAttribute('data-cat') === cat.id);
-      });
-      grid.scrollTop = 0;
-    }
-    paint(CATS[0].id);
+    var tabs = box.querySelector('.emoji-tabs');
+    var scroll = box.querySelector('.emoji-scroll');
+    var search = box.querySelector('.emoji-search input');
 
-    /* above the button, inside the window, on the side the button is on */
-    var rect = anchor.getBoundingClientRect();
-    var top = rect.top - box.offsetHeight - 8;
-    if (top < 8) top = Math.min(window.innerHeight - box.offsetHeight - 8, rect.bottom + 8);
-    var left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - box.offsetWidth - 12));
-    box.style.top = Math.max(8, top) + 'px';
-    box.style.left = left + 'px';
+    function addTab(id, inner, label) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'emoji-tab';
+      b.setAttribute('data-tab', id);
+      b.title = label;
+      b.innerHTML = inner;
+      tabs.appendChild(b);
+      return b;
+    }
+
+    addTab('recent', '<img alt="" src="' + IMG + '1f551.png">', 'مستخدمة حديثًا');
+    addTab('gif', '<span class="emoji-tab-g">GIF</span>', 'صور متحركة GIF');
+    GROUPS.forEach(function (g) {
+      addTab(g.id, '<img alt="" src="' + IMG + (TAB_ICON[g.id] || '1f600.png') + '">', g.label);
+    });
+    if (customAllowed()) addTab('nok', '<span class="emoji-tab-n">N</span>', 'إيموجيز نوكفيث');
+
+    function pick(value) {
+      pushRecent(value);
+      insert(ta, value);
+      paintRecent();
+    }
+
+  
+
+  function loadLottie(cb) {
+    if (LOTTIE_LIB) return cb(LOTTIE_LIB);
+    if (window.lottie) { LOTTIE_LIB = window.lottie; return cb(LOTTIE_LIB); }
+    lottieWanted = true;
+    window.__nokLottieReady = (window.__nokLottieReady || []).concat(cb);
+    if (window.__nokLottieLoading) return;
+    window.__nokLottieLoading = true;
+    var sc = document.createElement('script');
+    sc.src = 'assets/lottie_light.min.js';
+    sc.onload = function () {
+      LOTTIE_LIB = window.lottie;
+      var q = window.__nokLottieReady || [];
+      window.__nokLottieReady = [];
+      q.forEach(function (f) { try { f(LOTTIE_LIB); } catch (e) {} });
+    };
+    document.head.appendChild(sc);
+  }
+
+  function mountCell(el) {
+    if (live[el.getAttribute('data-e')]) return;
+    var ap = el.getAttribute('data-a');
+    if (ap) {
+      if (APNG_LIVE >= APNG_MAX) return;
+      var key2 = el.getAttribute('data-e');
+      var tile = el.querySelector('i');
+      if (!tile) return;
+      var img = document.createElement('img');
+      img.className = 'emoji-apng';
+      img.alt = '';
+      img.decoding = 'async';
+      img.src = ap;
+      live[key2] = 1; APNG_LIVE++;
+      tile.parentNode.replaceChild(img, tile);
+      return;
+    }
+    if (LOTTIE_LIVE >= LOTTIE_MAX) return;
+    var hex = el.getAttribute('data-l');
+    if (!hex) return;
+    var localPath = (window.NOK_NKV && window.NOK_NKV[hex]) || '';
+    var key = el.getAttribute('data-e');
+    live[key] = 1;
+    LOTTIE_LIVE++;
+    loadLottie(function (lib) {
+      if (!live[key] || !el.parentNode) return;
+      var tile = el.querySelector('i') || el.querySelector('img');
+      if (!tile) return;
+      var host = document.createElement('span');
+      host.className = 'emoji-anim';
+      tile.parentNode.replaceChild(host, tile);
+      var anim = lib.loadAnimation({
+        container: host, renderer: 'svg', loop: true, autoplay: true,
+        path: localPath || (LOTTIE_SRC + hex + '/lottie.json')
+      });
+      live[key] = anim;
+    });
+  }
+
+  function unmountCell(el) {
+    var key = el.getAttribute('data-e');
+    if (el.getAttribute('data-a')) {
+      if (!live[key]) return;
+      delete live[key]; APNG_LIVE = Math.max(0, APNG_LIVE - 1);
+      var im = el.querySelector('img.emoji-apng');
+      if (im) {
+        var p2 = POS[key] || [0, 0];
+        var t2 = document.createElement('i');
+        t2.setAttribute('style', 'background-position:' + p2[0] + 'px ' + p2[1] + 'px');
+        im.parentNode.replaceChild(t2, im);
+      }
+      return;
+    }
+    var anim = live[key];
+    if (!anim) return;
+    delete live[key];
+    LOTTIE_LIVE = Math.max(0, LOTTIE_LIVE - 1);
+    try { if (anim.destroy) anim.destroy(); } catch (e) {}
+    var host = el.querySelector('.emoji-anim');
+    if (host) {
+      var p = POS[key] || [0, 0];
+      var tile = document.createElement('i');
+      tile.setAttribute('style', 'background-position:' + p[0] + 'px ' + p[1] + 'px');
+      host.parentNode.replaceChild(tile, host);
+    }
+  }
+
+  function watchCells(g) {
+    if (!('IntersectionObserver' in window)) return;
+    if (!cellIO) {
+      cellIO = new IntersectionObserver(function (es) {
+        es.forEach(function (en) {
+          if (en.isIntersecting) mountCell(en.target);
+          else unmountCell(en.target);
+        });
+      }, { root: scroll, rootMargin: '80px 0px' });
+    }
+    Array.prototype.forEach.call(g.querySelectorAll('[data-l],[data-a]'), function (c) { cellIO.observe(c); });
+  }
+
+  function grid(items, custom) {
+      var g = document.createElement('div');
+      g.className = 'emoji-grid';
+      items.forEach(function (it) {
+        g.appendChild(imgCell(custom ? it.src : it.i, custom ? it.code : it.u, it.n || it.name, custom));
+      });
+      setTimeout(function () { watchCells(g); }, 0);
+      return g;
+    }
+
+    function section(id, label, items, custom, note) {
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', id);
+      var h = document.createElement('div');
+      h.className = 'emoji-h';
+      h.textContent = label;
+      sec.appendChild(h);
+      if (note) {
+        var p = document.createElement('div');
+        p.className = 'emoji-note';
+        p.textContent = note;
+        sec.appendChild(p);
+        return sec;
+      }
+      var ph = document.createElement('div');
+      ph.className = 'emoji-ph';
+      ph.style.height = Math.ceil(items.length / 8) * 38 + 'px';
+      sec.appendChild(ph);
+      sec._items = items;
+      sec._custom = custom;
+      sec._ph = ph;
+      return sec;
+    }
+
+    /* ---- GIF tab -------------------------------------------------------------
+       Trending when the tab opens, search when something is typed. Nothing is
+       fetched until the tab is actually opened, and every response is cached by
+       query so flipping back and forth costs nothing. */
+    function gifGrid(list, note) {
+      var wrap = document.createElement('div');
+      wrap.className = 'emoji-sec';
+      wrap.setAttribute('data-sec', 'gif');
+      if (note) {
+        var h = document.createElement('div');
+        h.className = 'emoji-note';
+        h.innerHTML = note;
+        wrap.appendChild(h);
+        return wrap;
+      }
+      var g = document.createElement('div');
+      g.className = 'emoji-gifs';
+      list.forEach(function (it) {
+        var url = it.images && (it.images.fixed_height_small || it.images.fixed_height || it.images.original);
+        if (!url) return;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'emoji-gif';
+        b.setAttribute('data-gif', url.url);
+        b.setAttribute('data-full', (it.images.original && it.images.original.url) || url.url);
+        b.title = (it.title || 'GIF');
+        b.innerHTML = '<img loading="lazy" decoding="async" alt="" src="' + esc(url.url) + '">';
+        g.appendChild(b);
+      });
+      wrap.appendChild(g);
+      var by = document.createElement('div');
+      by.className = 'emoji-by';
+      by.textContent = 'Powered by GIPHY';
+      wrap.appendChild(by);
+      return wrap;
+    }
+
+    function gifMessage(html) {
+      scroll.innerHTML = '';
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', 'gif');
+      sec.innerHTML = '<div class="emoji-note">' + html + '</div>';
+      scroll.appendChild(sec);
+    }
+
+    function paintGifs(q) {
+      var key = q ? 'q:' + q : 'trending';
+      if (gifCache[key]) {
+        scroll.innerHTML = '';
+        scroll.appendChild(gifGrid(gifCache[key]));
+        return;
+      }
+      if (!GIPHY_KEY) {
+        gifMessage('تصنيف الـGIF جاهز — ناقص بس مفتاح GIPHY.<br>هيتحط في <b>config.js</b> كـ <b>window.NOK_GIPHY_KEY</b>، وبعدها التصنيف يشتغل من غير أي تعديل تاني.');
+        return;
+      }
+      gifMessage('بيحمّل…');
+      var url = GIPHY + (q ? 'search' : 'trending') +
+        '?api_key=' + encodeURIComponent(GIPHY_KEY) + '&limit=30&rating=pg-13' +
+        (q ? '&q=' + encodeURIComponent(q) + '&lang=ar' : '');
+      fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+        var list = (j && j.data) || [];
+        gifCache[key] = list;
+        if (activeTab !== 'gif') return;
+        if (!list.length) { gifMessage('مفيش نتايج للكلمة دي'); if (box._place) box._place(); return; }
+        scroll.innerHTML = '';
+        scroll.appendChild(gifGrid(list));
+        if (box._place) box._place();
+      }).catch(function () {
+        if (activeTab === 'gif') gifMessage('مش قادر أوصل لـGIPHY دلوقتي');
+      });
+    }
+
+    function paintRecent() {
+      var host = scroll.querySelector('[data-sec="recent"]');
+      if (!host) return;
+      var old = host.querySelector('.emoji-grid, .emoji-note');
+      if (old) old.parentNode.removeChild(old);
+      var list = recents();
+      if (!list.length) {
+        var p = document.createElement('div');
+        p.className = 'emoji-note';
+        p.textContent = 'لسه مفيش إيموجي مستخدمة';
+        host.appendChild(p);
+        return;
+      }
+      var items = [];
+      list.forEach(function (id) {
+        if (id.charAt(0) === ':') {
+          var code = id.slice(1, -1);
+          var c = customList().filter(function (x) { return x.code === code; })[0];
+          if (c) items.push({ custom: true, src: c.src, code: c.code, name: c.name });
+        } else {
+          var e = ALL.filter(function (x) { return x.u === id; })[0];
+          if (e) items.push(e);
+        }
+      });
+      var normal = items.filter(function (i) { return !i.custom; });
+      var custom = items.filter(function (i) { return i.custom; });
+      if (normal.length) host.appendChild(grid(normal, false));
+      if (custom.length) host.appendChild(grid(custom, true));
+    }
+
+    var nokSec = null, spyLock = 0;
+
+    /* the set can land after the panel is already open; rebuild just its section
+       in place instead of asking the user to close and reopen the picker */
+    function refreshNok() {
+      if (!nokSec || !nokSec.parentNode) return;
+      var fresh = section('nok', 'إيموجيز نوكفيث', customList(), true, '');
+      nokSec.parentNode.replaceChild(fresh, nokSec);
+      nokSec = fresh;
+      fill(fresh);
+      paintRecent();
+      /* the section grew, so the scroll position no longer points at it */
+      if (activeTab === 'nok') { spyLock = Date.now() + 400; scroll.scrollTop = topOf(fresh) - 2; setActive('nok'); }
+      if (box._place) box._place();
+    }
+
+    function build() {
+      activeTab = 'recent';
+      scroll.innerHTML = '';
+      scroll.appendChild(section('recent', 'مستخدمة حديثًا', [], false, ''));
+      GROUPS.forEach(function (g) {
+        scroll.appendChild(section(g.id, g.label, byGroup[g.id] || [], false, ''));
+      });
+      nokSec = null;
+      if (customAllowed()) {
+        nokSec = section('nok', 'إيموجيز نوكفيث', customList(), true,
+          customList().length ? '' : 'التصنيف جاهز — إيموجيز نوكفيث هتنزل هنا بعد الموافقة على تصميمها');
+        scroll.appendChild(nokSec);
+      }
+      if (cutoutAllowed()) scroll.appendChild(makerSection());
+      paintRecent();
+      observe();
+      setActive('recent');
+      if (!customList().length) onSetReady(refreshNok);
+    }
+
+    var io = null;
+    function observe() {
+      if (io) io.disconnect();
+      if (!('IntersectionObserver' in window)) {
+        Array.prototype.forEach.call(scroll.querySelectorAll('.emoji-sec'), fill);
+        return;
+      }
+      io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) fill(en.target); });
+      }, { root: scroll, rootMargin: '400px 0px' });
+      Array.prototype.forEach.call(scroll.querySelectorAll('.emoji-sec'), function (s) {
+        if (s._ph) io.observe(s);
+      });
+    }
+
+    /* the emoji somebody made from a photo, from the maker's own list */
+    function makerList() {
+      var E = window.NokvethEmoji;
+      return (E && E.list) ? E.list : [];
+    }
+
+    /* the maker's row is its own: moving the set's row must not take the
+       maker away, and the other way round */
+    function cutoutAllowed() {
+      var P = window.NokvethPlans;
+      if (!P || typeof P.allows !== 'function') return true;
+      var tier = (typeof window.NokvethTier === 'function') ? window.NokvethTier() : 'free';
+      var a = P.allows('cutout', tier);
+      return a == null ? true : !!a;
+    }
+
+    /* its own heading, at the end of the list: the emoji already made, then
+       the tile that makes another */
+    function makerSection() {
+      var sec = document.createElement('div');
+      sec.className = 'emoji-sec';
+      sec.setAttribute('data-sec', 'mine');
+      var h = document.createElement('div');
+      h.className = 'emoji-h';
+      h.textContent = (window.NokvethI18n && window.NokvethI18n.lang() === 'en')
+        ? 'Emoji from a photo' : 'إيموجي من صورة';
+      sec.appendChild(h);
+      var g = document.createElement('div');
+      g.className = 'emoji-grid';
+      makerList().forEach(function (e) { g.appendChild(imgCell(e.url, e.char, e.name, true)); });
+      var add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'emoji-cell nke-add';
+      add.setAttribute('data-new-emoji', '1');
+      var addLabel = (window.NokvethI18n && window.NokvethI18n.lang() === 'en') ? 'Emoji from a photo' : 'إيموجي من صورة';
+      add.title = addLabel;
+      add.setAttribute('aria-label', addLabel);
+      add.textContent = '＋';
+      g.appendChild(add);
+      sec.appendChild(g);
+      setTimeout(function () { watchCells(g); }, 0);
+      return sec;
+    }
+
+    function fill(sec) {
+      if (!sec._ph || !sec._items) return;
+      var g = grid(sec._items, sec._custom);
+      sec.replaceChild(g, sec._ph);
+      sec._ph = null;
+      if (io) io.unobserve(sec);
+    }
+
+    function setActive(id) {
+      Array.prototype.forEach.call(tabs.querySelectorAll('.emoji-tab'), function (b) {
+        b.classList.toggle('on', b.getAttribute('data-tab') === id);
+      });
+    }
+
+    /* offsetTop is measured against the panel, not the scroller, so a section
+       further down the list lands short of the top by the header's height */
+    function topOf(sec) {
+      return sec.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+    }
+
+    /* a tab that is the last section cannot always be scrolled to the top, and
+       the scroll spy would then light up the tab above it; for a moment after a
+       tap the tap wins */
+    function goTo(id) {
+      activeTab = id;
+      setActive(id);
+      spyLock = Date.now() + 400;
+      if (id === 'gif') {
+        var s0 = scroll.querySelector('.emoji-search input');
+        paintGifs(s0 && s0.value.trim() ? s0.value.trim() : '');
+        if (box._place) box._place();
+        return;
+      }
+      var sec = scroll.querySelector('[data-sec="' + id + '"]');
+      if (!sec) return;
+      fill(sec);
+      scroll.scrollTop = topOf(sec) - 2;
+    }
+
+    tabs.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.emoji-tab');
+      if (b) goTo(b.getAttribute('data-tab'));
+    });
+
+    scroll.addEventListener('scroll', function () {
+      if (spyLock && Date.now() < spyLock) return;
+      var tops = scroll.querySelectorAll('.emoji-sec');
+      var y = scroll.scrollTop + 4, cur = null;
+      Array.prototype.forEach.call(tops, function (s) {
+        if (s.offsetTop <= y) cur = s.getAttribute('data-sec');
+      });
+      /* a section with no tab of its own leaves the strip as it was */
+      if (cur && tabs.querySelector('[data-tab="' + cur + '"]')) setActive(cur);
+    }, { passive: true });
+
+    search.addEventListener('input', function () {
+      var q = norm(search.value);
+      if (activeTab === 'gif') { paintGifs(q); return; }
+      if (!q) { build(); return; }
+      var hits = ALL.filter(function (e) {
+        if (norm(e.n).indexOf(q) !== -1) return true;
+        return (e.k || []).some(function (k) { return k.indexOf(q) !== -1; });
+      });
+      /* the Nokveth set is searched by the same words as the standard one */
+      customList().forEach(function (c) {
+        var n = norm(c.name);
+        if (n.indexOf(q) !== -1 || (c.k || []).some(function (k) { return k.indexOf(q) !== -1; })) {
+          hits.unshift({ custom: true, src: c.src, code: c.code, name: c.name, u: c.code, n: c.name, k: c.k });
+        }
+      });
+      hits.sort(function (a, b) { return score(a, q) - score(b, q); });
+      hits = hits.slice(0, 240);
+      scroll.innerHTML = '';
+      scroll.appendChild(section('hits', 'نتيجة البحث (' + hits.length + ')', hits, false, ''));
+      fill(scroll.querySelector('[data-sec="hits"]'));
+    });
 
     box.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      var tab = ev.target.closest('[data-cat]');
-      if (tab) { paint(tab.getAttribute('data-cat')); return; }
-      var cell = ev.target.closest('[data-e]');
-      if (cell) insert(ta, cell.getAttribute('data-e'));
+      var g = ev.target.closest('[data-gif]');
+      if (g) {
+        var gif = g.getAttribute('data-full') || g.getAttribute('data-gif');
+        close();
+        if (typeof window.NOK_INSERT_GIF === 'function') window.NOK_INSERT_GIF(gif, ta);
+        else insert(ta, gif);
+        return;
+      }
+      /* the maker's tile: close the picker and let the maker open */
+      if (ev.target.closest('[data-new-emoji]')) {
+        close();
+        document.dispatchEvent(new CustomEvent('nokveth:new-emoji'));
+        return;
+      }
+      var c = ev.target.closest('[data-e]');
+      if (c) pick(c.getAttribute('data-e'));
     });
+
+    build();
+
+    /* above the button, inside the window, on the side the button is on.
+       Called again whenever the panel changes height (a tab switch, GIFs
+       arriving), because a box measured while it was still empty lands wrong. */
+    function place() {
+      var rect = anchor.getBoundingClientRect();
+      /* never taller than the room above the button, whatever the tab */
+      box.style.maxHeight = Math.max(190, Math.round(rect.top - 16)) + 'px';
+      var h = box.offsetHeight, w = box.offsetWidth;
+      var top = rect.top - h - 8;
+      if (top < 8) top = Math.min(window.innerHeight - h - 8, rect.bottom + 8);
+      var left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - w - 12));
+      box.style.top = Math.max(8, top) + 'px';
+      box.style.left = left + 'px';
+    }
+    place();
+    window.addEventListener('resize', place);
+    box._place = place;
+
     setTimeout(function () {
       document.addEventListener('click', close, { once: true });
     }, 0);

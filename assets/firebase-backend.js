@@ -170,6 +170,47 @@
     return user.getIdToken();
   };
 
+  /* ---------------- watch together ---------------- */
+
+  /* One document per room says what is playing: which video, where in it,
+     whether it is playing, and what is queued next. Any member may write it,
+     because anyone allowed may pause, skip or reorder - the rules say so. */
+  FirebaseBackend.prototype.onWatch = function (key, cb) {
+    var fs = this._fs;
+    if (!fs || !this.db) return function () {};
+    return fs.onSnapshot(fs.doc(this.db, 'watch', String(key)), function (snap) {
+      cb(snap && typeof snap.exists === 'function' && snap.exists() ? snap.data() : null);
+    }, function () { cb(null); });
+  };
+
+  FirebaseBackend.prototype.setWatch = function (key, patch) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    var queue = Array.isArray(patch.queue) ? patch.queue.slice(0, 50) : [];
+    var data = {
+      videoId: String(patch.videoId || '').slice(0, 16),
+      at: Math.max(0, Math.min(86400, Number(patch.at) || 0)),
+      playing: !!patch.playing,
+      /* a queue entry is an id and the title YouTube gave us for it: the id
+         is what plays, the title is what the room reads */
+      queue: queue.map(function (v) {
+        if (v && typeof v === 'object') {
+          return { id: String(v.id || '').slice(0, 16), title: String(v.title || '').slice(0, 90) };
+        }
+        return { id: String(v || '').slice(0, 16), title: '' };
+      }),
+      by: this.session.uid,
+      updatedAt: fs.serverTimestamp()
+    };
+    return fs.setDoc(fs.doc(this.db, 'watch', String(key)), data);
+  };
+
+  FirebaseBackend.prototype.clearWatch = function (key) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.resolve();
+    return fs.deleteDoc(fs.doc(this.db, 'watch', String(key))).catch(function () {});
+  };
+
   FirebaseBackend.prototype.init = function () {
     var self = this;
     return Promise.all([
@@ -761,6 +802,96 @@
     return this._latest || [];
   };
 
+  /* ---------------- the room summary ----------------
+   * Two pieces of state, both the reader's own: a mark of when he was last
+   * here, and the recaps themselves. Presence cannot answer "since my last
+   * visit" because it is deleted the moment somebody leaves, so the mark is
+   * its own document, written only by the account it belongs to. The recaps
+   * live under summaries/<uid>/items: a subcollection is scoped by its path,
+   * so a list query can never reach somebody else's inbox.
+   */
+  FirebaseBackend.prototype.lastVisit = function () {
+    var fs = this._fs;
+    var uid = this.session && this.session.uid;
+    if (!fs || !uid) return Promise.resolve(0);
+    return fs.getDoc(fs.doc(this.db, 'visits', uid)).then(function (snap) {
+      var v = snap.exists() ? (snap.data() || {}) : {};
+      return Number(v.at) || 0;
+    }).catch(function () { return 0; });
+  };
+
+  FirebaseBackend.prototype.markVisit = function () {
+    var fs = this._fs;
+    var uid = this.session && this.session.uid;
+    if (!fs || !uid) return Promise.resolve(false);
+    return fs.setDoc(fs.doc(this.db, 'visits', uid), { at: Date.now() })
+      .then(function () { return true; }).catch(function () { return false; });
+  };
+
+  FirebaseBackend.prototype.onSummaries = function (cb) {
+    var fs = this._fs;
+    var uid = this.session && this.session.uid;
+    if (!fs || !uid) return function () {};
+    var q = fs.query(fs.collection(this.db, 'summaries', uid, 'items'), fs.limit(30));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      var list = snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return {
+          id: d.id,
+          text: v.text || '',
+          name: v.name || '',
+          lang: v.lang === 'en' ? 'en' : 'ar',
+          count: Number(v.count) || 0,
+          createdAt: toMillis(v.createdAt),
+          from: toMillis(v.from),
+          to: toMillis(v.to)
+        };
+      }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      try { cb(list); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] summaries', err); });
+    this._unsubs.push(unsub);
+    return unsub;
+  };
+
+  FirebaseBackend.prototype.deleteSummary = function (id) {
+    var fs = this._fs;
+    if (!fs || !id) return Promise.reject(new Error('No summary to remove.'));
+    return fs.deleteDoc(fs.doc(this.db, 'summaries', this.session.uid, 'items', id));
+  };
+
+  /* the recap is written by the Worker, because the key lives there; the page
+   * only ever sends the window it wants read. A refused answer is a code, not
+   * a stack: the page turns it into one sentence. */
+  FirebaseBackend.prototype.summarize = function (opts) {
+    var self = this;
+    opts = opts || {};
+    var cfg = this.config || {};
+    var endpoint = String((cfg.summary && cfg.summary.endpoint) ||
+      (cfg.push && cfg.push.endpoint) || '').replace(/\/+$/, '');
+    if (!endpoint) return Promise.reject(new Error('no_summary_endpoint'));
+    return this.idToken().then(function (token) {
+      return fetch(endpoint + '/summary', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          since: Number(opts.since) || 0,
+          name: String(opts.name || '').slice(0, 60),
+          lang: opts.lang === 'en' ? 'en' : 'ar'
+        })
+      });
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok || !body || !body.ok) {
+          var err = new Error((body && body.error) || ('http_' + res.status));
+          err.code = (body && body.error) || ('http_' + res.status);
+          err.status = res.status;
+          throw err;
+        }
+        return body;
+      });
+    });
+  };
+
   FirebaseBackend.prototype.sendMessage = function (payload) {
     var self = this;
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
@@ -803,8 +934,15 @@
         doc.burnedBy = {};
       }
       return fs.addDoc(fs.collection(self.db, 'messages'), doc).then(function (ref) {
-        /* a whisper is for one pair of eyes, so it never rings a phone */
-        if (!whisper) pushSent({ kind: 'general', msgId: ref.id });
+        /* a whisper is for one pair of eyes, so it never rings a phone; a
+           line that names somebody rings that phone and leaves the rest
+           alone */
+        if (!whisper) {
+          var named = Array.isArray(payload.mentions) ? payload.mentions.filter(Boolean).slice(0, 8) : [];
+          pushSent(named.length
+            ? { kind: 'mention', msgId: ref.id, to: named }
+            : { kind: 'general', msgId: ref.id });
+        }
         /* a burning message is copied for the owner before anybody opens it:
            the copy outlives the message and leaves no mark when he reads it */
         if (burn) {
@@ -1341,7 +1479,7 @@
     return fs.getDocs(fs.query(fs.collection(this.db, 'stickers'), fs.orderBy('createdAt'))).then(function (snap) {
       return snap.docs.map(function (d) {
         var v = d.data();
-        return { id: d.id, name: v.name, url: v.url, shared: !!v.shared, owner: v.owner, uid: v.uid, createdAt: toMillis(v.createdAt) };
+        return { id: d.id, name: v.name, url: v.url, shared: !!v.shared, owner: v.owner, uid: v.uid, code: typeof v.code === 'number' ? v.code : null, createdAt: toMillis(v.createdAt) };
       });
     });
   };
@@ -1359,6 +1497,9 @@
         uid: self.session.uid,
         createdAt: Date.now()
       };
+      /* a custom emoji carries its private-use code with it; a plain sticker
+         has none and the field is simply absent */
+      if (typeof sticker.code === 'number' && sticker.code > 0) item.code = sticker.code;
       return fs.addDoc(fs.collection(self.db, 'stickers'), item).then(function (ref) {
         return Object.assign({ id: ref.id }, item);
       });
@@ -2942,7 +3083,8 @@
         deleted: false,
         createdAt: fs.serverTimestamp()
       }).then(function (ref) {
-        pushSent({ kind: 'room', roomId: roomId, msgId: ref.id });
+        var namedInRoom = Array.isArray(payload.mentions) ? payload.mentions.filter(Boolean).slice(0, 8) : [];
+        pushSent({ kind: 'room', roomId: roomId, msgId: ref.id, to: namedInRoom });
         return ref;
       });
     });

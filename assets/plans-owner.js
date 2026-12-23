@@ -49,8 +49,16 @@
       en: 'Replying to messages', ar: 'الرد على الرسائل', free: true, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل', k: 'reactions',
       en: 'Reactions', ar: 'التفاعلات', free: true, pro: true, max: true },
-    { g: 'Messaging', gAr: 'الرسائل',
-      en: 'Mentions', ar: 'المنشن', free: true, pro: true, max: true },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'bigReaction',
+      en: 'A reaction that fills the screen', ar: 'ريأكشن بتملا الشاشة', free: true, pro: true, max: true },
+    /* was: the row that shipped as words on a page. A saved table still holds
+       it under the old name, so the key is given to that row instead of a
+       second Mentions appearing under it */
+    { g: 'Messaging', gAr: 'الرسائل', k: 'mentions',
+      en: 'Mentioning somebody with @', ar: 'الإشارة لحد بـ@', free: true, pro: true, max: true,
+      was: ['Mentions'], wasAr: ['المنشن'] },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'polls',
+      en: 'Polls in the room', ar: 'استطلاعات في الروم', free: true, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل', k: 'palette',
       en: 'Quick search over every message and person', ar: 'بحث سريع في كل الرسائل والأشخاص', free: false, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل', k: 'schedule',
@@ -59,9 +67,21 @@
       en: 'Whispers', ar: 'الهمسات', free: false, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل', k: 'burn',
       en: 'Burning messages', ar: 'الرسائل المحروقة', free: false, pro: true, max: true },
+    /* the room summary. It ships in Free: the row is here so the owner can move
+       it to Pro or Max himself, and the client reads this same table */
+    { g: 'Messaging', gAr: 'الرسائل', k: 'summary',
+      en: 'A summary of what was said in the room', ar: 'ملخص اللي اتقال في الروم (زرار «لخّص اللي اتقال»)', free: true, pro: true, max: true },
+    /* your own emoji in a message: the set he approved, not the maker */
+    { g: 'Messaging', gAr: 'الرسائل', k: 'emojiCustom',
+      en: 'Your own emoji, the Nokveth set', ar: 'إيموجيز نوكفيث الخاصة', free: true, pro: true, max: true },
+    /* the maker: cutting a photo out of its background for a sticker or emoji */
+    { g: 'Messaging', gAr: 'الرسائل', k: 'cutout',
+      en: 'Cutting a photo out of its background (stickers and emoji)', ar: 'قص الصورة من الخلفية (ستيكر وإيموجي)', free: true, pro: true, max: true },
     { g: 'Messaging', gAr: 'الرسائل',
       en: 'Formatting a message', ar: 'تنسيق الرسائل', free: false, pro: true, max: true },
 
+    { g: 'Rooms', gAr: 'الرومات', k: 'watch',
+      en: 'Watching YouTube together in the room', ar: 'اتفرجوا على يوتيوب مع بعض في الروم', free: true, pro: true, max: true },
     { g: 'Rooms', gAr: 'الرومات', k: 'pro',
       en: 'Creating and managing private rooms', ar: 'إنشاء رومات خاصة وإدارتها', free: false, pro: true, max: true },
     { g: 'Rooms', gAr: 'الرومات',
@@ -116,7 +136,9 @@
      words on a page and is stored without a key */
   var REAL_KEYS = ['chat', 'voiceNotes', 'stickers', 'images', 'videos', 'reply',
     'reactions', 'calls', 'private', 'whisper', 'burn', 'contactOwner', 'pro',
-    'themes', 'profile', 'palette', 'schedule'];
+    'themes', 'profile', 'palette', 'schedule',
+    /* tonight's seven, all of them in Free until he moves them */
+    'summary', 'emojiCustom', 'cutout', 'mentions', 'bigReaction', 'polls', 'watch'];
 
   var P = {
     api: null,          /* the backend */
@@ -146,8 +168,13 @@
 
   function defaults() {
     return clone(DEFAULTS).map(function (r, i) {
-      return { id: 'r' + (i + 1), k: r.k || '', g: r.g, gAr: r.gAr, en: r.en, ar: r.ar,
-               free: !!r.free, pro: !!r.pro, max: !!r.max };
+      var row = { id: 'r' + (i + 1), k: r.k || '', g: r.g, gAr: r.gAr, en: r.en, ar: r.ar,
+                  free: !!r.free, pro: !!r.pro, max: !!r.max };
+      /* the names this feature used to have on the page, only while the merge
+         needs them: they are never saved with the table */
+      if (r.was) row.was = r.was;
+      if (r.wasAr) row.wasAr = r.wasAr;
+      return row;
     });
   }
 
@@ -185,6 +212,37 @@
     var preV46 = stored.length && !stored.some(function (r) { return r.k; })
       && !(raw.flags && Object.keys(raw.flags).length);
     var rows = (stored.length && !preV46) ? stored : defaults();
+    /* a feature that shipped after the table was last saved has to show up in
+       it, or the owner could never move it: every keyed default the stored
+       table does not mention is added once, with its own default columns */
+    if (stored.length && !preV46) {
+      var have = {};
+      rows.forEach(function (r) { if (r.k) have[r.k] = true; });
+      defaults().forEach(function (d) {
+        if (!d.k || have[d.k]) return;
+        /* the same feature may already sit in the saved table as words on a
+           page — Mentions shipped that way — so it is adopted there, with the
+           ticks the owner already chose, instead of appearing twice */
+        var twin = rows.filter(function (r) {
+          return !r.k && (r.en === d.en || (!!r.ar && !!d.ar && r.ar === d.ar)
+            || (d.was && d.was.indexOf(r.en) !== -1)
+            || (d.wasAr && d.wasAr.indexOf(r.ar) !== -1));
+        })[0];
+        if (twin) {
+          twin.k = d.k;
+          /* his ticks stay; the wording moves to tonight's only where the row
+             still wears the name it shipped with */
+          if (d.was && d.was.indexOf(twin.en) !== -1) twin.en = d.en;
+          if (d.wasAr && d.wasAr.indexOf(twin.ar) !== -1) twin.ar = d.ar;
+          have[d.k] = true;
+          return;
+        }
+        d.id = 'k-' + d.k;
+        delete d.was;
+        delete d.wasAr;
+        rows.push(d);
+      });
+    }
     P.migrate = !!preV46;
     var pr = raw.prices || {};
     function num(v, d) {
@@ -231,6 +289,12 @@
     P.data.flags = (raw && raw.flags && typeof raw.flags === 'object')
       ? raw.flags
       : flagsFrom(P.data.rows);
+    /* a row added for a feature the saved table predates has to answer too,
+       otherwise the panel shows it and the site ignores it until the next save */
+    var derived = flagsFrom(P.data.rows);
+    Object.keys(derived).forEach(function (k) {
+      if (!(k in P.data.flags)) P.data.flags[k] = derived[k];
+    });
     global.NOKVETH_PLANS_CFG = P.data;
     hooks.forEach(function (fn) { try { fn(P.data); } catch (e) {} });
   }

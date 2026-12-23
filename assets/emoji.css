@@ -4,9 +4,10 @@
    button that opened it, sized to the phone it is on, and its cells are big
    enough for a thumb: the same rule the rest of the site follows. */
 .emoji-pop {
+  max-height: min(72vh, 560px);
   position: fixed;
   z-index: 60;
-  width: min(326px, calc(100vw - 20px));
+  width: min(352px, calc(100vw - 20px));
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -72,4 +73,263 @@
 @media (max-width: 420px) {
   .emoji-grid { grid-template-columns: repeat(7, 1fr); }
   .emoji-cell { height: 38px; font-size: 22px; }
+}
+
+/* ---- image emoji set (Telegram order) ------------------------------------ */
+.emoji-search { padding: 0 2px; }
+.emoji-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel, #131316);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.emoji-search input::placeholder { opacity: .55; }
+.emoji-scroll {
+  /* the last category sits flush on the panel's bottom edge without this, and
+     its bottom row gets clipped by the border radius */
+  padding-bottom: 16px;
+  max-height: min(300px, 44vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.emoji-sec { position: relative; }
+.emoji-h {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-2);
+  padding: 7px 4px 3px;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: .62;
+  letter-spacing: .2px;
+}
+.emoji-ph { width: 100%; }
+.emoji-note { padding: 10px 8px 14px; font-size: 11.5px; line-height: 1.7; opacity: .6; text-align: center; }
+.emoji-tab img { width: 20px; height: 20px; display: block; margin: 0 auto; }
+.emoji-tab-n { font-weight: 800; font-size: 15px; color: #f6c554; }
+.emoji-cell img { width: 26px; height: 26px; object-fit: contain; display: block; pointer-events: none; }
+.emoji-cell img.emoji-apng { width: 32px; height: 32px; display: block; object-fit: contain; }
+.emoji-cell i {
+  width: 32px; height: 32px; display: block; pointer-events: none;
+  background-image: url("emoji-sprite.webp");
+  background-size: 1536px auto;
+  background-repeat: no-repeat;
+}
+.emoji-cell[data-e^=":"] img { width: 27px; height: 27px; }
+@media (max-width: 420px) {
+  .emoji-scroll { max-height: min(268px, 40vh); }
+  .emoji-cell img { width: 27px; height: 27px; }
+}
+
+/* ---- flags wave, the way cloth moves -------------------------------------
+   Noto's animated set has no flag files, so the flag tile itself is animated:
+   a slow skew + turn anchored on the pole side, small enough that a full
+   category of flags on screen stays cheap (transform only, no layout). */
+.emoji-cell[data-g="flags"] i {
+  transform-origin: 18% 50%;
+  animation: nok-wave 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+.emoji-cell[data-g="flags"]:nth-child(3n) i { animation-duration: 2.9s; animation-delay: -.7s; }
+.emoji-cell[data-g="flags"]:nth-child(3n+1) i { animation-duration: 2.4s; animation-delay: -1.4s; }
+@keyframes nok-wave {
+  0%, 100% { transform: perspective(90px) rotateY(0deg) skewY(0deg) scaleX(1); }
+  25%      { transform: perspective(90px) rotateY(-13deg) skewY(1.6deg) scaleX(.965); }
+  50%      { transform: perspective(90px) rotateY(0deg) skewY(0deg) scaleX(1); }
+  75%      { transform: perspective(90px) rotateY(11deg) skewY(-1.4deg) scaleX(.972); }
+}
+
+/* cells arrive with a short pop so the grid animates as it fills */
+.emoji-grid .emoji-cell { animation: nok-pop 180ms ease-out both; }
+@keyframes nok-pop {
+  from { opacity: 0; transform: scale(.82); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* a cell that has its animated Lottie swapped in */
+.emoji-cell .emoji-anim { width: 32px; height: 32px; display: block; pointer-events: none; }
+.emoji-cell .emoji-anim svg { width: 100% !important; height: 100% !important; display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-cell[data-g="flags"] i, .emoji-grid .emoji-cell { animation: none; }
+}
+
+/* ---- GIF tab -------------------------------------------------------------- */
+.emoji-tab-g { font-size: 9.5px; font-weight: 800; letter-spacing: .3px; }
+.emoji-gifs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 4px 2px 2px;
+}
+.emoji-gif {
+  border: 0; padding: 0; background: #141416; border-radius: 9px;
+  overflow: hidden; cursor: pointer; line-height: 0;
+  aspect-ratio: 1 / 1;
+}
+.emoji-gif img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.emoji-gif:active { transform: scale(.96); }
+.emoji-by {
+  text-align: center; font-size: 10px; letter-spacing: .4px;
+  opacity: .45; padding: 8px 0 4px; font-weight: 600;
+}
+
+/* the panel never grows past the phone it is on, whatever tab is open */
+.emoji-scroll { overflow-y: auto; max-height: min(340px, 46vh); overscroll-behavior: contain; }
+
+/* ---- emoji inside message text -------------------------------------------
+   On the text line, never below it: inline-block with a small negative offset,
+   sized in em so it follows the bubble's font size, and line-height:1 so the
+   bubble keeps the height its text asks for. */
+/* One baseline for both families: Noto's tiles carry empty padding under the
+   face, so the standard emoji need a deeper offset than Nokveth's tightly cut
+   art to land on the same line. -.38em for Noto, -.20em for Nokveth. */
+.msg-text .nkemo {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -.38em;
+  margin: 0 .05em;
+  line-height: 1;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.msg-text .nkemo-anim {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -.38em;
+  margin: 0 .05em;
+  line-height: 1;
+  pointer-events: none;
+}
+.msg-text .nkemo-anim svg { width: 100% !important; height: 100% !important; display: block; }
+/* Noto's artwork fills its box more than the Apple-style tiles do; pull it back
+   so an animated emoji is the same visual size as the still one beside it */
+.msg-text .nkemo-anim svg { transform: scale(.88); transform-origin: 50% 55%; }
+
+/* Nokveth's own set carries a gesture as well as a face, so it sits a third
+   bigger than the standard emoji on the same text line. The files are cut to
+   the drawing itself, not to a square, so the height sets the size and the
+   width follows: no empty edge means no gap between the word and the picture,
+   and the margin is only what the line needs to breathe. */
+.msg-text .nkemo.nkv,
+.msg-text .nkemo-anim.nkv {
+  width: auto;
+  height: 1.35em;
+  margin: 0 .02em;
+  vertical-align: -.20em;
+}
+.input-wrap .nk-edit img.nkemo.nkv,
+.input-wrap .nk-edit .nkemo-anim.nkv {
+  width: auto;
+  height: 1.35em;
+  margin: 0 .02em;
+  vertical-align: -.20em;
+}
+
+/* ---- emoji-only messages -------------------------------------------------
+   A message that carries nothing but emoji is read as a picture, the way
+   Telegram treats it: one emoji big, two smaller, three smaller still. As soon
+   as a single letter, digit or punctuation mark is in the message it goes back
+   to the inline size, so a sentence never grows. */
+.msg-text.nk-big { line-height: 1.2; }
+.msg-text.nk-big .nkemo,
+.msg-text.nk-big .nkemo-anim,
+.msg-text.nk-big .nkemo.nkv,
+.msg-text.nk-big .nkemo-anim.nkv { vertical-align: middle; margin: 0 3px; }
+.msg-text.nk-big-1 .nkemo, .msg-text.nk-big-1 .nkemo-anim { width: 88px; height: 88px; }
+.msg-text.nk-big-2 .nkemo, .msg-text.nk-big-2 .nkemo-anim { width: 66px; height: 66px; }
+.msg-text.nk-big-3 .nkemo, .msg-text.nk-big-3 .nkemo-anim { width: 54px; height: 54px; }
+/* the custom set is cut to the drawing, so its width follows its height */
+.msg-text.nk-big .nkemo.nkv, .msg-text.nk-big .nkemo-anim.nkv { width: auto; }
+.msg-text.nk-big-1 .nkemo.nkv, .msg-text.nk-big-1 .nkemo-anim.nkv { height: 88px; }
+.msg-text.nk-big-2 .nkemo.nkv, .msg-text.nk-big-2 .nkemo-anim.nkv { height: 66px; }
+.msg-text.nk-big-3 .nkemo.nkv, .msg-text.nk-big-3 .nkemo-anim.nkv { height: 54px; }
+
+/* ---- video stickers ------------------------------------------------------
+   Small and square, a still until it is tapped, then a looping video with its own
+   sound. Nothing is drawn on the picture and nothing sits under it: no play glyph,
+   no badge, no mute switch. One tap starts one element carrying picture and sound
+   together, and a second tap puts the still back. */
+.vsticker-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.vsticker {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #141416;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.vsticker-poster,
+.vsticker-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+/* the video sits on top of the still instead of under it */
+.vsticker-video {
+  position: absolute;
+  inset: 0;
+}
+.msg-media .vsticker-wrap + * { margin-top: 6px; }
+
+/* ---- composer: the typing bar shows the same animated emoji --------------- */
+.input-wrap .nk-edit {
+  flex: 1;
+  min-height: 42px;
+  max-height: 148px;
+  overflow-y: auto;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--panel, #17171a);
+  border: 1px solid var(--line, #2a2723);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.input-wrap .nk-edit:focus { border-color: var(--accent-line, #7a2b34); }
+.input-wrap .nk-edit:empty::before {
+  content: attr(data-ph);
+  color: var(--text-3, #7b7b85);
+  pointer-events: none;
+}
+.input-wrap .nk-edit img.nkemo,
+.input-wrap .nk-edit .nkemo-anim {
+  width: 1.2em;
+  height: 1.2em;
+  display: inline-block;
+  vertical-align: -.38em;
+  line-height: 1;
+}
+.input-wrap .nk-edit .nkemo-anim svg { width: 100% !important; height: 100% !important; display: block; transform: scale(.88); transform-origin: 50% 55%; }
+.input-wrap textarea.nk-edit-src {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; border: 0; margin: -1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
 }

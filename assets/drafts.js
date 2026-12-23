@@ -118,6 +118,26 @@
     }
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
+  /* a shared phone: the moment the sign-in screen comes back the drafts go
+     with it. A half-written private message is nobody else's to read. */
+  function wipeOnSignOut() {
+    var auth = document.getElementById('authScreen');
+    if (!auth || !window.MutationObserver) return;
+    new MutationObserver(function () {
+      if (auth.hidden) return;
+      var s = store();
+      if (!s) return;
+      try {
+        var keys = [];
+        for (var i = 0; i < s.length; i++) {
+          var k = s.key(i);
+          if (k && k.indexOf('nokveth.draft.') === 0) keys.push(k);
+        }
+        keys.forEach(function (k) { s.removeItem(k); });
+      } catch (e) {}
+    }).observe(auth, { attributes: true, attributeFilter: ['hidden', 'class'] });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { start(); wipeOnSignOut(); });
+  else { start(); wipeOnSignOut(); }
 })();

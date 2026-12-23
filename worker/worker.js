@@ -10,6 +10,8 @@
  *   GET    /me       how many devices this account has on the relay
  *   POST   /notify   after a message or a call: fan a push out to the people
  *                    it is for (kind "test" wakes only the caller)
+ *   POST   /summary  read the room since a moment and write the recap into the
+ *                    caller's own inbox (needs GEMINI_API_KEY; see below)
  *
  * No secret of the owner's is used anywhere. The Firebase ID token the client
  * already holds is checked against Google's public signing keys, and the
@@ -19,6 +21,8 @@
  *
  * Bindings (Settings -> Variables):
  *   KV namespace   SUBS                  (required)
+ *   Secret         GEMINI_API_KEY        only for /summary; without it the
+ *                                        route says so instead of failing
  *   SUBS var       FIREBASE_PROJECT_ID   default nokveth-chat
  *   SUBS var       OWNER_UID             default the owner account
  *   SUBS var       VAPID_SUB             default mailto:noreply@nokveth.podu.dev
@@ -294,6 +298,15 @@ function nameOf(doc) {
 /* who the push is for, decided here from the documents themselves: the client
    never gets to name a recipient, so the relay cannot be used to poke a
    stranger */
+/* A push is about something that just happened. The message document is read
+   here anyway, so its own time is the cheapest proof: replaying a week-old
+   message id would otherwise wake everybody for nothing. */
+function justHappened(doc) {
+  const at = doc && doc.createdAt ? Date.parse(doc.createdAt) : 0;
+  if (!at) return true;                      /* no time on it: let it through */
+  return Date.now() - at < 10 * 60 * 1000;
+}
+
 async function planFor(env, kind, body, uid, token) {
   const c = cfgOf(env);
   if (kind === 'dm') {
@@ -310,18 +323,32 @@ async function planFor(env, kind, body, uid, token) {
       topic: 'dm-' + body.convId
     };
   }
-  if (kind === 'general') {
+  if (kind === 'general' || kind === 'mention') {
+    /* a removed account keeps its Firebase login, so a valid token is not the
+       same thing as a live member. The broadcast is the one path that reaches
+       everybody, so it asks the profile itself: no profile, or a guest, and
+       there is nobody to wake the room for. */
+    const me = await fsGet(env, 'accounts/' + encodeURIComponent(uid), token);
+    if (!me || me.data.guest === true) throw new HttpError(403, 'not_a_member');
     const msg = await fsGet(env, 'messages/' + encodeURIComponent(body.msgId), token);
     if (!msg || msg.data.uid !== uid) throw new HttpError(403, 'not_your_message');
+    if (!justHappened(msg.data)) throw new HttpError(409, 'stale_message');
     const members = await fsList(env, 'members', token);
-    const to = members.concat([c.OWNER_UID]).filter((m) => m && m !== uid);
+    const everyone = members.concat([c.OWNER_UID]).filter((m) => m && m !== uid);
+    /* a line that names somebody is delivered to the people it names, and to
+       nobody else: the client never chooses a recipient, it only says which
+       names were in the words, and the member list says who may be woken */
+    const named = Array.isArray(body.to)
+      ? body.to.map(String).filter((u) => everyone.includes(u))
+      : [];
+    const to = named.length ? Array.from(new Set(named)) : (kind === 'mention' ? [] : everyone);
     return {
       to,
       title: nameOf(msg.data),
       body: previewOf(msg.data, body.lang),
-      data: { id: body.msgId },
-      urgency: 'normal',
-      topic: 'room-general'
+      data: named.length ? { id: body.msgId, mention: '1' } : { id: body.msgId },
+      urgency: named.length ? 'high' : 'normal',
+      topic: named.length ? 'mention-' + String(body.msgId) : 'room-general'
     };
   }
   if (kind === 'room') {
@@ -329,8 +356,12 @@ async function planFor(env, kind, body, uid, token) {
     if (!room || !Array.isArray(room.data.members) || !room.data.members.includes(uid)) throw new HttpError(403, 'not_a_member');
     const msg = await fsGet(env, 'rooms/' + encodeURIComponent(body.roomId) + '/messages/' + encodeURIComponent(body.msgId), token);
     if (!msg || msg.data.uid !== uid) throw new HttpError(403, 'not_your_message');
+    /* the same rule inside a user room: a named person, or the whole room */
+    const roomNamed = Array.isArray(body.to)
+      ? body.to.map(String).filter((m) => room.data.members.includes(m) && m !== uid)
+      : [];
     return {
-      to: room.data.members.filter((m) => m && m !== uid),
+      to: roomNamed.length ? Array.from(new Set(roomNamed)) : room.data.members.filter((m) => m && m !== uid),
       title: nameOf(msg.data),
       body: previewOf(msg.data, body.lang),
       data: { id: body.msgId, room: body.roomId },
@@ -410,6 +441,30 @@ function subKey(uid, endpoint) {
   return sha256hex(endpoint).then((h) => 'sub:' + uid + ':' + h.slice(0, 40));
 }
 
+/* one account, ten devices. A phone, a laptop, a tablet and a spare - more
+   than that is a script filling the KV namespace with subscriptions nobody
+   will ever read. The oldest is dropped first, so the newest device always
+   gets its pushes. */
+const MAX_DEVICES = 10;
+
+async function trimDevices(env, uid) {
+  const list = await env.SUBS.list({ prefix: 'sub:' + uid + ':', limit: 100 });
+  if (list.keys.length < MAX_DEVICES) return;
+  const rows = [];
+  for (const k of list.keys) {
+    const raw = await env.SUBS.get(k.name);
+    let at = 0;
+    try { at = JSON.parse(raw).at || 0; } catch (e) {}
+    rows.push({ name: k.name, at });
+  }
+  rows.sort((a, b) => a.at - b.at);
+  const drop = rows.slice(0, Math.max(0, rows.length - MAX_DEVICES + 1));
+  for (const r of drop) {
+    await env.SUBS.delete(r.name);
+    await env.SUBS.delete('dev:' + r.name.split(':').pop());
+  }
+}
+
 async function saveSub(env, uid, sub, ua) {
   const endpoint = String((sub && sub.endpoint) || '');
   const keys = (sub && sub.keys) || {};
@@ -423,6 +478,7 @@ async function saveSub(env, uid, sub, ua) {
   const previous = await env.SUBS.get(devKey);
   if (previous && previous !== uid) await env.SUBS.delete(await subKey(previous, endpoint));
   await env.SUBS.put(devKey, uid);
+  await trimDevices(env, uid);
   const rec = {
     uid,
     endpoint,
@@ -510,6 +566,251 @@ async function deliver(env, plan) {
   return { people: targets.length, sent, gone, failed };
 }
 
+/* ---------------- the room summary ---------------- */
+/*
+ * POST /summary  { since: <ms>, name: <string>, lang: 'ar'|'en' }
+ *
+ * The client sends only the window it wants read; the Worker reads the room
+ * itself, with the caller's own ID token, so the rules decide what can be
+ * read. The model's key lives here and never in the page, and swapping the
+ * provider is one variable: SUMMARY_PROVIDER (see PROVIDERS below).
+ *
+ * Bindings (Settings -> Variables):
+ *   Secret   GEMINI_API_KEY      the key from aistudio.google.com (free tier)
+ *   Var      SUMMARY_PROVIDER    default gemini
+ *   Var      GEMINI_MODEL        default gemini-2.5-flash
+ *
+ * With no key the route answers 503 summary_key_missing and the app says so
+ * in one sentence; nothing throws and nothing half-works.
+ */
+
+const SUMMARY = {
+  MAX_MESSAGES: 400,     /* as far back as one recap reads */
+  PER_MESSAGE: 420,      /* characters kept from one message */
+  MAX_CHARS: 14000,      /* characters of transcript handed to the model */
+  LIMIT: 8,              /* summaries per account per hour */
+  WINDOW: 3600000
+};
+
+async function underSummaryLimit(env, uid) {
+  const bucket = 'sum:' + uid + ':' + Math.floor(Date.now() / SUMMARY.WINDOW);
+  const raw = await env.SUBS.get(bucket);
+  const used = parseInt(raw || '0', 10) || 0;
+  if (used >= SUMMARY.LIMIT) return false;
+  await env.SUBS.put(bucket, String(used + 1), { expirationTtl: SUMMARY.WINDOW / 1000 * 2 });
+  return true;
+}
+
+/* the window the client asked for, bounded: never the future, never further
+   back than a recap is worth reading */
+function clampSince(value) {
+  const n = Number(value) || 0;
+  const now = Date.now();
+  const floor = now - 14 * 24 * 3600 * 1000;
+  if (!n || n > now) return now - 24 * 3600 * 1000;
+  return Math.max(n, floor);
+}
+
+/* the room, since a moment, read as the caller: one runQuery, newest first so
+   a cut-off window keeps the messages nearest to now */
+async function fsSince(env, token, sinceMs, limit) {
+  const c = cfgOf(env);
+  const url = 'https://firestore.googleapis.com/v1/projects/' + c.FIREBASE_PROJECT_ID +
+    '/databases/(default)/documents:runQuery';
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'messages' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'createdAt' },
+            op: 'GREATER_THAN',
+            value: { timestampValue: new Date(sinceMs).toISOString() }
+          }
+        },
+        orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+        limit
+      }
+    })
+  });
+  if (!res.ok) throw new HttpError(res.status === 403 ? 403 : 502, 'room_read_failed');
+  const rows = await res.json();
+  const out = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || !row.document) continue;
+    const v = decodeFields(row.document.fields);
+    v.createdAt = Date.parse(v.createdAt || '') || 0;
+    out.push({ id: String(row.document.name || '').split('/').pop(), data: v });
+  }
+  return out.reverse();            /* oldest first, the way a transcript reads */
+}
+
+/* what a recap may say about a message. A whisper is for the two people in
+   it, and a burning message is sealed until somebody opens it: neither has
+   any business in a paragraph somebody else may read later. */
+function summaryLines(docs, lang) {
+  const ar = lang !== 'en';
+  const out = [];
+  for (const d of docs || []) {
+    const v = (d && d.data) || {};
+    if (v.deleted || v.whisper || v.burn) continue;
+    const who = String(v.author || '').slice(0, 40) || (ar ? 'حد' : 'someone');
+    let text = String(v.text || '').replace(/\s+/g, ' ').trim();
+    if (text.length > SUMMARY.PER_MESSAGE) text = text.slice(0, SUMMARY.PER_MESSAGE - 1) + '…';
+    const media = v.media && v.media.kind ? '[' + String(v.media.kind).slice(0, 12) + ']' : '';
+    if (!text && !media) continue;
+    out.push({ who, text: (text + ' ' + media).trim(), at: v.createdAt || 0 });
+  }
+  return out;
+}
+
+function clockIn(ms) {
+  if (!ms) return '';
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false
+    }).format(new Date(ms));
+  } catch (e) { return ''; }
+}
+
+/* one prompt, two languages. The rules the owner asked for are the numbered
+   ones: his own name first, then what actually moved, then nothing. */
+function buildSummaryPrompt(lines, opts) {
+  opts = opts || {};
+  const ar = opts.lang !== 'en';
+  const name = String(opts.name || '').trim();
+  const system = ar
+    ? 'انت بتقرا رسايل غرفة دردشة صغيرة اسمها نوكفيث، وبتكتب ملخص قصير لشخص واحد كان مش موجود.\n' +
+      'قواعدك:\n' +
+      '1. لو فيه حاجة اتقالت عن الشخص اللي بتلخص له، أو سؤال/طلب مستني رد منه، أو قرار محتاج يعرفه — دي أول نقطة، قبل أي حاجة تانية.\n' +
+      '2. بعد كده المهم بس: اتفاق، موعد، لينك، فلوس، مشكلة، حاجة اتكسرت، وعد، أو طلب من حد.\n' +
+      '3. سيب الكلام الفاضي: التحيات، الضحك، الستيكرات، و"تمام/ماشي" اللي مش وراها حاجة.\n' +
+      '4. كل نقطة سطر واحد، تبدأ بـ"• "، وتقول مين قال أو طلب أو وعد.\n' +
+      '5. لو مفيش حاجة مهمة، اكتب سطر واحد: "مفيش حاجة مهمة اتقالت."\n' +
+      '6. مفيش مقدمة ولا خاتمة ولا "الملخص:" — النقط بس، وأقصى 8 نقط.\n' +
+      '7. متخترعش حاجة مش في الرسايل، ومتنقلش كلام خاص (ويسبر) حتى لو شفته.'
+    : 'You read a small group chat called Nokveth and write a short recap for one person who was away.\n' +
+      'Rules:\n' +
+      '1. Anything said about that person, anything addressed to them, or any decision they need to know comes first.\n' +
+      '2. Then only what moved: agreements, times, links, money, problems, promises, requests of a specific person.\n' +
+      '3. Leave out the filler: greetings, laughter, stickers, "ok"/"sure" with nothing behind it.\n' +
+      '4. One line per point, each starting with "• ", and say who said, asked or promised it.\n' +
+      '5. If nothing mattered, write one line: "Nothing important was said."\n' +
+      '6. No preamble, no closing line, no "Summary:" — the bullets only, at most 8.\n' +
+      '7. Invent nothing that is not in the messages.';
+
+  let kept = lines.slice();
+  const render = (list) => list.map((l) => (clockIn(l.at) ? clockIn(l.at) + ' ' : '') + l.who + ': ' + l.text).join('\n');
+  let transcript = render(kept);
+  /* the tail is the part that matters, so a long window loses its head */
+  while (transcript.length > SUMMARY.MAX_CHARS && kept.length > 20) {
+    kept = kept.slice(Math.ceil(kept.length / 10));
+    transcript = render(kept);
+  }
+
+  const bits = [];
+  bits.push((ar ? 'رسايل الغرفة (' : 'Room messages (') + kept.length +
+    (ar ? ' رسالة)، من الأقدم للأحدث:\n' : ' messages), oldest first:\n') + transcript);
+  if (name) {
+    bits.push(ar
+      ? 'الشخص اللي الملخص ده ليه اسمه: ' + name + '. أي حاجة اتقالت عنه تبقى أول نقطة، حتى لو صغيرة.'
+      : 'The person this recap is for is called ' + name + '. Anything said about them goes first, even if small.');
+  }
+  if (opts.truncated) {
+    bits.push(ar
+      ? 'ملاحظة: الفترة أطول من كده، ودي آخر ' + kept.length + ' رسالة فيها.'
+      : 'Note: the window is longer than this; these are the last ' + kept.length + ' messages in it.');
+  }
+  bits.push(ar ? 'اكتب الملخص دلوقتي.' : 'Write the recap now.');
+  return { system, user: bits.join('\n\n') };
+}
+
+/* one entry per provider. Adding one is this object plus SUMMARY_PROVIDER. */
+const PROVIDERS = {
+  gemini: {
+    name: 'gemini',
+    key: (env) => String((env && env.GEMINI_API_KEY) || ''),
+    model: (env) => String((env && env.GEMINI_MODEL) || 'gemini-2.5-flash'),
+    async ask(env, prompt) {
+      const model = this.model(env);
+      const generationConfig = { temperature: 0.35, topP: 0.9, maxOutputTokens: 800 };
+      /* 2.5-flash thinks before it answers unless told not to: a recap of one
+         chat does not need it, and the thinking time is what a person on a
+         phone feels */
+      if (/^gemini-2\.5/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
+        encodeURIComponent(model) + ':generateContent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': this.key(env) },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: prompt.system }] },
+          contents: [{ role: 'user', parts: [{ text: prompt.user }] }],
+          generationConfig
+        })
+      });
+      if (!res.ok) {
+        throw new HttpError(res.status === 429 ? 429 : 502, res.status === 429 ? 'summary_busy' : 'summary_failed');
+      }
+      const data = await res.json();
+      const cand = (data.candidates || [])[0] || {};
+      const parts = (cand.content && cand.content.parts) || [];
+      return parts.map((p) => String(p.text || '')).join('').trim();
+    }
+  }
+};
+
+function providerFor(env) {
+  const want = String((env && env.SUMMARY_PROVIDER) || 'gemini').toLowerCase();
+  return PROVIDERS[want] || PROVIDERS.gemini;
+}
+
+/* the same table the page reads, checked here as well: the client gate is the
+   one a person sees, this one is the one a direct call meets. A feature the
+   table does not mention stays open (Free), and a read that fails is not a
+   refusal — the page already asked, and a rules change must not break it. */
+async function planAllowsSummary(env, token, uid) {
+  const c = cfgOf(env);
+  if (uid === c.OWNER_UID) return true;
+  try {
+    const acct = await fsGet(env, 'accounts/' + encodeURIComponent(uid), token);
+    const tier = acct && (acct.data.tier === 'pro' || acct.data.tier === 'max') ? acct.data.tier : 'free';
+    const plans = await fsGet(env, 'settings/plans', token);
+    const flags = plans && plans.data && plans.data.flags;
+    const row = flags && flags.summary;
+    if (!row || typeof row !== 'object') return true;
+    return !!row[tier];
+  } catch (e) { return true; }
+}
+
+/* the summary is kept in the reader's own inbox, written with his token, so
+   the rules can prove whose it is. A failed write is not a lost summary: the
+   caller still gets the text back. */
+async function saveSummary(env, token, rec) {
+  /* summaries/<uid>/items: a subcollection is scoped by its own path, so a list
+     query from the page can never reach somebody else's inbox */
+  const url = fsUrl(env, 'summaries/' + encodeURIComponent(rec.uid) + '/items') +
+    '?documentId=' + encodeURIComponent(rec.id);
+  const fields = {
+    uid: { stringValue: String(rec.uid) },
+    text: { stringValue: String(rec.text).slice(0, 8000) },
+    name: { stringValue: String(rec.name || '') },
+    lang: { stringValue: rec.lang === 'en' ? 'en' : 'ar' },
+    model: { stringValue: String(rec.model || '') },
+    count: { integerValue: String(rec.count | 0) },
+    from: { timestampValue: new Date(rec.from).toISOString() },
+    to: { timestampValue: new Date(rec.to).toISOString() },
+    createdAt: { timestampValue: new Date().toISOString() }
+  };
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ fields })
+  });
+  return res.ok;
+}
+
 /* ---------------- routes ---------------- */
 
 function corsFor(request, env) {
@@ -582,6 +883,41 @@ export default {
         return json(Object.assign({ ok: true }, result), 200, cors);
       }
 
+      /* the recap of the room: the client names the window, the Worker reads
+         the room and asks the model, the summary lands in the caller's own
+         inbox as a document only he can read */
+      if (request.method === 'POST' && route === '/summary') {
+        const who = await verifyIdToken(bearer(request), env);
+        const provider = providerFor(env);
+        if (!provider.key(env)) return json({ error: 'summary_key_missing' }, 503, cors);
+        if (!(await planAllowsSummary(env, bearer(request), who.uid))) {
+          return json({ error: 'summary_plan' }, 403, cors);
+        }
+        const body = await readJson(request);
+        const lang = body.lang === 'en' ? 'en' : 'ar';
+        const since = clampSince(body.since);
+        const name = String(body.name || '').trim().slice(0, 60);
+        if (!(await underSummaryLimit(env, who.uid))) return json({ error: 'too_many' }, 429, cors);
+
+        const docs = await fsSince(env, bearer(request), since, SUMMARY.MAX_MESSAGES);
+        const lines = summaryLines(docs, lang);
+        if (!lines.length) return json({ ok: true, empty: true, count: 0, from: since }, 200, cors);
+
+        const prompt = buildSummaryPrompt(lines, {
+          lang, name, truncated: docs.length >= SUMMARY.MAX_MESSAGES
+        });
+        const text = await provider.ask(env, prompt);
+        if (!text) return json({ error: 'summary_empty' }, 502, cors);
+
+        const now = Date.now();
+        const id = 's' + now.toString(36) + Math.random().toString(36).slice(2, 8);
+        const saved = await saveSummary(env, bearer(request), {
+          id, uid: who.uid, text, from: since, to: now,
+          count: lines.length, name, lang, model: provider.model(env)
+        });
+        return json({ ok: true, id, saved, text, count: lines.length, from: since, to: now }, 200, cors);
+      }
+
       return json({ error: 'not_found' }, 404, cors);
     } catch (err) {
       const status = err && err.status ? err.status : 500;
@@ -593,5 +929,7 @@ export default {
 /* the tests next door import these; a dashboard paste is unaffected */
 export const __test = {
   b64u, unb64u, encryptPayload, verifyIdToken, ensureVapid, vapidHeaders,
-  planFor, saveSub, deliver, endpointOk, previewOf, mem
+  planFor, saveSub, deliver, endpointOk, previewOf, mem,
+  SUMMARY, clampSince, summaryLines, buildSummaryPrompt, providerFor, PROVIDERS,
+  underSummaryLimit, planAllowsSummary
 };

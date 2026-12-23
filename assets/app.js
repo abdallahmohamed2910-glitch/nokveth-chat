@@ -1,4 +1,23 @@
 /* Nokveth Chat — UI controller */
+/* The emoji picker loads before this file and may reach for the GIF hook the
+   moment the page is usable. The real hook lives inside the controller below,
+   so this first piece answers for it until then: a GIF tapped in that window is
+   kept and run instead of dropped on the floor. */
+(function () {
+  var waiting = [];
+  window.NOK_INSERT_GIF = function () {
+    waiting.push([].slice.call(arguments));
+    return true;
+  };
+  window.__nokGifReady = function (fn) {
+    window.NOK_INSERT_GIF = fn;
+    var queued = waiting;
+    waiting = [];
+    queued.forEach(function (args) {
+      try { fn.apply(null, args); } catch (e) {}
+    });
+  };
+})();
 (function () {
   'use strict';
 
@@ -94,7 +113,11 @@
     room: { open: false, id: '', data: null, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null },
     /* scheduled messages, per target: what is due (everybody sees it) and
        what is still waiting (only its author does) */
-    sched: { mainDue: [], mainMine: [], dmDue: [], dmMine: [] }
+    sched: { mainDue: [], mainMine: [], dmDue: [], dmMine: [] },
+    /* the room summary: the inbox of recaps, when he was last here, and the
+       one just made */
+    summaries: [], lastVisitAt: 0, summaryBusy: false, summaryFocus: '',
+    summaryWired: false, summaryUnsub: null, summaryBeat: null
   };
 
   /* ------------------------------------------------------------------ utils */
@@ -638,6 +661,8 @@
     var heroEl = $('#heroScreen');
     if (heroEl) heroEl.hidden = true;
     $('#app').hidden = false;
+    paintPlanGates();
+    startWatch();
 
     $('#meName').textContent = state.me.name;
     var meChipAvatar = $('#meAvatar');
@@ -766,6 +791,9 @@
   /* V46 — the owner's plans table decides. When it speaks about a feature,
      its column for this account's plan is the answer; when it does not, the
      rule below (the tier it needed before) stays exactly as it was. */
+  /* the plan of the account, for anything outside this file that has to ask */
+  window.NokvethTier = function () { return myTier(); };
+
   function planAllows(key, fallbackTier) {
     var answer = (window.NokvethPlans && window.NokvethPlans.allows)
       ? window.NokvethPlans.allows(key, myTier())
@@ -777,6 +805,44 @@
   function lockToast(t) {
     toast(t === 'max' ? 'This one is in the Pro Max plan.' : 'This one is in the Pro plan.');
     openUpgrade(t);
+  }
+
+  /* the lowest plan that carries a feature, for the badge on a control and for
+     the plan the plans screen should open on. A key the table does not speak
+     about falls back to the tier the caller names. */
+  function planNeed(key, fallbackTier) {
+    var c = window.NOKVETH_PLANS_CFG;
+    var row = c && c.flags && c.flags[key];
+    if (!row) return fallbackTier || null;
+    if (row.free) return null;
+    if (row.pro) return 'pro';
+    return 'max';
+  }
+
+  /* a lock that follows the table rather than a hard-coded tier: a feature in
+     Free carries no badge, one he moved to Pro says Pro. The badge also
+     repaints itself when the table arrives or changes, so a caller only has to
+     call this once, where the control is painted. */
+  var planLockNodes = [];
+  function markPlanLock(el, key, fallbackTier) {
+    if (!el) return;
+    var open = planAllows(key, fallbackTier);
+    el.classList.toggle('locked', !open);
+    if (open) el.removeAttribute('data-lock');
+    else el.setAttribute('data-lock', planNeed(key, fallbackTier) === 'max' ? 'Max' : 'Pro');
+    if (!el._planLock) {
+      el._planLock = { key: key, fallback: fallbackTier };
+      planLockNodes.push(el);
+    }
+    if (!markPlanLock.wired && window.NokvethPlans && window.NokvethPlans.onCfg) {
+      markPlanLock.wired = true;
+      window.NokvethPlans.onCfg(function () {
+        planLockNodes.forEach(function (node) {
+          if (!node.isConnected || !node._planLock) return;
+          markPlanLock(node, node._planLock.key, node._planLock.fallback);
+        });
+      });
+    }
   }
 
   /* ---- the plans screen -------------------------------------------------
@@ -1176,6 +1242,9 @@
        reads), but the thread with the owner is a full chat: the stickers and
        the conversation itself are live for him exactly as for anybody else. */
     var guest = !!(state.me && state.me.guest);
+    /* the recap inbox and the mark of when he was last here: the room only,
+       so a guest never asks for it */
+    if (!guest) startSummary();
     if (!guest && state.backend.onAccounts) {
       state.backend.onAccounts(function (list) {
         state.accounts = list || [];
@@ -1277,6 +1346,16 @@
     state.typing = [];
     state.threads = [];
     state.pinned = null;
+    /* the next account on this device gets its own recaps, and the section
+       stays hidden until it has a session of its own */
+    if (state.summaryUnsub) { try { state.summaryUnsub(); } catch (e) {} }
+    state.summaryUnsub = null;
+    clearInterval(state.summaryBeat);
+    state.summaryWired = false;
+    state.summaries = [];
+    state.lastVisitAt = 0;
+    if ($('#summarySection')) $('#summarySection').hidden = true;
+    if ($('#summaryList')) $('#summaryList').innerHTML = '';
     state.blocks = { uids: [], names: [] };
     stopVoice();
     closeDM();
@@ -1502,6 +1581,7 @@
          outlives the message, and the message is meant to disappear */
       var dmBody = m.burn ? 'Burning message'
         : (m.text || (m.media ? '[' + m.media.kind + ']' : 'New message'));
+      if (m.text && mentionsMe(m.text)) rememberMention(m, 'dm', meta);
       alertIncoming(m.author, dmBody,
         { conv: meta.convId, uid: meta.uid, name: meta.name, id: m.id });
     });
@@ -1509,11 +1589,15 @@
 
   function notifyFor(msg) {
     if (!state.me || same(msg.author, state.me.name) || msg.deleted) return;
+    var text = msg.text || '';
+    var mentioned = mentionsMe(text);
+    /* a line that names somebody belongs to that person: every other phone
+       stays quiet for it, which is the whole point of the @ */
+    if (mentionUids(text).length && !mentioned) return;
+    if (mentioned) rememberMention(msg, 'room');
     var body = msg.burn ? 'Burning message'
       : (msg.text || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
     alertIncoming(msg.author, body, { place: 'room', id: msg.id });
-    var text = msg.text || '';
-    var mentioned = new RegExp('@' + escRe(state.me.name) + '\\b', 'i').test(text);
     var replied = msg.replyTo && same(msg.replyTo.author, state.me.name);
     if (mentioned) {
       toast('<strong>' + esc(msg.author) + '</strong> mentioned you', 'View', function () { scrollToMessage(msg.id); });
@@ -1673,6 +1757,9 @@
 
   function highlightMentions(text) {
     var html = formatText(esc(text));
+    /* a custom emoji is one private-use character in the text; the renderer is
+       the only place that turns it into a picture */
+    if (window.NokvethEmoji) html = window.NokvethEmoji.inject(html);
     var names = state.accounts.map(function (a) { return a.name; });
     if (state.me) names.push(state.me.name);
     Array.from(new Set(names)).forEach(function (name) {
@@ -1682,6 +1769,155 @@
       });
     });
     return html;
+  }
+
+  /* who a line names. The highlight and the notification must agree, so both
+     ask the same question of the same list of names. */
+  function mentionUids(text) {
+    var body = String(text || '');
+    if (!planAllows('mentions', 'free')) return [];
+    if (body.indexOf('@') === -1) return [];
+    var me = state.me && state.me.uid;
+    var out = [];
+    (state.accounts || []).forEach(function (acc) {
+      if (!acc || !acc.uid || !acc.name || acc.uid === me) return;
+      if (out.indexOf(acc.uid) !== -1) return;
+      if (new RegExp('(^|[^\\w@])@' + escRe(acc.name) + '(?![\\w])', 'i').test(body)) out.push(acc.uid);
+    });
+    return out;
+  }
+
+  function mentionsMe(text) {
+    if (!state.me || !state.me.name) return false;
+    return new RegExp('(^|[^\\w@])@' + escRe(state.me.name) + '(?![\\w])', 'i').test(String(text || ''));
+  }
+
+  /* ---------------- what named me ---------------- */
+
+  /* The last hundred lines that named me, kept on this device. A mention is a
+     word in the text, not a field on the message, so nothing new is stored on
+     the server and the rules did not have to change for it. */
+  var MENTION_KEY = 'nokveth.mentions';
+  var MENTION_SEEN = 'nokveth.mentions.seen';
+  var MENTION_MAX = 100;
+
+  function mentionLog() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(MENTION_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) { return []; }
+  }
+
+  function mentionSave(list) {
+    try { localStorage.setItem(MENTION_KEY, JSON.stringify(list.slice(0, MENTION_MAX))); } catch (e) {}
+    paintMentionBadge();
+  }
+
+  function rememberMention(msg, place, meta) {
+    if (!msg || !msg.id) return;
+    var list = mentionLog();
+    for (var i = 0; i < list.length; i++) if (list[i].id === msg.id) return;
+    list.unshift({
+      id: msg.id,
+      author: msg.author || '',
+      text: snippet(msg.text, 160),
+      at: msg.at || msg.createdAt || Date.now(),
+      place: place || 'room',
+      conv: (meta && meta.convId) || '',
+      uid: (meta && meta.uid) || '',
+      name: (meta && meta.name) || ''
+    });
+    mentionSave(list);
+  }
+
+  function mentionUnread() {
+    var seen = 0;
+    try { seen = Number(localStorage.getItem(MENTION_SEEN) || 0) || 0; } catch (e) {}
+    return mentionLog().filter(function (r) { return (r.at || 0) > seen; }).length;
+  }
+
+  function paintMentionBadge() {
+    var btn = $('#mentionsBtn');
+    if (!btn) return;
+    var n = mentionUnread();
+    btn.classList.toggle('has-new', n > 0);
+    btn.setAttribute('data-count', n > 9 ? '9+' : String(n));
+  }
+
+  function mentionWhen(at) {
+    var d = new Date(at || Date.now());
+    var today = new Date();
+    var sameDay = d.toDateString() === today.toDateString();
+    try {
+      return d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' }) +
+        (sameDay ? '' : ' · ' + d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' }));
+    } catch (e) { return ''; }
+  }
+
+  /* the index fills itself as lines arrive; this also reads what is already on
+     screen, so the list is not empty the first time it is opened */
+  function seedMentions() {
+    var list = mentionLog();
+    var have = {};
+    list.forEach(function (r) { if (r && r.id) have[r.id] = true; });
+    var me = (state.me && state.me.name) || '';
+    var added = 0;
+    var take = function (msgs, place, meta) {
+      (msgs || []).forEach(function (m) {
+        if (!m || m.deleted || !m.id || have[m.id] || !m.text) return;
+        if (same(m.author, me) || !mentionsMe(m.text)) return;
+        have[m.id] = true;
+        list.push({
+          id: m.id, author: m.author || '', text: snippet(m.text, 160),
+          at: m.at || m.createdAt || Date.now(), place: place,
+          conv: (meta && meta.convId) || '', uid: (meta && meta.uid) || '', name: (meta && meta.name) || ''
+        });
+        added++;
+      });
+    };
+    take(state.messages, 'room');
+    if (state.dm && state.dm.open) {
+      take(state.dm.messages, 'dm', { convId: state.dm.convId, uid: state.dm.uid, name: state.dm.name });
+    }
+    if (!added) return;
+    list.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    mentionSave(list);
+  }
+
+  function openMentions() {
+    if (!planAllows('mentions', 'free')) return lockToast(planNeed('mentions') || 'pro');
+    seedMentions();
+    var rows = mentionLog();
+    try { localStorage.setItem(MENTION_SEEN, String(Date.now())); } catch (e) {}
+    paintMentionBadge();
+    var root = $('#modalRoot');
+    root.innerHTML =
+      '<div class="modal-scrim" id="mntScrim"><div class="modal">' +
+      '<div class="modal-head"><h3>' + (ar() ? 'اللي عملوا لك إشارة' : 'Mentions') + '</h3>' +
+      '<button class="icon-btn" id="mntClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-body">' +
+      (rows.length ? rows.map(function (r) {
+        return '<button type="button" class="mention-row" data-id="' + esc(r.id) + '" data-place="' + esc(r.place) + '"' +
+          ' data-conv="' + esc(r.conv || '') + '" data-uid="' + esc(r.uid || '') + '" data-name="' + esc(r.name || '') + '">' +
+          '<span class="mention-who">' + esc(r.author || '?') + '</span>' +
+          '<span class="mention-what">' + esc(r.text || '') + '</span>' +
+          '<span class="mention-when">' + esc(mentionWhen(r.at)) + '</span>' +
+        '</button>';
+      }).join('') : '<p class="hint">' + (ar() ? 'مفيش إشارات لسه.' : 'No mentions yet.') + '</p>') +
+      '</div></div></div>';
+    root.hidden = false;
+    var close = function () { root.hidden = true; root.innerHTML = ''; };
+    $('#mntClose').addEventListener('click', close);
+    $('#mntScrim').addEventListener('click', function (ev) { if (ev.target.id === 'mntScrim') close(); });
+    $$('.mention-row', root).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-id');
+        var place = btn.getAttribute('data-place');
+        close();
+        if (place === 'dm') openDmAndJump(btn.getAttribute('data-conv'), btn.getAttribute('data-uid'), btn.getAttribute('data-name'), id);
+        else scrollToMessage(id);
+      });
+    });
   }
 
   function snippet(text, limit) {
@@ -2007,7 +2243,546 @@
       '</div></article>';
   }
 
+  /* ---------------- a reaction, once, big ---------------- */
+
+  /* A reaction is small by design, but the moment it lands it deserves to be
+     seen: one emoji grows over the screen for a moment and settles back into
+     the little chip it really is. Only one at a time - a burst of reactions
+     must not turn the room into a slot machine - and never my own tap, which
+     I already know about. */
+  var reactSeen = {};
+  var bigReactBusy = false;
+
+  function bigReaction(emoji) {
+    if (!emoji || bigReactBusy) return;
+    if (!planAllows('bigReaction', 'free')) return;
+    if (document.documentElement.classList.contains('reduce-motion')) return;
+    var el = document.createElement('div');
+    el.className = 'big-reaction';
+    el.textContent = emoji;
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+    bigReactBusy = true;
+    setTimeout(function () {
+      el.classList.add('leaving');
+      setTimeout(function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        bigReactBusy = false;
+      }, 230);
+    }, 620);
+  }
+
+  function watchReactions(list) {
+    var me = (state.me && state.me.name) || '';
+    (list || []).forEach(function (m) {
+      if (!m || !m.id) return;
+      var now = {};
+      var reactions = m.reactions || {};
+      Object.keys(reactions).forEach(function (e) { now[e] = (reactions[e] || []).length; });
+      var prev = reactSeen[m.id];
+      if (prev) {
+        Object.keys(now).forEach(function (e) {
+          if (now[e] <= (prev[e] || 0)) return;
+          var people = reactions[e] || [];
+          var last = people[people.length - 1];
+          if (last && !same(last, me)) bigReaction(e);
+        });
+      }
+      reactSeen[m.id] = now;
+    });
+  }
+
+  /* ---------------- a poll in the room ---------------- */
+
+  /* A poll is a message, and a vote is a reaction. That is not a shortcut: the
+     room's rules accept exactly these six emoji as reaction keys and exactly
+     these keys on a message, so a poll built this way needs no rules deploy
+     and no new collection, and "who voted for what" is answered by the
+     reaction lists that already exist. The price is six options, which is
+     what the composer offers. */
+  var POLL_MARK = '[poll]';
+  var POLL_MAX = 6;
+
+  function parsePoll(text) {
+    var body = String(text || '');
+    if (body.indexOf(POLL_MARK) !== 0) return null;
+    var lines = body.split('\n').map(function (l) { return l.trim(); });
+    var question = lines[0].slice(POLL_MARK.length).trim();
+    var options = lines.slice(1)
+      .filter(function (l) { return /^[-•]\s*\S/.test(l); })
+      .map(function (l) { return l.replace(/^[-•]\s*/, '').slice(0, 90); })
+      .filter(Boolean)
+      .slice(0, POLL_MAX);
+    if (!question || options.length < 2) return null;
+    return { question: question, options: options };
+  }
+
+  function pollVoteOf(reactions, who) {
+    var found = -1;
+    EMOJIS.forEach(function (e, i) {
+      if ((reactions[e] || []).some(function (n) { return same(n, who); })) found = i;
+    });
+    return found;
+  }
+
+  function pollHtml(msg, place) {
+    var poll = parsePoll(msg.text);
+    if (!poll) return '';
+    var me = (state.me && state.me.name) || '';
+    var reactions = msg.reactions || {};
+    var mine = pollVoteOf(reactions, me);
+    var rows = poll.options.map(function (label, i) {
+      var emoji = EMOJIS[i];
+      var voters = reactions[emoji] || [];
+      var isMine = i === mine;
+      return '<button type="button" class="poll-opt' + (isMine ? ' mine' : '') + '"' +
+          ' data-poll="' + i + '" data-id="' + esc(msg.id) + '" data-place="' + esc(place) + '"' +
+          ' aria-pressed="' + (isMine ? 'true' : 'false') + '">' +
+        '<span class="poll-face" aria-hidden="true">' + esc(emoji) + '</span>' +
+        '<span class="poll-label">' + esc(label) + '</span>' +
+        '<span class="poll-count">' + voters.length + '</span>' +
+        '<span class="poll-who">' + (voters.length ? esc(reactorNames(voters).join(' · ')) : '') + '</span>' +
+      '</button>';
+    }).join('');
+    return '<div class="poll" data-id="' + esc(msg.id) + '">' +
+      '<div class="poll-q">' + esc(poll.question) + '</div>' +
+      '<div class="poll-opts">' + rows + '</div>' +
+      '<div class="poll-hint">' + (ar() ? 'اضغط على اختيارك. تقدر تغيّره وقت ما تحب.'
+        : 'Tap an option to vote. You can change it any time.') + '</div>' +
+    '</div>';
+  }
+
+  function castVote(id, index, place) {
+    var list = place === 'room' ? (state.room.messages || []) : (state.messages || []);
+    var msg = list.filter(function (m) { return m.id === id; })[0];
+    if (!msg) return;
+    if (place === 'room') {
+      if (!roomPerm(state.room.data, 'reactions')) return toast(ar() ? 'مش مسموح لك تصوّت في الروم دي.' : 'You cannot vote in this room.');
+    } else if (!can('reactions')) {
+      return permRefused('Reactions');
+    }
+    var target = EMOJIS[index];
+    if (!target) return;
+    var me = (state.me && state.me.name) || '';
+    var now = pollVoteOf(msg.reactions || {}, me);
+    var set = place === 'room'
+      ? function (emoji) { return state.backend.setRoomReaction(state.room.id, id, emoji); }
+      : function (emoji) { return state.backend.setReaction(id, emoji); };
+    var work = Promise.resolve();
+    if (now === index) {
+      work = set(target);                        /* the same option again takes the vote back */
+    } else {
+      if (now >= 0) work = work.then(function () { return set(EMOJIS[now]); });
+      work = work.then(function () { return set(target); });
+    }
+    work.catch(function (err) { toast(esc(friendlyError(err) || 'Could not save your vote.')); });
+  }
+
+  function postPoll(text, place) {
+    if (place === 'room') {
+      var roomInput = $('#roomInput');
+      if (!roomInput) return;
+      roomInput.value = text;
+      roomSend();
+    } else {
+      var input = $('#input');
+      if (!input) return;
+      input.value = text;
+      sendMessage();
+    }
+  }
+
+  function pollOptionRow(i) {
+    return '<label class="poll-row"><span class="poll-face" aria-hidden="true">' + esc(EMOJIS[i] || '•') + '</span>' +
+      '<input class="poll-input" data-opt="' + i + '" maxlength="90" autocomplete="off" placeholder="' +
+      (ar() ? 'اختيار ' + (i + 1) : 'Option ' + (i + 1)) + '"></label>';
+  }
+
+  function openPollComposer(place) {
+    if (!planAllows('polls', 'free')) return lockToast(planNeed('polls') || 'pro');
+    var root = $('#modalRoot');
+    var count = 2;
+    var draw = function () {
+      var rows = '';
+      for (var i = 0; i < count; i++) rows += pollOptionRow(i);
+      root.innerHTML =
+        '<div class="modal-scrim" id="pollScrim"><div class="modal">' +
+        '<div class="modal-head"><h3>' + (ar() ? 'استطلاع جديد' : 'New poll') + '</h3>' +
+        '<button class="icon-btn" id="pollClose" aria-label="Close">✕</button></div>' +
+        '<div class="modal-body">' +
+        '<div class="field"><label for="pollQ">' + (ar() ? 'السؤال' : 'Question') + '</label>' +
+        '<input id="pollQ" maxlength="140" autocomplete="off" placeholder="' + (ar() ? 'تسأل عن إيه؟' : 'What do you want to ask?') + '"></div>' +
+        '<div class="field"><label>' + (ar() ? 'الاختيارات' : 'Options') + '</label>' +
+        '<div id="pollRows">' + rows + '</div>' +
+        (count < POLL_MAX ? '<button type="button" class="btn ghost" id="pollAdd">+ ' + (ar() ? 'اختيار' : 'Option') + '</button>' : '') +
+        '</div>' +
+        '<button type="button" class="btn primary" id="pollMake" style="width:100%">' + (ar() ? 'انشر الاستطلاع' : 'Post the poll') + '</button>' +
+        '</div></div></div>';
+      root.hidden = false;
+      $('#pollClose').addEventListener('click', function () { root.hidden = true; root.innerHTML = ''; });
+      $('#pollScrim').addEventListener('click', function (ev) { if (ev.target.id === 'pollScrim') { root.hidden = true; root.innerHTML = ''; } });
+      var add = $('#pollAdd');
+      if (add) add.addEventListener('click', function () { count += 1; draw(); });
+      $('#pollMake').addEventListener('click', function () {
+        var question = ($('#pollQ').value || '').trim();
+        var options = [];
+        $$('#pollRows .poll-input').forEach(function (inp) {
+          var v = (inp.value || '').trim();
+          if (v) options.push(v);
+        });
+        if (question.length < 3) return toast(ar() ? 'اكتب سؤال الأول.' : 'Write the question first.');
+        if (options.length < 2) return toast(ar() ? 'محتاج اختيارين على الأقل.' : 'A poll needs at least two options.');
+        var text = POLL_MARK + ' ' + question.slice(0, 140) + '\n' + options.map(function (o) { return '- ' + o.slice(0, 90); }).join('\n');
+        root.hidden = true;
+        root.innerHTML = '';
+        postPoll(text, place);
+      });
+      var q = $('#pollQ');
+      if (q) q.focus();
+    };
+    draw();
+  }
+
+  /* ---------------- watch together ---------------- */
+
+  /* A YouTube link stays a link: nothing is downloaded and nothing is stored
+     but the address the person typed. The picture itself is YouTube's own
+     frame, made only when somebody presses play, and taken away when the bar
+     is closed - at which point the message is a link again.
+
+     The room's `watch` document says which video, where in it, whether it is
+     playing, and what is queued. Anybody may write it, so anybody may pause,
+     skip or reorder; the last person to touch it is the one whose position
+     the room follows. */
+  var YT_API = 'https://www.youtube.com/iframe_api';
+  var watchState = { key: '', doc: null, player: null, videoId: '', ready: false, mine: false, receivedAt: 0, timer: 0, queueOpen: false };
+
+  function watchKey() {
+    return state.room.open && state.room.id ? state.room.id : 'general';
+  }
+
+  /* every shape of YouTube address, and nothing else: the id is eleven
+     characters, which is also what keeps it safe to put in a frame URL */
+  function youTubeId(text) {
+    var m = /(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(String(text || ''));
+    return m ? m[1] : '';
+  }
+
+  /* YouTube's oEmbed answers with the title for any video address, with no
+     key and no quota. It is asked once, when a track joins the queue, and the
+     answer is kept on the entry; the id is only the fallback. */
+  function ytTitle(id) {
+    if (!id) return Promise.resolve('');
+    var url = 'https://www.youtube.com/oembed?format=json&url=' +
+      encodeURIComponent('https://www.youtube.com/watch?v=' + id);
+    return fetch(url, { mode: 'cors', credentials: 'omit' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { return j && j.title ? String(j.title).slice(0, 90) : ''; })
+      .catch(function () { return ''; });
+  }
+
+  function queueId(entry) {
+    if (!entry) return '';
+    return typeof entry === 'object' ? String(entry.id || '') : String(entry);
+  }
+
+  function queueTitle(entry) {
+    return typeof entry === 'object' ? String(entry.title || '') : '';
+  }
+
+  function ytCardHtml(msg) {
+    if (!planAllows('watch', 'free')) return '';
+    var id = youTubeId(msg.text);
+    if (!id) return '';
+    return '<div class="yt-card">' +
+      '<button type="button" class="yt-play" data-yt="' + esc(id) + '" aria-label="Play in the room">' +
+        '<span class="yt-tri" aria-hidden="true">▶</span><span>' + (ar() ? 'شغّل في الروم' : 'Play in the room') + '</span>' +
+      '</button>' +
+      '<a class="yt-open" href="https://www.youtube.com/watch?v=' + esc(id) + '" target="_blank" rel="noopener">YouTube</a>' +
+    '</div>';
+  }
+
+  function watchBar() {
+    var bar = $('#watchBar');
+    if (bar) return bar;
+    bar = document.createElement('div');
+    bar.id = 'watchBar';
+    bar.className = 'watch-bar';
+    bar.hidden = true;
+    bar.innerHTML =
+      '<div class="watch-top">' +
+        '<span class="watch-dot" aria-hidden="true"></span>' +
+        '<span class="watch-now" id="watchNow">' + (ar() ? 'شغال في الروم' : 'Playing in the room') + '</span>' +
+        '<button type="button" class="icon-btn" id="watchQueueBtn" title="Queue" aria-label="Queue">☰</button>' +
+        '<button type="button" class="icon-btn" id="watchToggle" aria-label="Play or pause">⏸</button>' +
+        '<button type="button" class="icon-btn" id="watchClose" aria-label="Close">✕</button>' +
+      '</div>' +
+      '<div class="watch-stage"><div id="watchPlayer"></div></div>' +
+      '<ol class="watch-queue" id="watchQueue" hidden></ol>';
+    /* above the composer, inside the chat column: the room keeps its size and
+       nothing is ever covered by the video */
+    var composer = document.getElementById('composer');
+    if (composer && composer.parentNode) composer.parentNode.insertBefore(bar, composer);
+    else document.body.appendChild(bar);
+    $('#watchClose').addEventListener('click', closeWatch);
+    $('#watchToggle').addEventListener('click', function () {
+      if (!watchState.player) return;
+      var playing = watchState.player.getPlayerState && watchState.player.getPlayerState() === 1;
+      if (playing) watchState.player.pauseVideo(); else watchState.player.playVideo();
+    });
+    $('#watchQueueBtn').addEventListener('click', function () {
+      watchState.queueOpen = !watchState.queueOpen;
+      paintWatchQueue();
+    });
+    return bar;
+  }
+
+  function paintWatchQueue() {
+    var list = $('#watchQueue');
+    if (!list) return;
+    var queue = (watchState.doc && watchState.doc.queue) || [];
+    list.hidden = !watchState.queueOpen;
+    if (!watchState.queueOpen) return;
+    if (!queue.length) {
+      list.innerHTML = '<li class="watch-empty">' + (ar() ? 'الطابور فاضي.' : 'The queue is empty.') + '</li>';
+      return;
+    }
+    list.innerHTML = queue.map(function (entry, i) {
+      var id = queueId(entry);
+      var label = queueTitle(entry) || id;
+      return '<li class="watch-item">' +
+        '<img class="watch-thumb" src="https://i.ytimg.com/vi/' + esc(id) + '/mqdefault.jpg" alt="" loading="lazy">' +
+        '<a class="watch-link" href="https://www.youtube.com/watch?v=' + esc(id) + '" target="_blank" rel="noopener" title="' + esc(label) + '">' + esc(label) + '</a>' +
+        '<button type="button" data-wq="up" data-i="' + i + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button type="button" data-wq="down" data-i="' + i + '" aria-label="Move down"' + (i === queue.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button type="button" data-wq="skip" data-i="' + i + '" aria-label="Play this now">▶</button>' +
+        '<button type="button" data-wq="drop" data-i="' + i + '" aria-label="Remove">✕</button>' +
+      '</li>';
+    }).join('');
+  }
+
+  function writeWatch(patch) {
+    var doc = watchState.doc || {};
+    var next = {
+      videoId: patch.videoId !== undefined ? patch.videoId : (doc.videoId || ''),
+      at: patch.at !== undefined ? patch.at : (doc.at || 0),
+      playing: patch.playing !== undefined ? patch.playing : !!doc.playing,
+      queue: patch.queue !== undefined ? patch.queue : (doc.queue || [])
+    };
+    return state.backend.setWatch(watchState.key || watchKey(), next).catch(function (err) {
+      toast(esc(friendlyError(err) || (ar() ? 'مش قادر أحدّث التشغيل.' : 'Could not update the playback.')));
+    });
+  }
+
+  /* ---- the player ---- */
+  function loadYouTubeApi() {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var already = document.querySelector('script[src="' + YT_API + '"]');
+      window.onYouTubeIframeAPIReady = function () { resolve(); };
+      if (!already) {
+        var tag = document.createElement('script');
+        tag.src = YT_API;
+        tag.async = true;
+        document.head.appendChild(tag);
+      }
+    });
+  }
+
+  function mountPlayer(videoId, startAt, playing) {
+    watchBar();
+    return loadYouTubeApi().then(function () {
+      if (watchState.player && watchState.videoId === videoId) return;
+      if (watchState.player && watchState.player.loadVideoById) {
+        watchState.videoId = videoId;
+        watchState.player.loadVideoById({ videoId: videoId, startSeconds: Math.max(0, startAt || 0) });
+        return;
+      }
+      watchState.videoId = videoId;
+      watchState.player = new window.YT.Player('watchPlayer', {
+        videoId: videoId,
+        playerVars: {
+          playsinline: 1, rel: 0, modestbranding: 1,
+          start: Math.max(0, Math.floor(startAt || 0)),
+          autoplay: playing ? 1 : 0,
+          origin: location.origin
+        },
+        events: {
+          onReady: function () {
+            watchState.ready = true;
+            if (playing) watchState.player.playVideo();
+          },
+          onStateChange: function (ev) {
+            /* my own taps are the truth for the room: write them at once */
+            if (!watchState.mine) return;
+            if (ev.data === 1 || ev.data === 2) {
+              writeWatch({ at: watchState.player.getCurrentTime() || 0, playing: ev.data === 1 });
+            }
+            if (ev.data === 0) nextInQueue();
+          },
+          onError: function (ev) {
+            embedRefused(ev && ev.data);
+          }
+        }
+      });
+    });
+  }
+
+  /* 101 and 150: the owner does not allow embedding. 100: gone or private.
+     153: no referer. 2: a malformed id. 5: the HTML5 player gave up. None of
+     these can be predicted before the frame runs, so they are answered here. */
+  function embedRefused(code) {
+    var reasons = {
+      2: ar() ? 'الرابط مش مظبوط.' : 'That link is not right.',
+      5: ar() ? 'المشغل مش قادر يشغل الفيديو ده.' : 'The player could not play this video.',
+      100: ar() ? 'الفيديو اتشال أو خاص.' : 'That video is gone or private.',
+      101: ar() ? 'صاحب الفيديو مانع تشغيله على مواقع تانية.' : 'The owner does not allow this video on other sites.',
+      150: ar() ? 'صاحب الفيديو مانع تشغيله على مواقع تانية.' : 'The owner does not allow this video on other sites.',
+      153: ar() ? 'يوتيوب رفض الطلب.' : 'YouTube refused the request.'
+    };
+    var id = watchState.videoId;
+    toast(esc(reasons[code] || (ar() ? 'مش قادر أشغل الفيديو ده.' : 'Could not play that video.')) +
+      ' <a href="https://www.youtube.com/watch?v=' + esc(id) + '" target="_blank" rel="noopener">YouTube</a>');
+    /* a queue must not stall on one video nobody can embed */
+    if (watchState.mine) setTimeout(function () { nextInQueue(); }, 3000);
+  }
+
+  function nextInQueue() {
+    var doc = watchState.doc || {};
+    var queue = (doc.queue || []).slice();
+    if (!queue.length) {
+      writeWatch({ playing: false, at: 0 });
+      return;
+    }
+    var nextId = queueId(queue.shift());
+    if (!nextId) { writeWatch({ playing: false, at: 0, queue: queue }); return; }
+    writeWatch({ videoId: nextId, at: 0, playing: true, queue: queue });
+  }
+
+  function applyWatch(doc) {
+    watchState.doc = doc;
+    if (!doc || !doc.videoId) { hideWatchBar(); return; }
+    watchBar().hidden = false;
+    watchState.mine = !!(state.me && doc.by === state.me.uid);
+    watchState.receivedAt = Date.now();
+    /* where the room should be right now: the written position plus the time
+       that has passed on this device since the write arrived - never the
+       difference between two clocks, which two phones never agree on */
+    var target = Number(doc.at) || 0;
+    if (doc.playing) target += Math.max(0, (Date.now() - watchState.receivedAt) / 1000);
+    if (watchState.videoId !== doc.videoId) {
+      mountPlayer(doc.videoId, target, !!doc.playing);
+    } else if (watchState.player && watchState.player.getCurrentTime) {
+      var now = watchState.player.getCurrentTime() || 0;
+      /* a heartbeat every three seconds must not turn into a seek every three
+         seconds: only a real drift is corrected */
+      if (Math.abs(now - target) > 4) watchState.player.seekTo(target, true);
+      var playing = watchState.player.getPlayerState && watchState.player.getPlayerState() === 1;
+      if (doc.playing && !playing) watchState.player.playVideo();
+      if (!doc.playing && playing) watchState.player.pauseVideo();
+    }
+    var now2 = $('#watchNow');
+    if (now2) {
+      now2.textContent = doc.by === (state.me && state.me.uid)
+        ? (ar() ? 'أنت اللي بتشغّل' : 'You are driving')
+        : (ar() ? 'شغال في الروم' : 'Playing in the room');
+    }
+    paintWatchQueue();
+    startHeartbeat();
+  }
+
+  function startHeartbeat() {
+    if (watchState.timer) return;
+    watchState.timer = setInterval(function () {
+      if (!watchState.mine || !watchState.player || !watchState.doc) return;
+      if (!watchState.doc.playing) return;
+      if (!watchState.player.getCurrentTime) return;
+      writeWatch({ at: watchState.player.getCurrentTime() || 0, playing: true });
+    }, 3000);
+  }
+
+  function openWatch(id) {
+    if (!planAllows('watch', 'free')) return lockToast(planNeed('watch') || 'pro');
+    var key = watchKey();
+    if (watchState.key !== key) {
+      stopWatch();
+      watchState.key = key;
+    }
+    var doc = watchState.doc || {};
+    var queue = (doc.queue || []).slice();
+    watchBar().hidden = false;
+    /* something is already on: the new link joins the queue instead of
+       cutting the room off mid-video */
+    if (doc.videoId && doc.videoId !== id) {
+      if (!queue.some(function (q) { return queueId(q) === id; })) queue.push({ id: id, title: '' });
+      toast(ar() ? 'اتضاف للطابور.' : 'Added to the queue.');
+      var added = writeWatch({ queue: queue });
+      /* the title arrives a moment later and is written over the empty one */
+      ytTitle(id).then(function (title) {
+        if (!title) return;
+        var now = (watchState.doc && watchState.doc.queue) || [];
+        writeWatch({ queue: now.map(function (q) { return queueId(q) === id ? { id: id, title: title } : q; }) });
+      });
+      return added;
+    }
+    return writeWatch({ videoId: id, at: 0, playing: true, queue: queue });
+  }
+
+  function closeWatch() {
+    hideWatchBar();
+    if (state.backend && state.backend.clearWatch) state.backend.clearWatch(watchState.key || watchKey());
+  }
+
+  function hideWatchBar() {
+    var bar = $('#watchBar');
+    if (bar) bar.hidden = true;
+    if (watchState.player && watchState.player.pauseVideo) {
+      try { watchState.player.pauseVideo(); } catch (e) {}
+    }
+    watchState.videoId = '';
+    if (watchState.player && watchState.player.destroy) {
+      try { watchState.player.destroy(); } catch (e) {}
+    }
+    watchState.player = null;
+    watchState.ready = false;
+  }
+
+  function stopWatch() {
+    if (watchState.unsub) { try { watchState.unsub(); } catch (e) {} }
+    watchState.unsub = null;
+    if (watchState.timer) { clearInterval(watchState.timer); watchState.timer = 0; }
+    hideWatchBar();
+    watchState.doc = null;
+    watchState.key = '';
+  }
+
+  function startWatch() {
+    var key = watchKey();
+    if (watchState.key === key && watchState.unsub) return;
+    stopWatch();
+    watchState.key = key;
+    if (!state.backend || !state.backend.onWatch) return;
+    watchState.unsub = state.backend.onWatch(key, function (doc) {
+      if (!doc) { watchState.doc = null; hideWatchBar(); return; }
+      applyWatch(doc);
+    });
+  }
+
+  /* the plan keys decide whether a thing has a button at all. The owner moves
+     each of these between Free, PRO and MAX from the plans screen; nothing
+     here knows or cares which plan it is on. */
+  function paintPlanGates() {
+    var pairs = [['#mentionsBtn', planAllows('mentions', 'free')], ['#pollBtn', planAllows('polls', 'free')], ['#roomPollBtn', planAllows('polls', 'free')]];
+    pairs.forEach(function (pair) {
+      var el = $(pair[0]);
+      if (el) el.hidden = !pair[1];
+    });
+    var attachPoll = document.querySelector('#attachMenu [data-kind="poll"]');
+    if (attachPoll) attachPoll.hidden = !planAllows('polls', 'free');
+  }
+
   function renderMessages(opts) {
+    watchReactions(state.messages);
     opts = opts || {};
     var listEl = $('#messageList');
     var scroller = $('#messages');
@@ -2146,12 +2921,14 @@
           replyHtml +
           (whisperContent(msg) && whisperContent(msg).text
             ? '<div class="msg-text" dir="auto">' + highlightMentions(whisperContent(msg).text) + '</div>'
-            : (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : '')) +
+            : (parsePoll(msg.text) ? pollHtml(msg, 'main')
+              : (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : '')) +
+          (msg.text ? ytCardHtml(msg) : '')) +
           (whisperContent(msg) && whisperContent(msg).media
             ? mediaHtml({ media: whisperContent(msg).media }, whisperContent(msg).media.url)
             : mediaHtml(msg, item.url)) +
           '</div>' +
-          (reactionHtml ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
+          (reactionHtml && !parsePoll(msg.text) ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
           seenHtml +
           '</div>' + actions +
           '</article>';
@@ -2464,6 +3241,7 @@
   function renderStickerPanel() {
     var grid = $('#stickerGrid');
     if (!grid) return;
+    if (window.NokvethEmoji) window.NokvethEmoji.fromStickers(state.stickers);
     var html = state.stickers.map(function (s) {
       var canDelete = !s.builtin && state.me && (state.me.admin || same(s.owner, state.me.name));
       return '<button type="button" class="sticker-tile" data-sticker="' + esc(s.id) + '" title="' + esc(s.name) + '">' +
@@ -2534,9 +3312,86 @@
     });
   }
 
+  /* the sticker sheet: cut the photo out on the device, then name it.
+     The plain 256 crop that shipped before stays behind this, so the button
+     still works on a browser that cannot run the cutter. */
   function openStickerDialog(file) {
+    var suggested = (file.name || 'my-sticker').replace(/\.[^.]+$/, '').slice(0, 40);
+    var cut = window.NokvethCutout;
+    if (!cut) return plainStickerDialog(file, suggested);
+    if (!planAllows('cutout', 'free')) return lockToast(planNeed('cutout', 'free') || 'pro');
+    cut.open(file, {
+      mode: 'sticker',
+      name: suggested,
+      /* the cutter could not load: the plain crop, with no message about it */
+      onFallback: function () { plainStickerDialog(file, suggested); },
+      onDone: function (canvas, info) {
+        canvas.toBlob(function (blob) {
+          if (!blob) return toast('Could not make that sticker.');
+          state.backend.addSticker({
+            name: info.name, shared: info.shared, blob: blob
+          }).then(function () {
+            return loadStickers();
+          }).then(function () {
+            toggleStickerPanel(true);
+            toast('Sticker saved.');
+          }).catch(function (err) {
+            toast(esc(friendlyError(err) || 'Could not save the sticker.'));
+          });
+        }, 'image/png');
+      }
+    });
+  }
+
+  /* the emoji maker: same sheet as the sticker, a 128 square out of it, and
+     the result becomes a shared sticker that carries a private-use code */
+  function openEmojiDialog(file) {
+    var cut = window.NokvethCutout;
+    if (!cut) return toast('Could not load the cutter.');
+    if (!planAllows('cutout', 'free')) return lockToast(planNeed('cutout', 'free') || 'pro');
+    var suggested = (file.name || 'emoji').replace(/\.[^.]+$/, '').slice(0, 40) || 'emoji';
+    cut.open(file, {
+      mode: 'emoji',
+      name: suggested,
+      onFallback: function () { toast('Could not load the cutter. Try again on a better connection.'); },
+      onDone: function (canvas) {
+        var code = window.NokvethEmoji ? window.NokvethEmoji.nextCode() : 0;
+        if (!code) return toast('The emoji shelf is full.');
+        canvas.toBlob(function (blob) {
+          if (!blob) return toast('Could not make that emoji.');
+          state.backend.addSticker({
+            name: suggested, shared: true, blob: blob, code: code
+          }).then(function () {
+            return loadStickers();
+          }).then(function () {
+            var ch = window.NokvethEmoji ? window.NokvethEmoji.charOf(code) : '';
+            if (ch) {
+              var ta = document.activeElement && document.activeElement.id === 'dmInput'
+                ? $('#dmInput') : $('#input');
+              if (ta) {
+                ta.value = ta.value + ch;
+                try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+              }
+            }
+            toast('Emoji saved.');
+          }).catch(function (err) {
+            toast(esc(friendlyError(err) || 'Could not save the emoji.'));
+          });
+        }, 'image/png');
+      }
+    });
+  }
+
+  function chooseEmojiFile() {
+    var picker = $('#filePicker');
+    picker.value = '';
+    state.pickerMode = 'emoji';
+    picker.accept = 'image/*';
+    picker.click();
+  }
+
+  function plainStickerDialog(file, suggested) {
     processStickerImage(file).then(function (made) {
-      var suggested = (file.name || 'my-sticker').replace(/\.[^.]+$/, '').slice(0, 40);
       $('#modalRoot').innerHTML =
         '<div class="modal-scrim" id="stickerScrim"><div class="modal">' +
         '<div class="modal-head"><h3>New sticker</h3><button class="icon-btn" id="stickerClose" aria-label="Close">✕</button></div>' +
@@ -2644,6 +3499,7 @@
     state.backend.sendMessage({
       text: text,
       media: media,
+      mentions: mentionUids(text),
       replyTo: reply,
       whisper: whisper ? { uid: whisper.uid, name: whisper.name } : null,
       burn: burn,
@@ -2811,6 +3667,106 @@
 
     return upload(file);
   }
+
+  /* ---------------- a gif from the picker ---------------- */
+
+  /* The picker calls this with two arguments: the gif's address, and the
+     composer it was opened for - a textarea, or null when it had no target.
+     The address is on Giphy, and a message may only point at our own storage,
+     so the picture is fetched, checked and uploaded, and then it is the same
+     pending media an attached picture becomes. The send path does the rest,
+     and the message shows the picture instead of the address. */
+  function gifUrl(first) {
+    if (typeof first === 'string') return first.trim();
+    if (first && typeof first === 'object') {
+      /* tolerated extra: an object instead of a bare address */
+      return String(first.url || first.src || first.gif || first.full || first.gifUrl || first.preview || '').trim();
+    }
+    return '';
+  }
+
+  function gifName(first) {
+    if (first && typeof first === 'object') {
+      var label = first.name || first.title || first.alt;
+      if (label) return String(label).slice(0, 60);
+    }
+    return 'GIF';
+  }
+
+  /* the field the gif belongs to: the one the picker was opened for, the one
+     being typed in, or the room's when a room is open */
+  function gifComposer(ta) {
+    var isField = function (el) {
+      return !!el && el.nodeType === 1 && /^(textarea|input)$/i.test(el.tagName);
+    };
+    if (isField(ta)) return ta;
+    if (isField(document.activeElement)) return document.activeElement;
+    var roomInput = document.getElementById('roomInput');
+    if (state.room.open && roomInput) return roomInput;
+    return document.getElementById('input');
+  }
+
+  function gifInRoom(ta) {
+    return !!(ta && ta.closest && ta.closest('#roomComposer'));
+  }
+
+  function holdGif(media, ta) {
+    if (gifInRoom(ta)) {
+      state.room.pending = media;
+      toast('Attached to the room message.');
+    } else {
+      state.pendingMedia = media;
+      showUploadStrip((media.name || 'GIF') + ' · GIF', 1, true);
+    }
+    if (ta && ta.focus) ta.focus();
+  }
+
+  function insertGif(first, second) {
+    var url = gifUrl(first);
+    var name = gifName(first);
+    var ta = gifComposer(second);
+    if (!url) return false;
+
+    /* already on our own storage: the message may point at it as it is */
+    if (/^https:\/\/res\.cloudinary\.com\//i.test(url)) {
+      holdGif({ url: url, name: name, kind: 'image', size: 0 }, ta);
+      return true;
+    }
+    if (!/^https:\/\//i.test(url) && !/^data:image\//i.test(url)) return false;
+
+    var M = window.NokvethMedia;
+    if (!M || !M.uploader) return false;   /* without the uploader a link can never become a picture */
+
+    showUploadStrip('Fetching the GIF…', 0.04, false);
+    fetch(url, { mode: 'cors', credentials: 'omit' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('gif_http_' + res.status);
+        return res.blob();
+      })
+      .then(function (blob) {
+        if (!blob || !blob.size) throw new Error('gif_empty');
+        if (blob.size > M.LIMITS.imageMB * 1024 * 1024) throw new Error('gif_too_big');
+        /* no compression here on purpose: re-encoding a GIF turns an animation
+           into one still frame */
+        var file = new File([blob], 'gif-' + Date.now() + '.gif', { type: blob.type || 'image/gif' });
+        var verdict = M.check ? M.check(file) : { ok: true };
+        if (verdict && verdict.ok === false) throw new Error('gif_refused');
+        return uploadWithProgress(file);
+      })
+      .then(function (media) {
+        if (!media || !media.url) throw new Error('gif_upload_empty');
+        holdGif({ url: media.url, name: name, kind: 'image', size: media.size || 0 }, ta);
+      })
+      .catch(function (err) {
+        clearPendingMedia();
+        toast(esc(ar() ? 'مش قادر أجيب الـGIF ده. جرّب واحد تاني.'
+          : 'Could not fetch that GIF. Try another one.'));
+        if (window.console && console.warn) console.warn('gif insert failed:', err && err.message);
+      });
+    return true;
+  }
+
+  window.__nokGifReady(insertGif);
 
   /* ---------------- voice notes ---------------- */
 
@@ -3216,7 +4172,9 @@
       '<div class="msg-head"><span class="name">' + esc(authorLabel(m.author)) + '</span><time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
       '<div class="bubble">' +
       forwardedHtml(m) +
-      (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '') +
+      (parsePoll(m.text) ? pollHtml(m, 'room')
+        : (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '')) +
+      (m.text ? ytCardHtml(m) : '') +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' + seenHtml +
       (mine && !state.dm.readOnly
@@ -3229,6 +4187,9 @@
   }
 
   function renderDM() {
+    /* the summary thread is not a conversation: it has its own renderer and
+       nothing in it can be answered */
+    if (state.dm && state.dm.summary) return renderSummaryView();
     var box = $('#dmList');
     if (!box) return;
     var scroller = $('#dmMessages');
@@ -3398,6 +4359,270 @@
     $('#dmBlock').hidden = false;
     $('.chat').classList.remove('dm-open');
   }
+
+  /* ================= the room summary ==================================
+     One button: he presses it, says his name if he wants, confirms, and the
+     stretch of the room since his last visit arrives as a private note he
+     cannot answer. The words are written in the Worker (the key lives there);
+     this side only asks, waits, and puts the answer in a read-only thread.
+     ==================================================================== */
+  function T(ar, en) {
+    return (window.NokvethI18n && window.NokvethI18n.lang() === 'en') ? en : ar;
+  }
+
+  /* "since my last visit" is the moment he was last here, not the moment he
+     arrived: an hour of reading should not count as missed */
+  function summarySince() {
+    return state.lastVisitAt || (Date.now() - 24 * 3600 * 1000);
+  }
+
+  /* Arabic counts a noun differently at 1, 2, 3-10 and 11+, and "من 3 ساعة"
+     reads like a machine wrote it */
+  function arCount(n, one, two, few, many) {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    if (n >= 3 && n <= 10) return n + ' ' + few;
+    return n + ' ' + many;
+  }
+
+  function sinceWords(at) {
+    var mins = Math.max(1, Math.round((Date.now() - at) / 60000));
+    if (mins < 60) return T('من ' + arCount(mins, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'), mins + ' min ago');
+    var hours = Math.round(mins / 60);
+    if (hours < 24) return T('من ' + arCount(hours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة'), hours + 'h ago');
+    var days = Math.round(hours / 24);
+    if (days < 8) return T('من ' + arCount(days, 'يوم', 'يومين', 'أيام', 'يوم'), days + ' days ago');
+    var d = new Date(at);
+    return T('من ' + d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' }),
+      'since ' + d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' }));
+  }
+
+  function firstLine(text) {
+    var line = String(text || '').split('\n').map(function (l) { return l.trim(); })
+      .filter(Boolean)[0] || '';
+    return line.replace(/^[•\-*]\s*/, '').slice(0, 90);
+  }
+
+  function summaryStamp(s) {
+    var d = new Date(s.createdAt || Date.now());
+    return d.toLocaleDateString(localeTag(), { day: 'numeric', month: 'short' }) + ' · ' +
+      d.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function summaryErrorText(code) {
+    var c = String(code || '');
+    if (c === 'summary_key_missing') {
+      return T('الملخص محتاج مفتاح Gemini في السيرفر، ومش متظبط لسه. المفتاح بيتحط في الـWorker باسم GEMINI_API_KEY.',
+        'The summary needs a Gemini key on the server, and it is not set yet. It goes in the Worker as GEMINI_API_KEY.');
+    }
+    if (c === 'too_many') return T('عملت ملخصات كتير في الساعة الأخيرة. جرب بعد شوية.', 'That is a lot of summaries in one hour. Try again shortly.');
+    if (c === 'summary_busy') return T('الخدمة مشغولة دلوقتي. جرب تاني بعد دقيقة.', 'The service is busy. Try again in a minute.');
+    if (c === 'summary_empty') return T('الملخص رجع فاضي. جرب تاني.', 'The summary came back empty. Try again.');
+    if (c === 'no_summary_endpoint') return T('السيرفر مش متظبط في التطبيق.', 'The server address is not set in the app.');
+    if (c === 'summary_plan') return T('الملخص ده في خطة أعلى. افتح الترقية وشوف.', 'This one is in a higher plan. Open the upgrade screen to see.');
+    if (c === 'room_read_failed' || c === 'permission-denied') return T('مش قادر أقرا الرسايل دلوقتي.', 'The room could not be read just now.');
+    if (/expired|unauthenticated|401/.test(c)) return T('الجلسة انتهت. سجل دخول تاني.', 'Your session ended. Sign in again.');
+    return T('الملخص ما جاش. جرب تاني.', 'The summary did not come back. Try again.');
+  }
+
+  /* the confirmation step: nothing runs until he presses the button himself,
+     because a mistaken tap should cost nothing */
+  function openSummaryModal() {
+    if (!state.me) return;
+    /* the plan table decides: it ships in Free, and the owner can move it to
+       Pro or Max from his own dashboard without touching this file */
+    if (!planAllows('summary', 'free')) return lockToast(planNeed('summary', 'free') || 'pro');
+    if (state.summaryBusy) return toast(T('في ملخص شغال…', 'A summary is already running…'));
+    var since = summarySince();
+    var root = $('#modalRoot');
+    root.innerHTML = '<div class="modal-scrim" id="sumScrim"><div class="modal sum-modal" role="dialog" aria-modal="true" aria-labelledby="sumTitle">' +
+      '<div class="modal-head"><h3 id="sumTitle">' + T('لخّص اللي اتقال', 'Summarise the room') + '</h3>' +
+        '<button class="icon-btn" id="sumClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
+      '<div class="modal-body">' +
+        '<p class="sum-when">' + T('آخر زيارة ليك ', 'Your last visit was ') +
+          '<strong>' + esc(state.lastVisitAt ? sinceWords(since) : T('آخر 24 ساعة', 'the last 24 hours')) + '</strong></p>' +
+        '<div class="field"><label for="sumName">' + T('اسمك (اختياري)', 'Your name (optional)') + '</label>' +
+          '<input id="sumName" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="' +
+            T('مثلاً: عبدالله', 'e.g. AbdAllah') + '">' +
+          '<p class="hint">' + T('لو كتبته، أي حاجة اتقالت عنك تيجي في أول الملخص.',
+            'If you fill it in, anything said about you comes first.') + '</p></div>' +
+        '<p class="hint sum-note">' + T('بيوصلك في الخاص، مقروء بس.',
+          'It arrives privately, read only.') + '</p>' +
+        '<p class="sum-err" id="sumErr" hidden></p>' +
+      '</div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="sumCancel">' + T('إلغاء', 'Cancel') + '</button>' +
+        '<button type="button" class="btn primary" id="sumGo">' + T('لخّص', 'Summarise') + '</button></div>' +
+      '</div></div>';
+    function close() { root.innerHTML = ''; }
+    $('#sumClose').addEventListener('click', close);
+    $('#sumCancel').addEventListener('click', close);
+    $('#sumScrim').addEventListener('click', function (ev) { if (ev.target.id === 'sumScrim') close(); });
+    $('#sumGo').addEventListener('click', function () { runSummary($('#sumName').value, close); });
+    $('#sumName').addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); runSummary($('#sumName').value, close); }
+    });
+    setTimeout(function () { var i = $('#sumName'); if (i) i.focus(); }, 80);
+  }
+
+  function runSummary(name, close) {
+    var be = state.backend;
+    var go = $('#sumGo');
+    var errBox = $('#sumErr');
+    if (!be || !be.summarize) {
+      if (errBox) { errBox.hidden = false; errBox.textContent = summaryErrorText('no_summary_endpoint'); }
+      return;
+    }
+    state.summaryBusy = true;
+    if (go) { go.disabled = true; go.textContent = T('بيلخص…', 'Summarising…'); }
+    if (errBox) errBox.hidden = true;
+    be.summarize({
+      since: summarySince(),
+      name: String(name || '').trim(),
+      lang: (window.NokvethI18n && window.NokvethI18n.lang() === 'en') ? 'en' : 'ar'
+    }).then(function (res) {
+      state.summaryBusy = false;
+      if (close) close();
+      if (res.empty) { toast(T('مفيش حاجة جديدة من آخر زيارة.', 'Nothing new since your last visit.')); return; }
+      if (res.id) state.summaryFocus = res.id;
+      /* the archive write can fail while the words are already written: show
+         them anyway rather than throwing away the answer */
+      if (!res.saved && res.text) {
+        state.summaries = [{ id: 'live', text: res.text, createdAt: Date.now(), count: res.count || 0,
+          name: '', lang: 'ar', live: true }].concat(state.summaries || []);
+        state.summaryFocus = 'live';
+      }
+      openSummaryView(state.summaryFocus || '');
+    }).catch(function (err) {
+      state.summaryBusy = false;
+      if (go) { go.disabled = false; go.textContent = T('لخّص', 'Summarise'); }
+      var code = (err && (err.code || err.message)) || '';
+      if (errBox) { errBox.hidden = false; errBox.textContent = summaryErrorText(code); }
+      else toast(esc(summaryErrorText(code)));
+    });
+  }
+
+  /* the private, read-only thread the summary arrives in: the composer, the
+     block button and the two call buttons are gone, so there is nothing to
+     answer with */
+  function openSummaryView(id) {
+    if (state.dm.unsub) { try { state.dm.unsub(); } catch (e) {} }
+    if (state.dm.schedUnsub) { try { state.dm.schedUnsub(); } catch (e) {} }
+    state.dm = { open: true, uid: '', name: T('ملخص الروم', 'Room summary'), convId: '', messages: [],
+      unsub: null, readOnly: true, summary: true };
+    state.summaryFocus = id || '';
+    $('#dmName').textContent = state.dm.name;
+    $('#dmSub').textContent = T('ملخص · مقروء بس', 'Summary · read only');
+    var av = $('#dmAvatar');
+    if (av) av.textContent = '✳';
+    $('#dmComposer').hidden = true;
+    $('#dmBlock').hidden = true;
+    $('#dmCall').hidden = true;
+    $('#dmVideo').hidden = true;
+    $('#dmView').hidden = false;
+    $('.chat').classList.add('dm-open');
+    $('#sidebar').classList.remove('open');
+    $('#drawerScrim').hidden = true;
+    renderSummaryView();
+  }
+
+  function summaryCardHtml(s) {
+    var lines = String(s.text || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+    var body = lines.map(function (line) {
+      var bullet = /^[•\-*]\s*/.test(line);
+      return '<p class="sum-line' + (bullet ? ' b' : '') + '">' + esc(line.replace(/^[•\-*]\s*/, '')) + '</p>';
+    }).join('');
+    return '<article class="sum-card" data-sum-id="' + esc(s.id) + '">' +
+      '<div class="sum-card-head"><span class="sum-badge">' + T('ملخص', 'Summary') + '</span>' +
+        '<time>' + esc(summaryStamp(s)) + '</time>' +
+        (s.count ? '<span class="sum-count">' + s.count + T(' رسالة', ' messages') + '</span>' : '') +
+        (s.live ? '<span class="sum-count">' + T('مش محفوظ', 'not kept') + '</span>' : '') + '</div>' +
+      (s.name ? '<div class="sum-for">' + esc(T('مركز على: ', 'Focused on: ') + s.name) + '</div>' : '') +
+      '<div class="sum-body">' + body + '</div>' +
+      '<div class="sum-readonly">' + T('مقروء بس — مش بترد عليه', 'Read only — there is no reply') + '</div>' +
+      '</article>';
+  }
+
+  function renderSummaryView() {
+    var box = $('#dmList');
+    if (!box) return;
+    var list = state.summaries || [];
+    box.innerHTML = list.length
+      ? list.map(summaryCardHtml).join('')
+      : '<div class="dm-empty">' + T('مفيش ملخصات لسه. دوس «لخّص اللي اتقال» وهو يجيبلك آخر حاجة حصلت.',
+          'No summaries yet. Press “Summarise the room” and it brings you the last stretch.') + '</div>';
+    var scroller = $('#dmMessages');
+    if (scroller) scroller.scrollTop = 0;
+  }
+
+  function paintSummarySide() {
+    var section = $('#summarySection');
+    if (!section) return;
+    var show = !!(state.me && !state.me.guest);
+    section.hidden = !show;
+    if (!show) return;
+    var list = state.summaries || [];
+    $('#summaryCount').textContent = list.length;
+    var box = $('#summaryList');
+    box.innerHTML = list.length
+      ? list.slice(0, 6).map(function (s) {
+          return '<li class="dm-thread sum-thread" data-sum="' + esc(s.id) + '">' +
+            '<span class="sum-dot" aria-hidden="true">✳</span>' +
+            '<span><strong>' + esc(summaryStamp(s)) + '</strong>' +
+            '<span class="dm-last">' + esc(firstLine(s.text) || '—') + '</span></span></li>';
+        }).join('')
+      : '<li class="empty-row">' + T('مفيش ملخصات لسه', 'No summaries yet') + '</li>';
+    box.querySelectorAll('[data-sum]').forEach(function (li) {
+      li.addEventListener('click', function () { openSummaryView(li.getAttribute('data-sum')); });
+    });
+  }
+
+  /* the badge on the two ways in, repainted whenever the owner moves the row
+     in his plans table (markPlanLock wires that itself) */
+  function paintSummaryLocks() {
+    markPlanLock($('#summaryBtn'), 'summary', 'free');
+    markPlanLock($('#summarySideBtn'), 'summary', 'free');
+  }
+
+  /* one listener for the inbox, one mark of when he was last here, and a beat
+     so the mark means "the last time he was here" rather than "the moment he
+     arrived" */
+  function startSummary() {
+    var be = state.backend;
+    if (!be || state.summaryWired) return;
+    state.summaryWired = true;
+    paintSummaryLocks();
+    if (be.lastVisit) {
+      be.lastVisit().then(function (at) {
+        state.lastVisitAt = at || 0;
+        if (be.markVisit) be.markVisit();
+      }).catch(function () {});
+      clearInterval(state.summaryBeat);
+      state.summaryBeat = setInterval(function () {
+        if (document.visibilityState !== 'hidden' && be.markVisit) be.markVisit();
+      }, 120000);
+      if (!state.summaryAwayWired) {
+        state.summaryAwayWired = true;
+        window.addEventListener('pagehide', function () {
+          if (state.backend && state.backend.markVisit) state.backend.markVisit();
+        });
+      }
+    }
+    if (be.onSummaries) {
+      state.summaryUnsub = be.onSummaries(function (list) {
+        state.summaries = list || [];
+        paintSummarySide();
+        if (state.dm.open && state.dm.summary) renderSummaryView();
+      });
+    }
+    paintSummarySide();
+  }
+
+  (function wireSummaryButtons() {
+    var head = $('#summaryBtn');
+    if (head) head.addEventListener('click', openSummaryModal);
+    var side = $('#summarySideBtn');
+    if (side) side.addEventListener('click', openSummaryModal);
+  })();
 
   /* open a private thread from a search hit and land on the message itself */
   function openDmAndJump(convId, uid, name, id) {
@@ -4404,6 +5629,27 @@
       setBurnDm(!state.burnDm);
     });
     $('#searchBtn').addEventListener('click', function () { toggleSearch(); });
+    var mentionsBtn = $('#mentionsBtn');
+    if (mentionsBtn) mentionsBtn.addEventListener('click', openMentions);
+    var pollBtn = $('#pollBtn');
+    if (pollBtn) pollBtn.addEventListener('click', function () { openPollComposer('main'); });
+    document.addEventListener('click', function (ev) {
+      var q = ev.target.closest('[data-wq]');
+      if (!q) return;
+      var i = Number(q.getAttribute('data-i'));
+      var doc = watchState.doc || {};
+      var queue = (doc.queue || []).slice();
+      if (!queue[i] && q.getAttribute('data-wq') !== 'skip') return;
+      var what = q.getAttribute('data-wq');
+      if (what === 'up' && i > 0) { var a = queue[i - 1]; queue[i - 1] = queue[i]; queue[i] = a; writeWatch({ queue: queue }); }
+      else if (what === 'down' && i < queue.length - 1) { var b = queue[i + 1]; queue[i + 1] = queue[i]; queue[i] = b; writeWatch({ queue: queue }); }
+      else if (what === 'drop') { queue.splice(i, 1); writeWatch({ queue: queue }); }
+      else if (what === 'skip') {
+        var jump = queueId(queue[i]);
+        if (!jump) return;
+        writeWatch({ videoId: jump, at: 0, playing: true, queue: queue.filter(function (_, k) { return k !== i; }) });
+      }
+    });
     $('#searchClose').addEventListener('click', function () { toggleSearch(false); });
     $('#searchInput').addEventListener('input', function (ev) {
       var value = ev.target.value;
@@ -4479,6 +5725,13 @@
         }
         return;
       }
+      var pollOpt = ev.target.closest('[data-poll]');
+      if (pollOpt) {
+        castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'main');
+        return;
+      }
+      var ytPlay = ev.target.closest('[data-yt]');
+      if (ytPlay) { openWatch(ytPlay.getAttribute('data-yt')); return; }
       var reactionBtn = ev.target.closest('[data-react]');
       if (reactionBtn) {
         var rMsg = state.messages.filter(function (m) { return m.id === reactionBtn.getAttribute('data-id'); })[0];
@@ -4681,7 +5934,9 @@
       state.backend.setTyping(input.value.length > 0);
       maybeMention();
     });
+    startWatch();
     input.addEventListener('keydown', function (e) {
+      if (mentionKey(e, input, $('#mentionMenu'))) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
@@ -4717,7 +5972,11 @@
     });
     document.addEventListener('click', function (ev) {
       if (!ev.target.closest('.attach-wrap')) $('#attachMenu').hidden = true;
-      if (!ev.target.closest('.input-wrap')) $('#mentionMenu').hidden = true;
+      if (!ev.target.closest('.input-wrap')) {
+        $('#mentionMenu').hidden = true;
+        var roomMenu = $('#roomMentionMenu');
+        if (roomMenu) roomMenu.hidden = true;
+      }
     });
     $$('#attachMenu button').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -4732,6 +5991,10 @@
           if (!can('burn')) return permRefused('Burning messages');
           hintOnce('burn', window.NokvethI18n.t('hint.burn'), btn);
           setBurnRoom(!state.burnRoom);
+          return;
+        }
+        if (kind === 'poll') {
+          openPollComposer('main');
           return;
         }
         if (kind === 'sticker') {
@@ -4763,9 +6026,16 @@
       var file = ev.target.files && ev.target.files[0];
       if (!file) return;
       if (state.pickerMode === 'sticker') openStickerDialog(file);
+      else if (state.pickerMode === 'emoji') openEmojiDialog(file);
       else if (state.pickerMode === 'photo') uploadProfilePhoto(file);
       else if (state.pickerMode === 'dm') sendDmFile(file);
       else handleFile(file);
+    });
+
+    /* the emoji picker's "make one" tile lands here */
+    document.addEventListener('nokveth:new-emoji', function () {
+      if (!planAllows('cutout', 'free')) return lockToast(planNeed('cutout', 'free') || 'pro');
+      chooseEmojiFile();
     });
 
     $('#stickerBtn').addEventListener('click', function (ev) {
@@ -5113,30 +6383,81 @@
 
   /* ---------------- @mention menu ---------------- */
 
-  function maybeMention() {
-    var input = $('#input');
-    var menu = $('#mentionMenu');
-    var caret = input.selectionStart;
+  /* the names a composer offers: the people in the room when a room is being
+     typed in, everybody otherwise, never the owner and never me */
+  function mentionNames(input) {
+    var me = (state.me && state.me.name) || '';
+    var pool = state.accounts || [];
+    if (input && input.id === 'roomInput' && state.room.open) {
+      var members = (state.room.data && state.room.data.members) || [];
+      pool = pool.filter(function (a) { return members.indexOf(a.uid) !== -1; });
+    }
+    return Array.from(new Set(pool
+      .filter(function (a) { return a && a.name && !isOwnerName(a.name) && !same(a.name, me); })
+      .map(function (a) { return a.name; })));
+  }
+
+  function mentionMenuOpen(menu) {
+    return !!(menu && !menu.hidden && menu.__names && menu.__names.length);
+  }
+
+  function pickMention(input, menu, name) {
+    if (!name) return false;
+    var caret = input.selectionStart || 0;
+    var before = input.value.slice(0, caret);
+    var replaced = before.replace(/@([\p{L}\p{N}._-]*)$/u, '@' + name + ' ');
+    input.value = replaced + input.value.slice(caret);
+    menu.hidden = true;
+    try { input.setSelectionRange(replaced.length, replaced.length); } catch (e) {}
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+
+  /* arrows move, Enter or Tab takes the name, Escape leaves it alone. Enter
+     has to be caught here, or it would send "@ro" instead of naming the person */
+  function mentionKey(ev, input, menu) {
+    if (!mentionMenuOpen(menu)) return false;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      var n = menu.__names.length;
+      menu.__index = (menu.__index + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n;
+      $$('button', menu).forEach(function (b, i) { b.classList.toggle('active', i === menu.__index); });
+      return true;
+    }
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      ev.preventDefault();
+      return pickMention(input, menu, menu.__names[menu.__index]);
+    }
+    if (ev.key === 'Escape') { ev.preventDefault(); menu.hidden = true; return true; }
+    return false;
+  }
+
+  function maybeMention(input, menu) {
+    input = input || $('#input');
+    menu = menu || $('#mentionMenu');
+    if (!input || !menu) return;
+    if (!planAllows('mentions', 'free')) { menu.hidden = true; return; }
+    var caret = input.selectionStart || 0;
     var before = input.value.slice(0, caret);
     var match = /@([\p{L}\p{N}._-]*)$/u.exec(before);
     if (!match) { menu.hidden = true; return; }
     var query = match[1].toLowerCase();
-    var names = Array.from(new Set(state.accounts
-      .filter(function (a) { return !isOwnerName(a.name); })
-      .map(function (a) { return a.name; })));
-    var hits = names.filter(function (n) { return n.toLowerCase().indexOf(query) === 0; }).slice(0, 6);
+    var hits = mentionNames(input).filter(function (n) { return n.toLowerCase().indexOf(query) === 0; }).slice(0, 6);
     if (!hits.length) { menu.hidden = true; return; }
-    menu.innerHTML = hits.map(function (n) {
-      return '<button type="button" data-name="' + esc(n) + '">' + avatarTag(n) + esc(n) + '</button>';
+    menu.innerHTML = hits.map(function (n, i) {
+      return '<button type="button" class="' + (i === 0 ? 'active' : '') + '" data-name="' + esc(n) + '">' + avatarTag(n) + esc(n) + '</button>';
     }).join('');
+    menu.__names = hits;
+    menu.__index = 0;
     menu.hidden = false;
-    $$('button', menu).forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var name = btn.getAttribute('data-name');
-        input.value = before.replace(/@[\p{L}\p{N}._-]*$/u, '@' + name + ' ') + input.value.slice(caret);
-        menu.hidden = true;
-        input.focus();
+    $$('button', menu).forEach(function (btn, i) {
+      btn.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+      btn.addEventListener('mouseenter', function () {
+        menu.__index = i;
+        $$('button', menu).forEach(function (b, k) { b.classList.toggle('active', k === i); });
       });
+      btn.addEventListener('click', function () { pickMention(input, menu, btn.getAttribute('data-name')); });
     });
   }
 
@@ -5257,11 +6578,12 @@
       (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '') +
       mediaHtml(m, m.media && m.media.url) +
       '</div>' +
-      (reactionHtml ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
+      (reactionHtml && !parsePoll(m.text) ? '<div class="reactions">' + reactionHtml + '</div>' : '') +
       '</div>' + actions + '</article>';
   }
 
   function renderRoom() {
+    watchReactions(state.room.messages);
     var box = $('#roomMsgList');
     if (!box) return;
     var room = state.room.data;
@@ -5292,6 +6614,7 @@
     $('#drawerScrim').hidden = true;
     paintRoomHeader();
     renderRoom();
+    startWatch();
     var target = { kind: 'room2', roomId: id };
     state.room.unsubs.push(state.backend.watchRoom(id, function (r) {
       if (!r) { closeRoomView(); toast('That room was deleted.'); return; }
@@ -5320,6 +6643,8 @@
   }
 
   function closeRoomView() {
+    stopWatch();
+    startWatch();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
     state.room = { open: false, id: '', data: null, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null };
     $('#roomView').hidden = true;
@@ -5349,7 +6674,7 @@
     if (!text && !media) return;
     var reply = state.room.replyTo ? { id: state.room.replyTo.id, author: state.room.replyTo.author, text: snippet(state.room.replyTo.text, 120) } : null;
     $('#roomSend').disabled = true;
-    state.backend.sendRoomMessage(state.room.id, { text: text, media: media, replyTo: reply }).then(function () {
+    state.backend.sendRoomMessage(state.room.id, { text: text, media: media, replyTo: reply, mentions: mentionUids(text) }).then(function () {
       input.value = '';
       state.room.pending = null;
       state.room.replyTo = null;
@@ -5761,7 +7086,13 @@
       $('#roomReplyBar').hidden = true;
     });
     $('#roomComposer').addEventListener('submit', function (ev) { ev.preventDefault(); roomSend(); });
+    $('#roomInput').addEventListener('input', function () {
+      maybeMention($('#roomInput'), $('#roomMentionMenu'));
+    });
+    var roomPollBtn = $('#roomPollBtn');
+    if (roomPollBtn) roomPollBtn.addEventListener('click', function () { openPollComposer('room'); });
     $('#roomInput').addEventListener('keydown', function (ev) {
+      if (mentionKey(ev, $('#roomInput'), $('#roomMentionMenu'))) return;
       if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); roomSend(); }
     });
     $('#roomAttach').addEventListener('click', function () {
@@ -5806,6 +7137,13 @@
       $('#roomRecBar').hidden = true;
     });
     $('#roomMsgList').addEventListener('click', function (ev) {
+      var pollOpt = ev.target.closest('[data-poll]');
+      if (pollOpt) {
+        castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'room');
+        return;
+      }
+      var ytPlay = ev.target.closest('[data-yt]');
+      if (ytPlay) { openWatch(ytPlay.getAttribute('data-yt')); return; }
       var reactBtn = ev.target.closest('[data-room-react]');
       if (reactBtn) {
         state.backend.setRoomReaction(state.room.id, reactBtn.getAttribute('data-id'), reactBtn.getAttribute('data-room-react'))

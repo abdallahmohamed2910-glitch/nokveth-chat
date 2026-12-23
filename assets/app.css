@@ -826,11 +826,40 @@ ul { list-style: none; margin: 0; padding: 0; }
   max-width: calc(var(--col) + 40px);
   margin: 0 auto;
   display: flex;
-  align-items: flex-end;
+  /* one line, one level: every control keeps its centre level with the words
+     even when the field grows to three lines, and the field itself is a flex
+     box so its words sit on that same centre instead of 3px above it */
+  align-items: center;
+  --ctl: 40px;
   gap: 8px;
   padding: 10px 20px 18px;
   border-top: 1px solid transparent;
   background: var(--bg);
+}
+.composer .input-wrap { display: flex; align-items: center; }
+/* one height for every control in the row. It was three: the attach, mic,
+   sticker, burn, whisper and schedule buttons were 40, the emoji and the other
+   icon buttons 38, and send 42 - so the row stepped by 4px. One number now
+   drives all of them, and the 420px breakpoint moves that number instead of
+   patching each button separately. */
+.composer .icon-btn,
+.composer .attach-btn,
+.composer .sticker-btn,
+.composer .mic-btn,
+.composer .burn-btn,
+.composer .whisper-btn,
+.composer #scheduleBtn,
+.composer #dmScheduleBtn,
+.composer .send-btn {
+  width: var(--ctl);
+  min-width: var(--ctl);
+  height: var(--ctl);
+  border-radius: var(--r-md);
+}
+.composer .send-btn { width: auto; padding: 0 18px; }
+@media (max-width: 420px) {
+  .composer { --ctl: 36px; }
+  .composer .send-btn { padding: 0 14px; }
 }
 .reply-bar:not([hidden]) + .composer { border-top-color: transparent; padding-top: 8px; }
 
@@ -1991,7 +2020,7 @@ body.in-call { overscroll-behavior: none; }
 /* a narrow screen has less room for composer buttons: the extra two move into
    the attach menu instead of squeezing the text box */
 @media (max-width: 560px) {
-  .composer .burn-btn, .composer .whisper-btn { display: none; }
+  .composer .burn-btn, .composer .whisper-btn, .composer #pollBtn { display: none; }
   .composer .input-wrap { min-width: 0; }
   #input, #dmInput { min-width: 0; }
   .attach-menu { min-width: 168px; }
@@ -3216,6 +3245,7 @@ html[data-theme="light"] .media-frame .chat-img { background: var(--panel); }
 
 .composer {
   gap: 8px;
+  align-items: center;
   padding: 10px 20px calc(16px + env(safe-area-inset-bottom));
   background: linear-gradient(to top, var(--bg) 62%, transparent);
   max-width: calc(var(--col) + 40px);
@@ -5105,3 +5135,286 @@ body.gal-open { overflow: hidden; }
 /* V50 — the row of faces above the composer is gone: who is online lives
    in the member list, and only there. */
 .presence-bar { display: none !important; }
+
+/* ---------- mentions ---------------------------------------------------- */
+
+/* the button in the header carries how many lines named me since I last
+   looked, and nothing once I have */
+#mentionsBtn { position: relative; }
+#mentionsBtn.has-new::after {
+  content: attr(data-count);
+  position: absolute;
+  top: -4px;
+  inset-inline-end: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* one line per mention: who, what was said, and when */
+.mention-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  text-align: start;
+  color: var(--text-2);
+}
+.mention-row:hover, .mention-row:focus-visible { background: var(--hover); }
+.mention-row .mention-who { font-size: 13px; font-weight: 650; color: var(--text); }
+.mention-row .mention-what { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-row .mention-when { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+
+/* ---------- one reaction, big, for a moment ------------------------------ */
+
+.big-reaction {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: min(34vh, 230px);
+  line-height: 1;
+  pointer-events: none;
+  z-index: 95;
+  filter: drop-shadow(0 20px 44px rgba(0, 0, 0, .5));
+  animation: bigPop .62s cubic-bezier(.2, .9, .2, 1) both;
+}
+.big-reaction.leaving { animation: bigOut .23s ease forwards; }
+
+@keyframes bigPop {
+  0%   { transform: scale(.35) rotate(-8deg); opacity: 0; }
+  55%  { transform: scale(1.12) rotate(3deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes bigOut {
+  to { transform: scale(1.25); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .big-reaction { animation-duration: .18s; }
+  .big-reaction.leaving { animation-duration: .12s; }
+}
+
+/* ---------- a poll ------------------------------------------------------- */
+
+.poll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  min-width: 230px;
+}
+.poll-q { font-size: 14px; font-weight: 650; color: var(--text); line-height: 1.4; }
+.poll-opts { display: flex; flex-direction: column; gap: 6px; }
+.poll-opt {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "face label count" "face who who";
+  gap: 2px 9px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  text-align: start;
+}
+.poll-opt:hover { background: var(--hover); border-color: var(--line); }
+.poll-opt.mine { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); }
+.poll-opt .poll-face { grid-area: face; font-size: 17px; }
+.poll-opt .poll-label { grid-area: label; font-size: 13.5px; color: var(--text); }
+.poll-opt .poll-count { grid-area: count; font-size: 12px; font-weight: 700; color: var(--text-3); }
+.poll-opt.mine .poll-count { color: var(--accent); }
+.poll-opt .poll-who { grid-area: who; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poll-hint { font-size: 11.5px; color: var(--text-3); }
+.poll-row { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; }
+.poll-row .poll-face { font-size: 16px; }
+.poll-input {
+  flex: 1;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13.5px;
+}
+.poll-input:focus { border-color: var(--accent); outline: none; }
+
+/* ---------- watch together ---------------------------------------------- */
+
+/* the card under a message that carries a YouTube link: a door, not a player */
+.yt-card { display: flex; align-items: center; gap: 10px; margin-top: 7px; }
+.yt-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.yt-play:hover { background: var(--hover); border-color: var(--accent-line); }
+.yt-tri { color: var(--accent); font-size: 11px; }
+.yt-open { font-size: 12px; color: var(--text-3); text-decoration: none; }
+.yt-open:hover { color: var(--accent); }
+
+/* the bar sits above the composer, so the room keeps talking while it plays */
+.watch-bar {
+  flex: none;
+  margin: 0 12px 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .35);
+  overflow: hidden;
+}
+.watch-top { display: flex; align-items: center; gap: 6px; padding: 7px 8px 7px 11px; }
+.watch-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.watch-now { flex: 1; font-size: 12px; font-weight: 600; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-stage { position: relative; width: 100%; height: 168px; background: #000; }
+@media (min-width: 700px) { .watch-stage { height: 210px; } }
+.watch-stage iframe, .watch-stage > div { width: 100%; height: 100%; border: 0; display: block; }
+.watch-queue { list-style: none; margin: 0; padding: 4px 8px 8px; max-height: 190px; overflow-y: auto; }
+.watch-item { display: flex; align-items: center; gap: 5px; padding: 4px 2px; font-size: 12px; }
+.watch-num { width: 15px; color: var(--text-3); }
+.watch-thumb { width: 42px; height: 24px; border-radius: 4px; object-fit: cover; flex: none; background: #000; }
+.watch-link { flex: 1; color: var(--text-2); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
+.watch-item button {
+  width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--line-soft);
+  background: transparent; color: var(--text-2); font-size: 11px; line-height: 1;
+}
+.watch-item button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.watch-item button:disabled { opacity: .35; }
+.watch-empty { font-size: 12px; color: var(--text-3); padding: 6px 4px; }
+@media (max-width: 420px) {
+  .watch-bar { margin: 0 8px 4px; }
+  .watch-stage { height: 152px; }
+}
+
+/* ---------- the room summary -------------------------------------------
+ * Its own selectors only: nothing here touches the composer row or any
+ * control the rest of the app sizes in app.css.
+ */
+
+.sum-when {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.sum-when strong { color: var(--text); }
+
+.sum-note {
+  margin: 4px 0 0;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.sum-err {
+  margin: 12px 0 0;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* the sidebar row: the same shape as a private thread, with a mark instead of
+   a face */
+.sum-thread { cursor: pointer; }
+.sum-dot {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* the recap itself, inside the read-only thread */
+.sum-card {
+  margin: 0 auto 14px;
+  width: min(640px, 100%);
+  padding: 14px 16px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.sum-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.sum-badge {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .03em;
+}
+.sum-card-head time { flex: 1; font-variant-numeric: tabular-nums; }
+.sum-count { white-space: nowrap; }
+.sum-for {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sum-body { font-size: 14.5px; line-height: 1.65; }
+.sum-line { margin: 0 0 6px; }
+.sum-line.b {
+  padding-inline-start: 16px;
+  position: relative;
+}
+.sum-line.b::before {
+  content: "•";
+  position: absolute;
+  inset-inline-start: 2px;
+  color: var(--accent);
+}
+.sum-line:last-child { margin-bottom: 0; }
+.sum-readonly {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+/* the phone header already carries four controls; the recap lives in the
+   drawer there, exactly like the theme and the quick search */
+@media (max-width: 420px) {
+  #summaryBtn { display: none; }
+}

@@ -91,11 +91,30 @@ const fs = {
   'conversations/c1/messages/m1': { uid: 'u1', to: 'u2', author: 'Abd', text: 'hello there' },
   'conversations/c1/messages/m9': { uid: 'other', to: 'u2', author: 'X', text: 'not mine' },
   'messages/g1': { uid: 'u1', author: 'Abd', text: '', media: { kind: 'image' } },
+  /* the broadcast now asks the profile itself: a removed account keeps its
+     login, so a valid token is not a live member */
+  'accounts/u1': { name: 'Abd', nameKey: 'abd', tier: 'free' },
   'rooms/r1': { members: ['u1', 'u3'], ownerUid: 'u1' },
   'rooms/r1/messages/rm1': { uid: 'u1', author: 'Abd', text: 'room hi' },
   'calls/k1': { members: ['u1', 'u2'], names: ['Abd', 'Sara'], callerUid: 'u1', mode: 'video' },
   'calls/k2': { members: ['u1'], names: ['Abd'], hostUid: 'u1', room: 'general', kind: 'room', mode: 'audio' }
 };
+/* a document the way Firestore answers it: booleans stay booleans and maps
+   stay maps, because the plans table is a map of booleans and a stringified
+   "false" would quietly pass for a yes */
+function enc(v) {
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return { integerValue: String(v) };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(enc) } };
+  if (v && typeof v === 'object') {
+    const f = {};
+    for (const [a, b] of Object.entries(v)) f[a] = enc(b);
+    return { mapValue: { fields: f } };
+  }
+  return { nullValue: null };
+}
+
 function fsDoc(path) {
   const key = decodeURIComponent(path.replace('/v1/projects/nokveth-chat/databases/(default)/documents/', '').replace(/^\/documents\//, ''));
   if (key === 'members') {
@@ -104,17 +123,54 @@ function fsDoc(path) {
   const doc = fs[key];
   if (!doc) return null;
   const fields = {};
-  for (const [k, v] of Object.entries(doc)) {
-    if (typeof v === 'string') fields[k] = { stringValue: v };
-    else if (typeof v === 'number') fields[k] = { integerValue: String(v) };
-    else if (Array.isArray(v)) fields[k] = { arrayValue: { values: v.map((x) => ({ stringValue: x })) } };
-    else if (v && typeof v === 'object') { const m = {}; for (const [a, b] of Object.entries(v)) m[a] = { stringValue: String(b) }; fields[k] = { mapValue: { fields: m } }; }
-  }
+  for (const [k, v] of Object.entries(doc)) fields[k] = enc(v);
   return { name: 'projects/x/databases/(default)/documents/' + key, fields };
 }
 
+/* ---- the room, and the model ---- */
+const room = [
+  { id: 'r1', author: 'Sara', text: 'هنقفل الحساب بكرة الساعة 9', createdAt: '2026-12-22T20:00:00.000Z' },
+  { id: 'r2', author: 'Mona', text: 'تمام', createdAt: '2026-12-22T20:01:00.000Z' },
+  { id: 'r3', author: 'Sara', text: 'عبدالله، انت هتاخد اللينك؟', createdAt: '2026-12-22T20:02:00.000Z' },
+  { id: 'r4', author: 'Khaled', text: 'ويسبر', whisper: true, createdAt: '2026-12-22T20:03:00.000Z' },
+  { id: 'r5', author: 'Khaled', text: 'محروقة', burn: true, createdAt: '2026-12-22T20:04:00.000Z' },
+  { id: 'r6', author: 'Khaled', text: 'اتمسحت', deleted: true, createdAt: '2026-12-22T20:05:00.000Z' },
+  { id: 'r7', author: 'Mona', text: '', media: { kind: 'image' }, createdAt: '2026-12-22T20:06:00.000Z' }
+];
+let geminiPrompts = [];
+let geminiAnswer = '• سارة قالت إن الحساب هيتقفل بكرة 9.\n• سارة سألت عن اللينك.';
+let geminiStatus = 200;
+const saved = [];
+
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
+  if (u.includes('documents:runQuery')) {
+    const q = JSON.parse(init.body).structuredQuery;
+    const since = Date.parse(q.where.fieldFilter.value.timestampValue);
+    const rows = room
+      .filter((m) => Date.parse(m.createdAt) > since)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, q.limit)
+      .map((m) => {
+        const fields = { author: { stringValue: m.author }, createdAt: { timestampValue: m.createdAt } };
+        if (m.text !== undefined) fields.text = { stringValue: m.text };
+        if (m.media) fields.media = { mapValue: { fields: { kind: { stringValue: m.media.kind } } } };
+        if (m.whisper) fields.whisper = { booleanValue: true };
+        if (m.burn) fields.burn = { booleanValue: true };
+        if (m.deleted) fields.deleted = { booleanValue: true };
+        return { document: { name: 'projects/x/databases/(default)/documents/messages/' + m.id, fields } };
+      });
+    return new Response(JSON.stringify(rows), { status: 200 });
+  }
+  if (u.includes('generativelanguage.googleapis.com')) {
+    geminiPrompts.push(JSON.parse(init.body));
+    if (geminiStatus !== 200) return new Response('{"error":{"code":429}}', { status: geminiStatus });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: geminiAnswer }] } }] }), { status: 200 });
+  }
+  if (u.includes('/documents/summaries')) {
+    saved.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ name: 'projects/x/databases/(default)/documents/summaries/1' }), { status: 200 });
+  }
   if (u.includes('securetoken@system.gserviceaccount.com')) {
     return new Response(JSON.stringify({ keys: [Object.assign({ kid: 'kid-1', use: 'sig', alg: 'RS256' }, { kty: rsaJwk.kty, n: rsaJwk.n, e: rsaJwk.e })] }), { status: 200 });
   }
@@ -251,6 +307,92 @@ r = await call('POST', '/notify', { kind: 'dm', convId: 'c1', msgId: 'm1' }, t1)
 const outDead = await r.json();
 ok('410 is counted', outDead.gone === 1, JSON.stringify(outDead));
 ok('and the subscription is dropped', ![...env.SUBS.map.keys()].some((k) => k.startsWith('sub:u2:')));
+
+console.log('room summary');
+/* no key: one clear answer, nothing thrown */
+r = await call('POST', '/summary', { since: Date.now() - 3600000 }, t1);
+ok('no key -> 503 summary_key_missing', r.status === 503 && (await r.json()).error === 'summary_key_missing', r.status);
+ok('and the model was never called', geminiPrompts.length === 0);
+
+env.GEMINI_API_KEY = 'test-key';
+const windowStart = Date.parse('2026-12-22T19:00:00.000Z');
+r = await call('POST', '/summary', { since: windowStart, name: 'عبدالله', lang: 'ar' }, t1);
+const sum = await r.json();
+ok('a summary comes back', r.status === 200 && sum.ok === true, JSON.stringify(sum));
+ok('with the model text', /الحساب هيتقفل/.test(sum.text || ''), sum.text);
+ok('and a count of what was read', sum.count === 4, String(sum.count));
+ok('it is written to the caller inbox', sum.saved === true && saved.length === 1);
+ok('the document belongs to the caller', saved[0].fields.uid.stringValue === 'u1');
+ok('and carries the window it covers', saved[0].fields.from.timestampValue === '2026-12-22T19:00:00.000Z');
+
+const sent = geminiPrompts[geminiPrompts.length - 1];
+const promptText = sent.contents[0].parts[0].text;
+ok('a whisper is not in the recap', !/ويسبر/.test(promptText), promptText);
+ok('a burning message is not in the recap', !/محروقة/.test(promptText));
+ok('a deleted message is not in the recap', !/اتمسحت/.test(promptText));
+ok('a picture is marked, not dropped', /\[image\]/.test(promptText), promptText);
+ok('the person name goes into the prompt', /عبدالله/.test(promptText));
+ok('the transcript is oldest first', promptText.indexOf('هنقفل') < promptText.indexOf('اللينك'));
+ok('the rules are in the system prompt', /مفيش مقدمة/.test(sent.systemInstruction.parts[0].text));
+ok('2.5-flash is told not to think first', sent.generationConfig.thinkingConfig.thinkingBudget === 0);
+
+/* the name is optional: blank means no name line at all */
+geminiPrompts = [];
+await call('POST', '/summary', { since: windowStart, name: '  ', lang: 'ar' }, t1);
+ok('a blank name adds no name line', !/اسمه/.test(geminiPrompts[0].contents[0].parts[0].text));
+
+/* a window with nothing in it: no model call, no charge */
+geminiPrompts = [];
+r = await call('POST', '/summary', { since: Date.parse('2026-12-22T21:00:00.000Z') }, t1);
+const none = await r.json();
+ok('an empty window says so', none.ok === true && none.empty === true && none.count === 0, JSON.stringify(none));
+ok('and costs nothing', geminiPrompts.length === 0);
+
+/* the model failing is one clear code, not a stack */
+geminiStatus = 429;
+r = await call('POST', '/summary', { since: windowStart }, t1);
+ok('a busy model -> 429 summary_busy', r.status === 429 && (await r.json()).error === 'summary_busy', r.status);
+geminiStatus = 200;
+
+/* the ceiling per account */
+let limited = 0;
+const t9 = await idToken('u9');
+for (let i = 0; i < 9; i++) {
+  const rr = await call('POST', '/summary', { since: windowStart }, t9);
+  if (rr.status === 429) limited++;
+}
+ok('nine in an hour from one account -> the last is refused', limited >= 1, String(limited));
+ok('the window is clamped, never the future', __test.clampSince(Date.now() + 86400000) < Date.now());
+
+console.log('room summary: the plan table');
+/* the same table the page reads. The owner moved the recap to Pro, and one
+   Free account tries it anyway: the client gate is what a person sees, this
+   one is what a direct call meets. */
+fs['settings/plans'] = { flags: { summary: { free: false, pro: true, max: true } } };
+fs['accounts/u7'] = { tier: 'free' };
+const t7 = await idToken('u7');
+geminiPrompts = [];
+r = await call('POST', '/summary', { since: windowStart }, t7);
+ok('a Free account is refused once it is moved to Pro', r.status === 403 && (await r.json()).error === 'summary_plan', r.status);
+ok('and the model is never called for it', geminiPrompts.length === 0);
+
+fs['accounts/u7'] = { tier: 'pro' };
+r = await call('POST', '/summary', { since: windowStart }, t7);
+ok('the same account on Pro gets it', r.status === 200, r.status);
+
+r = await call('POST', '/summary', { since: windowStart }, await idToken('PFs2SwBkwGOUlOq1bmOnMzRZH8G2'));
+ok('the owner is never locked out of his own feature', r.status === 200, r.status);
+
+fs['settings/plans'] = { flags: { chat: { free: true, pro: true, max: true } } };
+fs['accounts/u7'] = { tier: 'free' };
+r = await call('POST', '/summary', { since: windowStart }, t7);
+ok('a table that does not mention it leaves it Free', r.status === 200, r.status);
+
+/* a plan the Worker cannot read is not a refusal: the page already asked */
+delete fs['settings/plans'];
+delete fs['accounts/u7'];
+r = await call('POST', '/summary', { since: windowStart }, t7);
+ok('an unreadable table does not lock anybody out', r.status === 200, r.status);
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

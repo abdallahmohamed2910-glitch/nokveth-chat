@@ -1,0 +1,308 @@
+/* ==========================================================================
+   Nokveth Chat — the cut-out editor (stickers and emoji from a photo)
+   Its own sheet so app.css keeps its size; it uses the same tokens, so a
+   theme change reaches it without touching a line here.
+   ========================================================================== */
+
+.cut-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(4, 4, 8, .68);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.cut-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 100%;
+  height: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cut-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.cut-head h3 { margin: 0; font-size: 15px; flex: 1; letter-spacing: -.1px; }
+.cut-x {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  font-size: 15px;
+}
+.cut-x:hover { background: var(--hover); color: var(--text); }
+
+/* the photo sits on a checkerboard, so a cut edge is visible as a cut edge */
+.cut-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 10px;
+  background-color: var(--bg-2);
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 140, .12) 25%, transparent 25%, transparent 75%, rgba(128, 128, 140, .12) 75%),
+    linear-gradient(45deg, rgba(128, 128, 140, .12) 25%, transparent 25%, transparent 75%, rgba(128, 128, 140, .12) 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 9px 9px;
+  touch-action: none;
+}
+
+.cut-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: crosshair;
+  touch-action: none;
+}
+.cut-canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  transform-origin: center center;
+  border-radius: 4px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+}
+
+.cut-brush-dot {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .55) inset, 0 0 0 1.5px rgba(0, 0, 0, .45);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 2;
+  transition: opacity .12s ease;
+}
+
+.cut-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: rgba(6, 6, 10, .62);
+  backdrop-filter: blur(2px);
+  text-align: center;
+  padding: 24px;
+}
+.cut-busy-text { font-size: 13.5px; color: var(--text); }
+.cut-bar {
+  display: block;
+  width: 168px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .14);
+  overflow: hidden;
+}
+.cut-bar b {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  border-radius: 99px;
+  transition: width .18s ease;
+}
+
+.cut-compare,
+.cut-unzoom {
+  position: absolute;
+  top: 10px;
+  padding: 6px 10px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(10, 10, 14, .62);
+  border: 1px solid rgba(255, 255, 255, .14);
+  backdrop-filter: blur(6px);
+  user-select: none;
+}
+.cut-compare { left: 10px; }
+.cut-unzoom { right: 10px; }
+
+.cut-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--line);
+}
+
+.cut-tool {
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cut-tool.cut-icon {
+  width: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.cut-tool:hover { background: var(--hover); color: var(--text); }
+.cut-tool.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.cut-tool:disabled { opacity: .4; }
+
+/* a 320px phone is the floor: the five controls share one row there too */
+@media (max-width: 380px) {
+  .cut-tools { gap: 5px; padding: 8px; }
+  .cut-tool { padding: 0 8px; font-size: 12px; height: 32px; }
+  .cut-tool.cut-icon { width: 32px; }
+  .cut-brush { flex: 1 1 40px; min-width: 40px; }
+  .cut-foot { padding: 0 8px 8px; gap: 6px; }
+  .cut-scope { padding: 0 10px; }
+  .cut-actions { padding: 0 8px 10px; }
+}
+
+.cut-brush {
+  flex: 1 1 56px;
+  min-width: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 2px;
+}
+.cut-brush input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.cut-foot {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+.cut-name {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  outline: none;
+}
+.cut-name:focus { border-color: var(--accent); }
+.cut-scope {
+  flex: none;
+  padding: 0 14px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.cut-scope[data-shared="1"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.cut-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+.cut-actions .btn { flex: 1; }
+
+.cut-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 400;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* a laptop or a tablet gets a card, not a takeover */
+@media (min-width: 620px) and (min-height: 560px) {
+  .cut-scrim { padding: 24px; }
+  .cut-sheet {
+    height: auto;
+    max-height: 88vh;
+    border-radius: 16px;
+  }
+  .cut-stage { min-height: 320px; }
+}
+
+
+/* ==========================================================================
+   a custom emoji inside a message
+   The character sits in the text, so the picture has to behave like a letter:
+   on the baseline, the size of the line, and no space of its own on either
+   side. The gap people notice is the one the text itself puts there, not this.
+   ========================================================================== */
+
+/* the same numbers the drawn set uses (.nkemo.nkv): 1.35em tall, dropped .20em,
+   and only .02em of margin, so a photo emoji and a drawn one sit identically
+   next to Arabic */
+.nke {
+  display: inline-block;
+  width: auto;
+  height: 1.35em;
+  vertical-align: -0.20em;
+  margin: 0 0.02em;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.emoji-cell.nke-cell { padding: 3px; }
+.emoji-cell.nke-cell .nke { width: 26px; height: 26px; vertical-align: 0; }
+.emoji-cell.nke-add {
+  color: var(--accent);
+  font-size: 17px;
+  font-weight: 600;
+  border: 1px dashed var(--accent-line);
+  border-radius: 8px;
+}
