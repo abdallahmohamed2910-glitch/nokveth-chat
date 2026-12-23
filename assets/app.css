@@ -3429,6 +3429,50 @@ html[data-theme="light"] .media-frame .chat-img { background: var(--panel); }
   overflow: hidden;
   padding-top: max(10px, env(safe-area-inset-top));
 }
+
+/* the recording chip. It is anchored inside the call screen, not to the
+   viewport, so it can never be clipped; logical inset keeps it on the inline
+   end in both directions, and the blur keeps it legible over a bright video
+   frame as well as over the dark avatar. */
+.call-rec {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  inset-inline-end: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 9px;
+  border-radius: 999px;
+  background: rgba(12, 12, 16, .56);
+  -webkit-backdrop-filter: blur(10px) saturate(1.15);
+  backdrop-filter: blur(10px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, .16);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .09em;
+  line-height: 1;
+  text-transform: uppercase;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .3);
+}
+.call-rec[hidden] { display: none; }
+.call-rec-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #ff2b3d;
+  box-shadow: 0 0 0 0 rgba(255, 43, 61, .5);
+  animation: callRecPulse 2.4s ease-in-out infinite;
+}
+.call-rec-t { display: inline-block; }
+@keyframes callRecPulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(255, 43, 61, .5); }
+  50% { opacity: .45; box-shadow: 0 0 0 5px rgba(255, 43, 61, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .call-rec-dot { animation: none; } }
 .call-aura {
   position: absolute;
   inset: -20% -10% auto -10%;
