@@ -2741,7 +2741,12 @@
 
   function entryThumb(entry) {
     if (!entry || typeof entry !== 'object') return '';
-    if (entry.provider === 'youtube' && entry.id) return 'https://i.ytimg.com/vi/' + entry.id + '/mqdefault.jpg';
+    if (entry.provider === 'youtube') {
+      /* an album's id is "list:…" and that is not a picture: the cover comes
+         from the track the album starts on */
+      var vid = entry.start || (/^[A-Za-z0-9_-]{11}$/.test(String(entry.id || '')) ? entry.id : '');
+      if (vid) return 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
+    }
     return '';
   }
 
@@ -2772,6 +2777,25 @@
   }
 
   /* ---- the card under a message ---- */
+  /* the provider's own name for a card, asked once per address */
+  var cardTitles = {};
+  function fillCardTitles(root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-title-for]'), function (el) {
+      var src = el.getAttribute('data-title-for');
+      if (!src || el.getAttribute('data-filled') === '1') return;
+      if (cardTitles[src]) { el.textContent = cardTitles[src]; el.setAttribute('data-filled', '1'); return; }
+      el.setAttribute('data-filled', '1');
+      videoTitle({ src: src }).then(function (title) {
+        if (!title) { el.removeAttribute('data-filled'); return; }
+        cardTitles[src] = title;
+        Array.prototype.forEach.call(document.querySelectorAll('[data-title-for="' + src.replace(/"/g, '') + '"]'), function (x) {
+          x.textContent = title; x.setAttribute('data-filled', '1');
+        });
+      }).catch(function () { el.removeAttribute('data-filled'); });
+    });
+  }
+
   function videoCardHtml(msg) {
     if (!planAllows('watch', 'free')) return '';
     /* a video somebody uploaded is ours, not a provider's: it gets the same
@@ -2793,11 +2817,19 @@
     var hint = v.provider === 'drive'
       ? '<span class="yt-hint">' + (ar() ? 'لازم الملف يكون متشير: أي حد عنده اللينك' : 'The file must be shared with anyone who has the link') + '</span>'
       : '';
+    var cover = entryThumb(v);
     return '<div class="yt-card">' +
-      '<button type="button" class="yt-play" data-video="' + esc(v.src) + '" data-kind="' + esc(v.kind) + '"' +
-        ' data-provider="' + esc(v.provider) + '" data-id="' + esc(v.id) + '" aria-label="' + esc(label) + '">' +
-        '<span class="yt-tri" aria-hidden="true">▶</span><span>' + esc(label) + '</span>' +
-      '</button>' +
+      '<div class="yt-face">' +
+        (cover ? '<img class="yt-cover" src="' + esc(cover) + '" alt="" loading="lazy">'
+               : '<span class="yt-cover noimg" aria-hidden="true">' + (v.playlist ? '♫' : '▶') + '</span>') +
+        '<div class="yt-meta">' +
+          '<span class="yt-name" data-title-for="' + esc(v.src) + '">' + esc(v.playlist ? (ar() ? 'ألبوم' : 'Album') : '') + '</span>' +
+          '<button type="button" class="yt-play" data-video="' + esc(v.src) + '" data-kind="' + esc(v.kind) + '"' +
+            ' data-provider="' + esc(v.provider) + '" data-id="' + esc(v.id) + '" aria-label="' + esc(label) + '">' +
+            '<span class="yt-tri" aria-hidden="true">▶</span><span>' + esc(label) + '</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
       '<a class="yt-open" href="' + esc(v.src) + '" target="_blank" rel="noopener">' + esc(v.provider) + '</a>' + hint +
     '</div>';
   }
@@ -3004,7 +3036,7 @@
   /* three kinds of surface: YouTube's API, a plain file in a <video>, and the
      provider's own frame. Only the first two can be driven from here; a
      provider frame plays on its own and the room still shares what is on. */
-  function mountPlayer(entry, startAt, playing) {
+  function mountPlayer(entry, startAt, playing, force) {
     var bar = watchBar();
     /* an album plays from the thin bar: the stage is taken out of the layout,
        not out of the page, because the frame has to keep playing */
@@ -3013,7 +3045,7 @@
     if (!host) return Promise.resolve();
     /* only skip when the same picture is really up: a remembered entry with an
        empty stage is a mount that failed, not a mount that happened */
-    if (watchState.entry && watchState.entry.src === entry.src && host.firstElementChild) return Promise.resolve();
+    if (!force && watchState.entry && watchState.entry.src === entry.src && host.firstElementChild) return Promise.resolve();
     clearStage();
     watchState.entry = entry;
 
@@ -3073,9 +3105,20 @@
       });
     }
 
-    /* the provider's own frame */
+    /* the provider's own frame. An album frame opens on its first track and
+       waits for a second press unless it is told to start, which is why the
+       button used to change nothing */
     var frame = document.createElement('iframe');
-    frame.src = entry.src;
+    var frameSrc = String(entry.src || '');
+    var autoStarted = false;
+    if (playing && /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//i.test(frameSrc)) {
+      frameSrc += (frameSrc.indexOf('?') > -1 ? '&' : '?') + 'autoplay=1';
+      autoStarted = true;
+    }
+    frame.src = frameSrc;
+    /* a plain frame has no API handshake, so nothing would ever tell the bar
+       this picture started. The address we just built did start it. */
+    if (autoStarted) setPlayingNow(true);
     frame.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
     frame.setAttribute('allowfullscreen', '');
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
@@ -3407,7 +3450,7 @@
       };
       watchState.mine = true;
       watchState.receivedAt = Date.now();
-      mountPlayer(entry, 0, true);
+      mountPlayer(entry, 0, true, true);
       paintWatchStrip();
       return;
     }
@@ -3421,7 +3464,7 @@
     };
     watchState.mine = true;
     watchState.receivedAt = Date.now();
-    mountPlayer({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '' }, 0, true);
+    mountPlayer({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '' }, 0, true, true);
     paintWatchStrip();
     return wrote;
   }
@@ -3725,6 +3768,7 @@
             ? 'الروم مقدرتش تتقرا دلوقتي. ده مش معناه إنها فاضية — حدّث الصفحة وجرّب تاني.'
             : 'The room could not be read just now. That is not an empty room. Reload and try again.') + '</div>'
         : '<div class="empty-room">No messages yet. Say something.</div>');
+      fillCardTitles(listEl);
       /* an invite carries the game's own address, so the message gets one
          button that opens that game instead of a code to copy by hand */
       Array.prototype.forEach.call(listEl.querySelectorAll('.msg'), function (el) {
@@ -7921,6 +7965,7 @@
           ? 'الروم دي مقدرتش تتقرا دلوقتي. ده مش معناه إنها اتمسحت — جرّب تفتحها تاني.'
           : 'This room could not be read just now. That does not mean it was deleted. Open it again.') + '</div>'
       : '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>');
+    fillCardTitles(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideRoomJump(); }
       else scroller.scrollTop = keep;

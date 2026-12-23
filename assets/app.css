@@ -26,3 +26,10 @@
 .watch-bar.pinned.expanded .watch-stage{height:auto;flex:1 1 auto}
 @media (max-width:420px){.watch-bar.pinned .watch-stage{height:168px}}
 .watch-strip.in-room{margin:0 0 2px}
+
+/* a video card shows the cover and the name, not just a button */
+.yt-face{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.yt-cover{width:96px;height:54px;object-fit:cover;border-radius:8px;flex:none;background:#000}
+.yt-cover.noimg{display:flex;align-items:center;justify-content:center;font-size:22px;color:#cfd6e4;background:linear-gradient(135deg,#2b3550,#141a28);border:1px solid rgba(255,255,255,.08)}
+.yt-meta{display:flex;flex-direction:column;gap:6px;min-width:0}
+.yt-name{font-size:12.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px}
