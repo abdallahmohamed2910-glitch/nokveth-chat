@@ -823,6 +823,88 @@
   /* calls live in their own file: all they need is the backend, a way to shout
      at the user, and the block list */
   /* the owner's dashboard: a page of its own, with the bridges it needs */
+  /* the owner's leftovers: member rows whose account is gone. Only the owner
+     can read both collections, so this only ever renders for him. */
+  function paintDashLeftovers() {
+    var dash = document.getElementById('dash');
+    if (!dash || !state.me || !state.me.admin) return;
+    var old = document.getElementById('dashLeftovers');
+    if (old) old.remove();
+    var be = state.backend;
+    if (!be || !be.listMemberRows) return;
+    var body = dash.querySelector('#dash-body') || dash;
+    var sec = document.createElement('div');
+    sec.id = 'dashLeftovers';
+    sec.className = 'dash-orphans';
+    sec.innerHTML = '<h3 class="dash-h3">' + T('أسماء في قايمة الأعضاء وملهاش حساب', 'Member rows with no account') +
+      '</h3><div id="dashLeftoverBody" class="dash-loading">' + T('بيقرا…', 'Loading…') + '</div>';
+    body.appendChild(sec);
+    /* an empty or half-loaded account list would make every member look like an
+       orphan, and the button beside each name would remove a real person from
+       everyone else's list. Until the accounts are in, this shows the reading
+       state and refreshAccounts() paints it again when they arrive. */
+    if (!state.accountsLoaded || !(state.accounts || []).length) {
+      var waiting = document.getElementById('dashLeftoverBody');
+      if (waiting) {
+        waiting.className = 'dash-loading';
+        waiting.textContent = T('مستني قايمة الحسابات…', 'Waiting for the accounts…');
+      }
+      return;
+    }
+    be.listMemberRows().then(function (members) {
+      var have = {};
+      (state.accounts || []).forEach(function (a) { if (a && a.uid) have[a.uid] = true; });
+      var left = (members || []).filter(function (m) { return m && m.uid && !have[m.uid]; });
+      var box = document.getElementById('dashLeftoverBody');
+      if (!box) return;
+      if (!left.length) {
+        box.className = 'dash-note';
+        box.textContent = T('مفيش حاجة عالقة. كل اسم في القايمة وراه حساب.', 'Nothing is stuck. Every name has an account behind it.');
+        return;
+      }
+      box.className = '';
+      box.innerHTML = '<p class="dash-note">' +
+        T('الأسماء دي لسه بتظهر لكل الناس اللي مش المالك، وحسابها مش موجود. شيلها وهتختفي من عندهم.',
+          'These names still show for everyone who is not the owner, and their account is gone. Remove one and it leaves their lists.') + '</p>' +
+        left.map(function (m) {
+          return '<div class="hidden-row"><div class="hidden-head"><strong>' + esc(m.name || m.uid) + '</strong>' +
+            '<span class="muted">' + esc(m.uid) + '</span></div>' +
+            '<div class="dash-row-actions"><button type="button" class="dash-danger" data-drop-member="' + esc(m.uid) + '">' +
+            T('شيله', 'Remove') + '</button></div></div>';
+        }).join('');
+      box.querySelectorAll('[data-drop-member]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var uid = btn.getAttribute('data-drop-member');
+          btn.disabled = true;
+          /* the list can be minutes old by the time he clicks, and this is the
+             one button here that removes a person from everyone's view. Read
+             the accounts again and refuse if that uid has one after all. */
+          be.listAccounts().then(function (list) {
+            var stillThere = (list || []).some(function (a) { return a && a.uid === uid; });
+            if (stillThere) {
+              toast(T('الاسم ده وراه حساب فعلاً، فمش هيتشال. القايمة اتحدّثت.',
+                'That name has an account behind it, so it is not being removed. The list is refreshed.'));
+              state.accounts = list || [];
+              state.accountsLoaded = true;
+              paintDashLeftovers();
+              return null;
+            }
+            return be.removeMemberRow(uid).then(function () {
+              toast(T('اتشال من قايمة الأعضاء.', 'Removed from the member list.'));
+              paintDashLeftovers();
+            });
+          }).catch(function (err) {
+            btn.disabled = false;
+            toast(friendlyError(err) || T('مش قادر أشيله.', 'Could not remove it.'));
+          });
+        });
+      });
+    }).catch(function () {
+      var box = document.getElementById('dashLeftoverBody');
+      if (box) { box.className = 'dash-note'; box.textContent = T('مش قادر أقرا القايمة.', 'Could not read the list.'); }
+    });
+  }
+
   function wireDashboard() {
     if (!window.NokvethDash || state.dashReady) return;
     state.dashReady = true;
@@ -1505,6 +1587,7 @@
     if (!guest && state.backend.onAccounts) {
       state.backend.onAccounts(function (list) {
         state.accounts = list || [];
+        state.accountsLoaded = true;
         renderPresence(state.online);
         renderMessages({ keepScroll: true });
         if (state.dm.open) renderDM();
@@ -1617,6 +1700,7 @@
     state.me = null;
     state.messages = [];
     state.accounts = [];
+    state.accountsLoaded = false;
     state.online = [];
     state.typing = [];
     state.threads = [];
@@ -1655,7 +1739,11 @@
   function refreshAccounts() {
     return state.backend.listAccounts().then(function (list) {
       state.accounts = list || [];
+      state.accountsLoaded = true;
       renderPresence(state.online);
+      /* the leftovers list is a difference against these accounts, so it is
+         only ever painted from a list that has actually arrived */
+      if (document.getElementById('dashLeftovers')) paintDashLeftovers();
     });
   }
 
@@ -7114,6 +7202,12 @@
       state.dashOpen = true;
       if (window.NokvethDash) window.NokvethDash.open();
       else openAdmin();
+      /* the dashboard's own table lists the accounts; the member list is a
+         mirror of it, and a mirror can outlive what it copies, so the owner
+         gets the leftovers in the same page with a way to remove them.
+         DEBT: this section is appended from here because dash.js is still
+         minified. When dash.js is restored it belongs in its own markup. */
+      setTimeout(paintDashLeftovers, 0);
     });
     $('#deleteAccountBtn').addEventListener('click', openDeleteAccount);
     attachEyes(document);
