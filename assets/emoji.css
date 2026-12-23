@@ -1,3 +1,4 @@
+
 /* ---- the composer emoji picker -------------------------------------------
    One popover for the room and for a private thread. It is drawn above the
    button that opened it, sized to the phone it is on, and its cells are big
@@ -22,7 +23,7 @@
 }
 .emoji-tabs {
   display: flex;
-  gap: 2px;
+  gap: 1px;
   overflow-x: auto;
   scrollbar-width: none;
   border-bottom: 1px solid var(--line);
@@ -31,7 +32,7 @@
 .emoji-tabs::-webkit-scrollbar { display: none; }
 .emoji-tab {
   flex: 0 0 auto;
-  width: 34px;
+  width: 32px;
   height: 30px;
   border: 0;
   border-radius: 9px;
