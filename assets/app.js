@@ -979,6 +979,25 @@
     }).map(function (g) { return g.name; });
   }
 
+  /* the card's list is the owner's table, not the array below it. A row with a
+     mark on this plan and none on the plan under it belongs to this card; a row
+     that is words only (no enforced key) is listed the same way, because it is
+     still what the plan says. The array is the fallback for a page whose table
+     has not arrived. */
+  function configFeatures(tier, ar) {
+    var c = window.NOKVETH_PLANS_CFG;
+    if (!c || !Array.isArray(c.rows) || !c.rows.length) return null;
+    var below = tier === 'pro' ? 'free' : tier === 'max' ? 'pro' : null;
+    var out = [];
+    c.rows.forEach(function (r) {
+      if (!r || !r[tier]) return;
+      if (below && r[below]) return;
+      var label = ar ? (r.ar || r.en) : (r.en || r.ar);
+      if (label) out.push(label);
+    });
+    return out.length ? out : null;
+  }
+
   function openUpgrade(focusTier) {
     if (window.NokvethGames) {
       window.NokvethGames.startConfigWatch();
@@ -1012,9 +1031,12 @@
     var cards = PLANS.map(function (p) {
       var current = p.id === mine;
       var own = (window.NokvethPlans && window.NokvethPlans.planFor) ? window.NokvethPlans.planFor(p.id) : null;
-      var feats = (own && own.features && own.features.length)
-        ? own.features.slice()
-        : p.features.concat(p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []);
+      var fromCfg = configFeatures(p.id, ar);
+      var feats = fromCfg
+        ? fromCfg.slice()
+        : (own && own.features && own.features.length)
+          ? own.features.slice()
+          : p.features.concat(p.id === 'free' ? gameFeatures('free') : p.id === 'pro' ? gameFeatures('pro') : []);
       var price = (own && own.price != null && own.price !== '') ? own.price : p.price;
       var per = (own && own.per) ? own.per : p.per;
       /* Pro and Pro Max are built on the plan below them, so the card says so
@@ -7584,9 +7606,15 @@
     });
     $('#dmBack').addEventListener('click', closeDM);
     $('#callAdd').addEventListener('click', openAddToCall);
+    /* the button wears the plan it needs, and pressing it says so. It used to
+       open the price list, which is not a call and not what the press asked
+       for; the plans are one tap away in the sidebar for anyone who wants them. */
+    markPlanLock($('#roomCallBtn'), 'calls', 'max');
     $('#roomCallBtn').addEventListener('click', function () {
       if (!window.NokvethCalls) return;
-      if (!planAllows('calls', 'max')) return lockToast('max');
+      if (!planAllows('calls', 'max')) {
+        return toast(T('المكالمات في خطة Pro Max.', 'Calls are in the Pro Max plan.'));
+      }
       if (!canCall()) return callsRefused();
       window.NokvethCalls.startRoom('audio');
     });
