@@ -354,6 +354,27 @@
   }
   setInterval(healMisses, 800);
 
+  /* A message rendered after boot - a send, a live arrival - never goes through
+     healMisses, so its emoji images were never observed and sat still while the
+     same emoji animated in the composer. Watch for them instead of relying on
+     the caller. */
+  try {
+    var mo = new MutationObserver(function (recs) {
+      for (var i = 0; i < recs.length; i++) {
+        var added = recs[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          var n = added[j];
+          if (!n || n.nodeType !== 1) continue;
+          if ((n.matches && n.matches('img.nkemo')) || (n.querySelector && n.querySelector('img.nkemo'))) {
+            window.NOK_EMOJIFY_ANIMATE(document);
+            return;
+          }
+        }
+      }
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
+
   window.NOK_EMOJIFY = function (html) {
     if (!html) return html;
     return String(html).replace(RE, function (m) {

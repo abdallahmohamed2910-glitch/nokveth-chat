@@ -4188,7 +4188,10 @@
     }).then(function () {
       if (whisper) clearWhisper();
       if (burn) setBurnRoom(false);
+      /* the visible composer mirrors the textarea only on input, so clearing the
+         value alone left the words sitting under the sent message */
       input.value = '';
+      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
       autoGrow();
       updateCounter();
       clearReply();
@@ -7302,11 +7305,13 @@
       if (!text || !state.dm.convId) return;
       if (!canDm()) return dmRefused();
       input.value = '';
+      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
       var burnDm = !!state.burnDm;
       if (burnDm) setBurnDm(false);
       state.backend.sendDirect(state.dm.convId, state.dm.uid, { text: text, burn: burnDm }).catch(function (err) {
         /* the words are put back in the box, so nothing he typed is lost */
         input.value = text;
+        try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
         var blocked = err && String(err.code || '') === 'permission-denied';
         toast(esc(ar()
           ? (blocked ? 'مش قادر يوصله: ممكن يكون عاملك بلوك.' : 'الرسالة مش اتبعتت. النص لسه في الخانة، جرّب تاني.')
@@ -7723,6 +7728,7 @@
     $('#roomSend').disabled = true;
     state.backend.sendRoomMessage(state.room.id, { text: text, media: media, replyTo: reply, mentions: mentionUids(text) }).then(function () {
       input.value = '';
+      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
       state.room.pending = null;
       state.room.replyTo = null;
       $('#roomReplyBar').hidden = true;
