@@ -5376,6 +5376,15 @@
     return state.lastVisitAt || (Date.now() - 24 * 3600 * 1000);
   }
 
+  /* what the recap is about: the private chat that is open, or the room */
+  function summaryTarget() {
+    var dm = state.dm;
+    if (dm && dm.open && !dm.summary && dm.convId) {
+      return { conv: dm.convId, label: dm.name || T('المحادثة', 'this chat'), dm: true };
+    }
+    return { conv: '', label: T('الروم', 'the room'), dm: false };
+  }
+
   /* Arabic counts a noun differently at 1, 2, 3-10 and 11+, and "من 3 ساعة"
      reads like a machine wrote it */
   function arCount(n, one, two, few, many) {
@@ -5438,12 +5447,16 @@
     if (!planAllows('summary', 'free')) return lockToast(planNeed('summary', 'free') || 'pro');
     if (state.summaryBusy) return toast(T('في ملخص شغال…', 'A summary is already running…'));
     var since = summarySince();
+    var target = summaryTarget();
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="sumScrim"><div class="modal sum-modal" role="dialog" aria-modal="true" aria-labelledby="sumTitle">' +
-      '<div class="modal-head"><h3 id="sumTitle">' + T('لخّص اللي اتقال', 'Summarise the room') + '</h3>' +
+      '<div class="modal-head"><h3 id="sumTitle">' +
+        (target.dm ? T('لخّص «' + target.label + '»', 'Summarise “' + target.label + '”') : T('لخّص اللي اتقال', 'Summarise the room')) + '</h3>' +
         '<button class="icon-btn" id="sumClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
-        '<p class="sum-when">' + T('آخر زيارة ليك ', 'Your last visit was ') +
+        '<p class="sum-when">' + (target.dm
+          ? T('آخر 24 ساعة من «' + target.label + '». ', 'The last 24 hours of “' + target.label + '”. ')
+          : T('آخر زيارة ليك ', 'Your last visit was ')) +
           '<strong>' + esc(state.lastVisitAt ? sinceWords(since) : T('آخر 24 ساعة', 'the last 24 hours')) + '</strong></p>' +
         '<div class="field"><label for="sumName">' + T('اسمك (اختياري)', 'Your name (optional)') + '</label>' +
           '<input id="sumName" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="' +
@@ -5481,6 +5494,7 @@
     if (errBox) errBox.hidden = true;
     be.summarize({
       since: summarySince(),
+      conv: summaryTarget().conv,
       name: String(name || '').trim(),
       lang: (window.NokvethI18n && window.NokvethI18n.lang() === 'en') ? 'en' : 'ar'
     }).then(function (res) {
@@ -5558,8 +5572,33 @@
     if (scroller) scroller.scrollTop = 0;
   }
 
-  function paintSummarySide() {
+  /* the inbox of recaps had a renderer and no place to render into: the section
+     the code looks for was never in the page, so the whole feature was
+     unreachable. It is built here, once, next to the private chats. */
+  function ensureSummarySection() {
     var section = $('#summarySection');
+    if (section) return section;
+    var anchor = $('#dmThreads');
+    var host = anchor && anchor.closest ? anchor.closest('.side-section') : null;
+    if (!host || !host.parentNode) return null;
+    section = document.createElement('div');
+    section.className = 'side-section';
+    section.id = 'summarySection';
+    section.hidden = true;
+    section.innerHTML =
+      '<div class="side-title"><span>' + T('الملخصات', 'Summaries') + '</span> <span class="pill" id="summaryCount">0</span></div>' +
+      '<ul class="people" id="summaryList"></ul>' +
+      '<button class="side-link" id="summarySideBtn">' +
+        '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.6 9l5.4 1.6-5.4 1.6L12 17.6 10.4 12.2 5 10.6 10.4 9z"/><path d="M18.5 15.5 19.2 18l2.3.8-2.3.7-.7 2.5-.7-2.5-2.3-.7 2.3-.8z"/></svg>' +
+        ' <span>' + T('لخّص اللي اتقال', 'Summarise the room') + '</span></button>';
+    host.parentNode.insertBefore(section, host.nextSibling);
+    var btn = $('#summarySideBtn');
+    if (btn) btn.addEventListener('click', function () { openSummaryModal(); });
+    return section;
+  }
+
+  function paintSummarySide() {
+    var section = ensureSummarySection();
     if (!section) return;
     var show = !!(state.me && !state.me.guest);
     section.hidden = !show;
@@ -5964,19 +6003,103 @@
     if (open) {
       $('#searchInput').value = '';
       $('#searchResults').innerHTML = '';
+      paintSearchModes();
       $('#searchInput').focus();
     }
+  }
+
+  /* two ways to look, one box. "Words" is the search that has always been here
+     and needs nothing from the server but a read; "smart" asks the model which
+     messages answer what he means, and the list says so, because a result that
+     cannot be explained by its own words has to say where it came from. */
+  function searchMode() {
+    return state.searchMode === 'smart' ? 'smart' : 'words';
+  }
+
+  function paintSearchModes() {
+    var bar = $('#searchModes');
+    if (!bar) return;
+    bar.querySelectorAll('.search-mode').forEach(function (b) {
+      var on = b.getAttribute('data-mode') === searchMode();
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function setSearchMode(mode) {
+    state.searchMode = mode === 'smart' ? 'smart' : 'words';
+    paintSearchModes();
+    var q = $('#searchInput');
+    if (q && q.value.trim()) runSearch(q.value);
+  }
+
+  function wireSearchModes() {
+    var field = $('.search-field');
+    if (!field || $('#searchModes')) return;
+    var bar = document.createElement('div');
+    bar.className = 'search-modes';
+    bar.id = 'searchModes';
+    bar.setAttribute('role', 'group');
+    bar.innerHTML =
+      '<button type="button" class="search-mode" data-mode="words">' + T('بالكلمات', 'Keywords') + '</button>' +
+      '<button type="button" class="search-mode" data-mode="smart">' + T('بالفهم', 'Smart') + '</button>';
+    field.insertAdjacentElement('afterend', bar);
+    bar.addEventListener('click', function (ev) {
+      var b = ev.target.closest('.search-mode');
+      if (b) setSearchMode(b.getAttribute('data-mode'));
+    });
+    paintSearchModes();
+  }
+
+  function searchModeNote(mode, extra) {
+    return '<div class="search-note ' + (mode === 'smart' ? 'smart' : '') + '">' +
+      (mode === 'smart'
+        ? T('بحث بالفهم — النتايج اللي تحت اختارها الموديل حسب المعنى، مش حسب الكلمة.', 'Smart search — the model picked these by meaning, not by the words.')
+        : T('بحث بالكلمات — النتايج اللي تحت فيها كلمة البحث نفسها.', 'Keyword search — these contain the words you typed.')) +
+      (extra ? ' ' + extra : '') + '</div>';
+  }
+
+  function runSmartSearch(query) {
+    var box = $('#searchResults');
+    var conv = (state.dm && state.dm.open && !state.dm.summary && state.dm.convId) ? state.dm.convId : '';
+    box.innerHTML = searchModeNote('smart', T('بيدور…', 'Reading…'));
+    var be = state.backend;
+    if (!be || !be.smartSearch) { box.innerHTML = searchModeNote('smart', T('السيرفر مش متظبط.', 'The server address is not set.')); return; }
+    be.smartSearch(query, {
+      conv: conv,
+      since: Date.now() - 14 * 24 * 3600 * 1000,
+      lang: (window.NokvethI18n && window.NokvethI18n.lang() === 'en') ? 'en' : 'ar'
+    }).then(function (res) {
+      var hits = res.matches || [];
+      if (!hits.length) {
+        box.innerHTML = searchModeNote('smart') +
+          '<div class="search-empty">' + T('مفيش رسالة بتجاوب على ده.', 'Nothing in the recent history answers that.') + '</div>';
+        return;
+      }
+      box.innerHTML = searchModeNote('smart') + hits.map(function (m) {
+        return '<button type="button" class="search-hit" data-id="' + esc(m.id) + '" data-place="' + (conv ? 'dm' : 'room') + '"' +
+          (conv ? ' data-conv="' + esc(conv) + '" data-uid="' + esc(state.dm.uid || '') + '" data-name="' + esc(state.dm.name || '') + '"' : '') + '>' +
+          '<span class="where">' + T('بالفهم', 'By meaning') + '</span>' +
+          '<strong>' + esc(m.who || '') + '</strong>' +
+          '<span>' + esc(snippet(m.text || '', 90)) + '</span>' +
+          '<span class="why">' + esc(m.why || '') + '</span></button>';
+      }).join('');
+    }).catch(function (err) {
+      var code = (err && (err.code || err.message)) || '';
+      box.innerHTML = searchModeNote('smart') + '<div class="search-empty">' + esc(summaryErrorText(code)) + '</div>';
+    });
   }
 
   function runSearch(query) {
     var box = $('#searchResults');
     if (!query.trim()) { box.innerHTML = ''; return; }
+    if (searchMode() === 'smart') return runSmartSearch(query);
     state.backend.searchMessages(query).then(function (hits) {
       var partialNote = hits && hits.partial
         ? '<div class="search-empty">Some places could not be read just now, so this list may be short.</div>'
         : '';
-      if (!hits.length) { box.innerHTML = '<div class="search-empty">No messages match “' + esc(query) + '”.</div>'; return; }
-      box.innerHTML = partialNote + hits.map(function (m) {
+      if (!hits.length) { box.innerHTML = searchModeNote('words') + '<div class="search-empty">No messages match “' + esc(query) + '”.</div>'; return; }
+      box.innerHTML = searchModeNote('words') + partialNote + hits.map(function (m) {
         var where = m.place === 'dm' ? (m.otherName || 'Private chat') : 'Public room';
         return '<button type="button" class="search-hit" data-id="' + esc(m.id) + '" data-place="' + esc(m.place || 'room') + '"' +
           (m.place === 'dm' ? ' data-conv="' + esc(m.conv) + '" data-uid="' + esc(m.otherUid) + '" data-name="' + esc(m.otherName || '') + '"' : '') + '>' +
@@ -6571,8 +6694,16 @@
   }
 
   function wirePalette() {
+    /* the sparkles in the header are the way into a recap: the room, or the
+       private chat that is open. The palette keeps Ctrl+K, which is how people
+       who use it reach it anyway. */
     var btn = $('#paletteBtn');
-    if (btn) btn.addEventListener('click', paletteOpen);
+    if (btn) {
+      btn.setAttribute('title', 'Summarise');
+      btn.setAttribute('aria-label', 'Summarise the room');
+      btn.setAttribute('data-i18n-title', 'ui.summarise');
+      btn.addEventListener('click', function () { openSummaryModal(); });
+    }
     var input = $('#paletteInput');
     if (input) {
       input.addEventListener('input', function () {
@@ -6664,6 +6795,7 @@
       setBurnDm(!state.burnDm);
     });
     $('#searchBtn').addEventListener('click', function () { toggleSearch(); });
+    wireSearchModes();
     var mentionsBtn = $('#mentionsBtn');
     if (mentionsBtn) mentionsBtn.addEventListener('click', openMentions);
     var pollBtn = $('#pollBtn');

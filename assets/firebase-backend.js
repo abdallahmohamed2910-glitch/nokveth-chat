@@ -945,6 +945,43 @@
   /* the recap is written by the Worker, because the key lives there; the page
    * only ever sends the window it wants read. A refused answer is a code, not
    * a stack: the page turns it into one sentence. */
+  /* the same server, a different question: the model reads the window and says
+   * which messages answer it. The page never sees the key, and the answer is
+   * ids plus a reason so the list can say why a line is there. */
+  FirebaseBackend.prototype.smartSearch = function (q, opts) {
+    var cfg = this.config || {};
+    opts = opts || {};
+    var endpoint = String((cfg.summary && cfg.summary.endpoint) ||
+      (cfg.push && cfg.push.endpoint) || '').replace(/\/+$/, '');
+    if (!endpoint) return Promise.reject(Object.assign(new Error('no_summary_endpoint'), { code: 'no_summary_endpoint' }));
+    return this.idToken().then(function (token) {
+      return fetch(endpoint + '/ask', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          q: String(q || '').slice(0, 300),
+          conv: String(opts.conv || '').slice(0, 80),
+          since: Number(opts.since) || 0,
+          lang: opts.lang === 'en' ? 'en' : 'ar'
+        })
+      });
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok || (data && data.error)) {
+          var code = (data && data.error) || ('ask_' + res.status);
+          var err = new Error(code);
+          err.code = code;
+          throw err;
+        }
+        return {
+          matches: Array.isArray(data.matches) ? data.matches : [],
+          count: Number(data.count) || 0,
+          model: String(data.model || '')
+        };
+      });
+    });
+  };
+
   FirebaseBackend.prototype.summarize = function (opts) {
     var self = this;
     opts = opts || {};
@@ -959,6 +996,9 @@
         body: JSON.stringify({
           since: Number(opts.since) || 0,
           name: String(opts.name || '').slice(0, 60),
+          /* a private chat is summarised from its own subcollection; the Worker
+             reads it with this token, so the rules still decide */
+          conv: String(opts.conv || '').slice(0, 80),
           lang: opts.lang === 'en' ? 'en' : 'ar'
         })
       });
