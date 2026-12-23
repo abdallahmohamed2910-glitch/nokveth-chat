@@ -3320,9 +3320,18 @@
     return wrote;
   }
 
-  function closeWatch() {
+  /* stopping is neither leaving nor pausing: the room's watch document is
+     deleted, every screen's player is torn down with it, and nothing keeps
+     playing behind a hidden bar */
+  function stopForEveryone() {
+    var key = watchState.key || watchKey();
+    watchState.joined = false;
+    watchState.mine = false;
+    watchState.doc = null;
+    watchState.lastDoc = null;
     hideWatchBar();
-    if (state.backend && state.backend.clearWatch) state.backend.clearWatch(watchState.key || watchKey());
+    paintWatchStrip();
+    if (state.backend && state.backend.clearWatch) state.backend.clearWatch(key);
   }
 
   function openWatchEditor() {
@@ -3352,6 +3361,7 @@
         '<span>' + esc(doc.byName || '') + '</span></div></div>' +
       '<div class="wq-controls">' +
         '<button type="button" class="btn ghost" id="wqToggle">' + (doc.playing ? (ar() ? 'وقّف للكل' : 'Pause for everyone') : (ar() ? 'شغّل للكل' : 'Play for everyone')) + '</button>' +
+        '<button type="button" class="btn ghost" id="wqStop">' + (ar() ? 'وقّف للكل' : 'Stop for everyone') + '</button>' +
         '<button type="button" class="btn ghost" id="wqSkip">' + (ar() ? 'اللي بعده' : 'Skip') + '</button>' +
         '<button type="button" class="btn ghost" id="wqMute">' + (watchState.muted ? (ar() ? 'سمّعني' : 'Unmute me') : (ar() ? 'اكتم عندي' : 'Mute me')) + '</button>' +
         '<button type="button" class="btn ghost" id="wqFull">' + (ar() ? 'شاشة كاملة' : 'Full screen') + '</button>' +
@@ -3369,6 +3379,7 @@
       writeWatch({ at: at || 0, playing: !doc.playing });
       close();
     });
+    $('#wqStop').addEventListener('click', function () { close(); stopForEveryone(); });
     $('#wqSkip').addEventListener('click', function () { nextInQueue(); close(); });
     $('#wqMute').addEventListener('click', function () { toggleWatchMute(); close(); });
     $('#wqFull').addEventListener('click', function () { close(); watchFullscreen(); });
@@ -6627,7 +6638,18 @@
       var what = q.getAttribute('data-wq');
       if (what === 'up' && i > 0) { var a = queue[i - 1]; queue[i - 1] = queue[i]; queue[i] = a; writeWatch({ queue: queue }); }
       else if (what === 'down' && i < queue.length - 1) { var b = queue[i + 1]; queue[i + 1] = queue[i]; queue[i] = b; writeWatch({ queue: queue }); }
-      else if (what === 'drop') { queue.splice(i, 1); writeWatch({ queue: queue }); }
+      else if (what === 'drop') {
+        var gone = queue[i];
+        queue.splice(i, 1);
+        /* removing the thing that is on the screen has to remove it from the
+           screen too, for everybody, or it keeps playing with nothing left in
+           the list that admits it is there */
+        if (gone && gone.src && doc.src && gone.src === doc.src) {
+          writeWatch({ src: '', kind: 'iframe', provider: '', id: '', at: 0, playing: false, queue: queue });
+        } else {
+          writeWatch({ queue: queue });
+        }
+      }
       else if (what === 'skip') {
         var jump = queue[i];
         if (!jump || !jump.src) return;
