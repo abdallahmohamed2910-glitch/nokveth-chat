@@ -3037,7 +3037,10 @@
        (videoseries) has no track, so taking its stage out of the layout left it
        playing in a 2x2 frame off-screen: the bar said "you are driving" over
        silence. Give a bare playlist the picture; keep the thin bar for albums. */
-    return /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}\?list=[A-Za-z0-9_-]+$/.test(src);
+    /* "videoseries" is itself eleven characters, so the pattern above matched a
+       bare playlist page exactly as a track id would: the check has to refuse
+       that word on purpose, not by shape */
+    return /^https:\/\/www\.youtube-nocookie\.com\/embed\/(?!videoseries\?)[A-Za-z0-9_-]{11}\?list=[A-Za-z0-9_-]+$/.test(src);
   }
 
   function watchKey() {
