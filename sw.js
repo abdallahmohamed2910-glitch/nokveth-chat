@@ -107,6 +107,11 @@ self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
 
+  /* a media element asks for a byte range, and the cache holds whole files:
+     answering a range out of the cache hands the player the wrong bytes and
+     breaks seeking. Those requests go to the network and are never cached. */
+  if (event.request.headers.get('range')) return;
+
   var navigating = event.request.mode === 'navigate'
     || /\/(index\.html)?$/.test(url.pathname)
     || /\.html$/.test(url.pathname);

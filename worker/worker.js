@@ -320,6 +320,12 @@ async function planFor(env, kind, body, uid, token) {
     };
   }
   if (kind === 'general') {
+    /* a removed account keeps its Firebase login, so a valid token is not the
+       same thing as a live member. The broadcast is the one path that reaches
+       everybody, so it asks the profile itself: no profile, or a guest, and
+       there is nobody to wake the room for. */
+    const me = await fsGet(env, 'accounts/' + encodeURIComponent(uid), token);
+    if (!me || me.data.guest === true) throw new HttpError(403, 'not_a_member');
     const msg = await fsGet(env, 'messages/' + encodeURIComponent(body.msgId), token);
     if (!msg || msg.data.uid !== uid) throw new HttpError(403, 'not_your_message');
     if (!justHappened(msg.data)) throw new HttpError(409, 'stale_message');

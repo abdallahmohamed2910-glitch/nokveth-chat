@@ -174,6 +174,63 @@
      person actually needs while a big file is going up: how far, how fast,
      and how long is left. Cancelling aborts the request, so nothing keeps
      running in the background after they change their mind. */
+  /* ---- what the file really is ----------------------------------------
+     The browser's idea of a file's type is only the name it was given, so a
+     page can hand over an .html renamed .jpg and every check that reads
+     file.type waves it through. The first sixteen bytes are what the file
+     actually is; they are read here, on the device, before a byte leaves it.
+     A picture is a picture, a video is a video, and anything that turns out
+     to be markup is refused whatever it was called. */
+  function classify(head) {
+    if (!head || head.length < 4) return '';
+    var b = head;
+    var ascii = '';
+    for (var i = 0; i < b.length; i++) ascii += String.fromCharCode(b[i]);
+    if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image';           /* jpeg */
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image'; /* png */
+    if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image';           /* gif */
+    if (b[0] === 0x42 && b[1] === 0x4D) return 'image';                            /* bmp */
+    if (ascii.indexOf('RIFF') === 0 && ascii.indexOf('WEBP') === 8) return 'image';
+    if (ascii.indexOf('RIFF') === 0 && ascii.indexOf('WAVE') === 8) return 'audio';
+    if (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3) return 'video'; /* webm/mkv */
+    if (ascii.indexOf('OggS') === 0) return 'audio';
+    if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return 'audio';           /* mp3 with id3 */
+    if (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0) return 'audio';                   /* bare mp3 frame */
+    if (ascii.indexOf('%PDF') === 0) return 'file';
+    if (ascii.indexOf('ftyp') === 4) {
+      /* one container carries photos, videos and voice memos: the brand says
+         which. An iPhone photo (heic/avif) must never be read as a video. */
+      var brand = ascii.slice(8, 12);
+      if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx'
+        || brand === 'mif1' || brand === 'msf1' || brand === 'avif' || brand === 'avis') return 'image';
+      if (brand === 'M4A ' || brand === 'M4B ') return 'audio';
+      return 'video';
+    }
+    if (/^\s*<(!doctype|html|script|head|body|\?xml|svg)/i.test(ascii)) return 'markup';
+    return '';
+  }
+
+  function sniffKind(file) {
+    return new Promise(function (resolve) {
+      try {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(classify(new Uint8Array(fr.result))); };
+        fr.onerror = function () { resolve(''); };
+        fr.readAsArrayBuffer(file.slice(0, 16));
+      } catch (e) { resolve(''); }
+    });
+  }
+
+  /* an unknown signature is not proof of anything, so it is allowed through:
+     the only thing refused is a file whose bytes say it is something else */
+  function bytesAgree(real, expected) {
+    if (!real) return true;
+    if (real === 'markup') return false;
+    if (expected === 'file') return true;
+    if (expected === 'audio' && real === 'video') return true;
+    return real === expected;
+  }
+
   function uploader(file, opts) {
     opts = opts || {};
     var cfg = (window.NOKVETH_CONFIG && window.NOKVETH_CONFIG.cloudinary) || {};
@@ -243,7 +300,18 @@
       form.append('file', file);
       form.append('upload_preset', preset);
       if (opts.folder) form.append('folder', opts.folder);
-      xhr.send(form);
+      sniffKind(file).then(function (real) {
+        if (aborted) return;
+        if (!bytesAgree(real, kindOf(file))) {
+          reject(new Error(arabic()
+            ? 'الملف ده مش زي ما اسمه بيقول. اختار ملف تاني.'
+            : 'That file is not the kind its name says. Pick another one.'));
+          return;
+        }
+        xhr.send(form);
+      }).catch(function () {
+        if (!aborted) xhr.send(form);
+      });
     });
 
     return { promise: promise, cancel: function () { if (xhr.readyState !== 4) xhr.abort(); } };
