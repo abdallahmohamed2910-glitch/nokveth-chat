@@ -815,7 +815,6 @@
       /* the two fields a backup used to lose */
       whisper: v.whisper || null,
       burn: !!v.burn,
-      burnReaders: v.burnReaders || 0,
       burnedBy: v.burnedBy || {}
     };
   };
@@ -1081,7 +1080,6 @@
       if (whisper) doc.whisper = true;
       if (burn) {
         doc.burn = true;
-        doc.burnReaders = Math.max(1, payload.readers | 0);
         doc.burnedBy = {};
       }
       return fs.addDoc(fs.collection(self.db, 'messages'), doc).then(function (ref) {
@@ -1144,40 +1142,38 @@
       .catch(function () { return null; });
   };
 
-  /* One person opens a burning message: their mark goes on the document, and
-     the last person to open it takes the message out of the database for
-     good, together with a whisper's secret. */
+  /* One person opens a burning message: their mark goes on the document and
+     nobody else's. A burn is a record, not a delete. The message stays in the
+     database, hidden for whoever opened it, and that is the only way the
+     sender keeps their own copy and the owner keeps every copy.
+
+     Nobody else is ever marked: the owner keeps every burning message, and the
+     sender keeps the one they wrote. Neither of them can burn anything by
+     opening it, so neither of them writes here at all. */
   FirebaseBackend.prototype.burnMessage = function (id, convId) {
-    var self = this;
     var fs = this._fs;
-    if (!this.session) return Promise.resolve({ deleted: false });
+    if (!this.session) return Promise.resolve({ burned: false });
+    /* the owner's opening is not a burn, and there is nothing to ask the
+       database to find out: the session already knows */
+    if (this.session.admin) return Promise.resolve({ burned: false, kept: 'owner' });
     var me = this.session.uid;
     var ref = convId
       ? fs.doc(this.db, 'conversations', convId, 'messages', id)
       : fs.doc(this.db, 'messages', id);
     return fs.runTransaction(this.db, function (tx) {
       return tx.get(ref).then(function (snap) {
-        if (!snap.exists()) return { deleted: true };
+        if (!snap.exists()) return { burned: false, missing: true };
         var v = snap.data() || {};
+        /* the sender keeps what they wrote */
+        if (v.uid === me) return { burned: false, kept: 'sender' };
         var burned = Object.assign({}, v.burnedBy || {});
-        if (burned[me]) return { deleted: false };
+        /* already opened by me: nothing to write and nothing to take away */
+        if (burned[me]) return { burned: false, again: true };
         burned[me] = Date.now();
-        var all = Object.keys(burned).length >= (v.burnReaders || 1);
-        if (all) {
-          tx.delete(ref);
-          return { deleted: true, wasWhisper: v.whisper === true, convId: convId || '' };
-        }
         tx.update(ref, { burnedBy: burned });
-        return { deleted: false };
+        return { burned: true };
       });
-    }).then(function (res) {
-      /* the words of a whisper go with the message: the reader's own secret
-         document, found by name rather than by a field that no longer exists */
-      if (res && res.deleted && res.wasWhisper && !res.convId) {
-        fs.deleteDoc(fs.doc(self.db, 'messages', id, 'secret', me)).catch(function () {});
-      }
-      return res || { deleted: false };
-    }).catch(function () { return { deleted: false }; });
+    }).catch(function () { return { burned: false }; });
   };
 
   /* deleting takes the document out of the database. Nothing is left in its
@@ -1821,7 +1817,6 @@
     };
     if (payload.burn) {
       doc.burn = true;
-      doc.burnReaders = 2;
       doc.burnedBy = {};
     }
     return fs.addDoc(fs.collection(this.db, 'conversations', convId, 'messages'), doc).then(function (ref) {
@@ -1844,7 +1839,9 @@
           unread[otherUid] = (unread[otherUid] || 0) + 1;
           tx.update(convRef, {
             lastAt: Date.now(),
-            lastText: text.slice(0, 120) || ('[' + (payload.media ? payload.media.kind : 'message') + ']'),
+            lastText: doc.burn
+              ? 'Burning message'
+              : (text.slice(0, 120) || ('[' + (payload.media ? payload.media.kind : 'message') + ']')),
             lastAuthor: self.session.name,
             unread: unread
           });

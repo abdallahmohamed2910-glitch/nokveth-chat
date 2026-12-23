@@ -167,6 +167,15 @@ max image 10 MB · max video 100 MB.
 - **Passwords** are handled by Firebase Authentication; they are never stored by this app.
 - Deleting a message removes the document from Firestore outright: nothing is left in its
   place, so no "this message was deleted" row stays in anybody's view.
+- **A burning message is hidden, not erased.** It is visible to each person once: whoever
+  opens it records that, and from then on it is hidden for them alone. The person who sent
+  it keeps their own copy and the owner keeps every copy, so the document itself stays in
+  Firestore, with its words, for as long as the message exists. A burn is a per-reader
+  view, not a delete. The thread list shows a burning message as "Burning message", never
+  its words, because the sidebar is read without opening anything.
+- **A burning message can still be carried out by hand.** The page offers no forward, reply
+  or copy button while one is open, but anything a person has been shown once can be retyped
+  or screenshotted, and a reply written before this build keeps the words it quoted.
 - The owner account name is reserved: nobody else can register `Nokveth`.
 
 ## Files

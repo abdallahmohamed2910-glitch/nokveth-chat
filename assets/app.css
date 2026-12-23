@@ -68,3 +68,8 @@
 /* the colour grid fills the width instead of cutting a column in half at 320 */
 .swatches{grid-template-columns:repeat(auto-fill,minmax(28px,1fr));gap:6px}
 .modal-body .field input,.modal-body .field textarea{max-width:100%;min-width:0}
+
+/* the sender keeps their own burning message and the owner keeps every one of
+   them, so for those two it draws as an ordinary message carrying one quiet
+   line saying what it is; the sealed and burned cards keep .burn-note */
+.burn-line{color:var(--text-3);font-size:12.5px;font-style:italic;margin-bottom:3px}

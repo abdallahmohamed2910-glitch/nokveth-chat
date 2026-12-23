@@ -130,6 +130,28 @@ rules_version = '2';
 //          the remaining seats one join at a time, and a table then held one
 //          player three or four times.
 //
+// ---------------------------------------------------------------------------
+// WHAT V52 CHANGES (the owner's burning-message rule, 23 Dec 2026)
+//
+//   A burning message is visible to each person once. Opening it records the
+//   burn for that one reader and nobody else; the message document is never
+//   deleted by a burn, so the sender keeps their own copy and the owner keeps
+//   every copy. Before this, a private burning message carried a hardcoded
+//   reader count of 2 that could never be reached (the owner's own opening
+//   was never counted), so it burned for whoever opened it and stayed on the
+//   server for ever.
+//
+//   V52-1  messages and conversations/{conv}/messages create: `burn` needs the
+//          permission and no reader count. `burnReaders` is still accepted as a
+//          key, because a page cached from an older build sends it; nothing
+//          reads it.
+//   V52-2  the update that records a burn is refused for the sender and for
+//          the owner: the sender keeps what they wrote, the owner keeps
+//          everything.
+//   V52-3  the delete that a reached reader count used to allow is gone. A
+//          burn never takes the document away; only its author or the owner
+//          removes a message.
+//
 // Everything below the V15 lines is the v14 file, unchanged.
 // ---------------------------------------------------------------------------
 //
@@ -636,15 +658,16 @@ service cloud.firestore {
             || mediaPerm(request.resource.data.get('media', null).kind))
         && (request.resource.data.get('replyTo', null) == null
             || (permOn('reply') || isOwner()))
-        /* a burning message needs the permission, and a bounded reader count —
-           an unbounded one could make it immortal, a zero one could let any
-           stranger delete it on the spot */
+        /* V52 — a burning message needs the permission and nothing else.
+           There is no reader count any more: a burn is a record of who opened
+           it, one entry per reader, and the document is never deleted by one.
+           `burnReaders` stays in the allowed key list above for one reason
+           only: a page still cached from an older build sends it, and refusing
+           that page would break sending rather than teach it anything. Nothing
+           reads the field. */
         && (!('burn' in request.resource.data)
             || (request.resource.data.burn == false)
-            || ((permOn('burn') || isOwner())
-                && request.resource.data.burnReaders is int
-                && request.resource.data.burnReaders >= 1
-                && request.resource.data.burnReaders <= 500))
+            || (permOn('burn') || isOwner()))
         /* V18 — a burning message cannot arrive already opened by anybody:
            without this the sender picks who has "read" it before it is sent. */
         && (!('burnedBy' in request.resource.data) || request.resource.data.burnedBy == {});
@@ -677,11 +700,15 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['text', 'deleted', 'media', 'replyTo', 'editedAt'])
             && request.resource.data.get('whisper', false) == resource.data.get('whisper', false))
-        // opening a burning message marks only yourself
+        /* V52 — opening a burning message marks only yourself, and the sender
+           and the owner are never marked at all: the sender keeps what they
+           wrote and the owner keeps every message */
         || (resource.data.burn == true
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['burnedBy'])
             && request.resource.data.burnedBy.diff(resource.data.burnedBy)
-                 .affectedKeys().hasOnly([request.auth.uid]))
+                 .affectedKeys().hasOnly([request.auth.uid])
+            && !isOwner()
+            && resource.data.uid != request.auth.uid)
         // I2/I3 — a reaction may only be written as your own, with a known emoji
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
             && (permOn('reactions') || isOwner())
@@ -694,13 +721,13 @@ service cloud.firestore {
                  .affectedKeys().hasOnly([request.auth.uid])
             && request.resource.data.get('seen', {}).keys().size() <= 500)
       );
+      /* V52 — a burn no longer deletes anything. The document stays and is
+         hidden for each reader who opened it, which is the only way the sender
+         and the owner keep their copy. Only the author and the owner remove a
+         message now. */
       allow delete: if signedIn() && !isGuest() && (
         isOwner()
         || resource.data.uid == request.auth.uid
-        // the last person to open a burning message takes it away for good
-        || (resource.data.burn == true
-            && resource.data.get('burnReaders', 1) > 0
-            && resource.data.burnedBy.keys().size() >= resource.data.get('burnReaders', 1))
       );
 
       /* A burning message is copied here the moment it is sent, before anyone
@@ -927,12 +954,12 @@ service cloud.firestore {
           && mediaOk(request.resource.data.get('media', null))
           && (request.resource.data.get('media', null) == null
               || mediaPerm(request.resource.data.get('media', null).kind))
+          /* V52 — the same in a private thread: the permission, and no reader
+             count. `burnReaders` is still accepted from a page cached before
+             this build, and nothing reads it. */
           && (!('burn' in request.resource.data)
               || request.resource.data.burn == false
-              || ((permOn('burn') || isOwner())
-                  && request.resource.data.burnReaders is int
-                  && request.resource.data.burnReaders >= 1
-                  && request.resource.data.burnReaders <= 500))
+              || (permOn('burn') || isOwner()))
           /* V18 — the same, in a private thread */
           && (!('burnedBy' in request.resource.data) || request.resource.data.burnedBy == {})
           && (!exists(/databases/$(database)/documents/blocks/$(request.resource.data.to))
@@ -954,23 +981,24 @@ service cloud.firestore {
                     || mediaPerm(request.resource.data.get('media', null).kind))
                 && request.resource.data.diff(resource.data).affectedKeys()
                      .hasOnly(['text', 'deleted', 'media', 'editedAt']))
+            /* V52 — a burn marks only you, and never the sender or the owner */
             || (resource.data.burn == true
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['burnedBy'])
                 && request.resource.data.burnedBy.diff(resource.data.burnedBy)
-                     .affectedKeys().hasOnly([request.auth.uid]))
+                     .affectedKeys().hasOnly([request.auth.uid])
+                && !isOwner()
+                && resource.data.uid != request.auth.uid)
             // I3 — a read mark may only ever be written for yourself
             || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
                 && request.resource.data.get('seen', {}).diff(resource.data.get('seen', {}))
                      .affectedKeys().hasOnly([request.auth.uid]))
           );
+        /* V52 — a burn never deletes the message here either */
         allow delete: if signedIn() && guestOk(conv().members)
           && (resource.data.uid == request.auth.uid || isOwner()
           /* the last person in the thread can clear what the others left
              behind, so a deleted conversation leaves nothing unreadable */
-          || conv().members.size() <= 1
-          || (resource.data.burn == true
-              && resource.data.get('burnReaders', 1) > 0
-              && resource.data.burnedBy.keys().size() >= resource.data.get('burnReaders', 1)));
+          || conv().members.size() <= 1);
 
         // the same owner-only copy for a burning message in a private chat
         match /burncopy/{docId} {
@@ -1497,7 +1525,7 @@ service cloud.firestore {
     }
 
     // ---- the room summary --------------------------------------------------
-    /* V50 — "since my last visit" is answered by one document per account that
+    /* V52 — "since my last visit" is answered by one document per account that
        only that account writes. Presence cannot answer it: presence is deleted
        the moment somebody leaves, so it remembers nothing about the last time.
        The mark holds one number and nothing else. */
@@ -1510,7 +1538,7 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
-    /* V50 — the recaps live under summaries/<uid>/items, so the path itself
+    /* V52 — the recaps live under summaries/<uid>/items, so the path itself
        says whose inbox it is and a list query can never wander into somebody
        else's. A recap is written once and never rewritten: it is a record of
        what the room said, not a draft. */

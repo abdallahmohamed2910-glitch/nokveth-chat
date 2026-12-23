@@ -2041,22 +2041,21 @@
     });
   }
 
-  /* opening a burning message: one look, then it is gone for that person */
+  /* a burning message is visible to each person once. Opening it records the
+     burn for that one reader and for nobody else; the message itself stays,
+     hidden for whoever opened it, which is the only way the sender keeps their
+     own copy. The sender and the owner are never burned, so a tap on theirs
+     records nothing at all. */
   function openBurn(msg, convId) {
     if (!msg || !msg.burn) return;
     var me = state.me ? state.me.uid : '';
+    if (!me) return;
     if (msg.burnedBy && msg.burnedBy[me]) return;
+    /* nothing to open: the sender keeps what they sent, the owner keeps
+       everything, and neither of them ever loses it */
+    if (keepsBurn(msg)) return;
     state.burnReveal[msg.id] = Date.now();
     if (convId) renderDM(); else renderMessages({ keepScroll: true });
-    /* the owner reads it and leaves nothing behind: no burnedBy entry, so the
-       other readers never learn that he opened it */
-    if (state.me && state.me.admin) {
-      setTimeout(function () {
-        delete state.burnReveal[msg.id];
-        if (convId) renderDM(); else renderMessages({ keepScroll: true });
-      }, 5000);
-      return;
-    }
     state.backend.burnMessage(msg.id, convId || null).then(function () {
       setTimeout(function () {
         delete state.burnReveal[msg.id];
@@ -2068,11 +2067,26 @@
     });
   }
 
+  /* the two people a burn never touches: whoever sent the message, and the
+     owner, who sees every message and never loses one */
+  function keepsBurn(msg) {
+    if (!state.me || !msg) return false;
+    if (state.me.admin || isOwnerIdentity()) return true;
+    return same(msg.author, state.me.name);
+  }
+
   function burnState(msg) {
     var me = state.me ? state.me.uid : '';
     if (!msg.burn) return '';
-    if (msg.burnedBy && msg.burnedBy[me]) return 'burned';
+    /* kept: the sender's own copy and the owner's view, drawn as a normal
+       message, never sealed and never burned */
+    if (keepsBurn(msg)) return 'kept';
+    /* the one look. The burn is written the moment the card is tapped, and the
+       snapshot that carries it lands within a heartbeat, so 'burned' has to
+       wait for the reveal to end: otherwise the words were gone before the
+       person could read them, and the message was never visible at all. */
     if (state.burnReveal[msg.id]) return 'open';
+    if (msg.burnedBy && msg.burnedBy[me]) return 'burned';
     return 'sealed';
   }
 
@@ -3907,6 +3921,12 @@
             '</div></div></article>';
         }
 
+        /* the sender's copy and the owner's view of a burning message: it
+           never seals for them, so it draws as an ordinary message with one
+           line saying what it is */
+        var burnLine = burn === 'kept'
+          ? '<div class="burn-line">Burning message</div>' : '';
+
         /* a deleted message is gone: no tombstone, no line saying it was
            deleted. The reply that pointed at it keeps its words and loses
            only the quote. */
@@ -3972,7 +3992,12 @@
             (readers.length ? '✓✓ ' + readers.length : '✓') + '</div>';
         }
 
-        var actions = '<div class="msg-actions">' +
+        /* the five seconds somebody is looking at a burning message are the
+           only five it can be seen: forwarding or quoting it would copy its
+           words into the room for good, so those buttons are not offered
+           while it is open. The sender's own copy and the owner's view are
+           never 'open' - they keep theirs - so they keep every button. */
+        var actions = burn === 'open' ? '' : '<div class="msg-actions">' +
           '<button type="button" data-act="react" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'تفاعل' : 'React') + '" aria-label="' + (ar() ? 'تفاعل' : 'React') + '">' + ICON.smile + '</button>' +
           '<button type="button" data-act="reply" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'رد' : 'Reply') + '" aria-label="' + (ar() ? 'رد' : 'Reply') + '">' + ICON.reply + '</button>' +
           '<button type="button" data-act="forward" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'تحويل' : 'Forward') + '" aria-label="' + (ar() ? 'تحويل' : 'Forward') + '">' + ICON.forward + '</button>' +
@@ -3995,6 +4020,7 @@
           '<div class="msg-head"><span class="name' + (owner ? ' owner' : '') + '">' + esc(authorLabel(msg.author)) + '</span>' +
           '<time>' + esc(formatTime(msg.createdAt)) + (msg.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
           '<div class="bubble">' +
+          burnLine +
           whisperLine +
           forwardedHtml(msg) +
           replyHtml +
@@ -4620,8 +4646,7 @@
       mentions: mentionUids(text),
       replyTo: reply,
       whisper: whisper ? { uid: whisper.uid, name: whisper.name } : null,
-      burn: burn,
-      readers: Math.max(2, (state.accounts || []).length)
+      burn: burn
     }).catch(function (err) {
       $('#sendBtn').disabled = false;
       toast(esc(friendlyError(err) || T('مش قادر أبعت ده. جرّب تاني.', 'Could not send that. Try again.')));
@@ -5527,6 +5552,9 @@
         (burn === 'burned' ? 'This message burned' : 'Burning message · tap once to open') +
         '</div></div></div></article>';
     }
+    /* the sender's copy and the owner's view: never sealed, never burned */
+    var burnLine = burn === 'kept'
+      ? '<div class="burn-line">Burning message</div>' : '';
     if (m.deleted) return '';
     /* my own message shows whether the other person has opened the thread:
        one tick sent, two ticks read. Nothing is shown in the owner's view,
@@ -5542,6 +5570,7 @@
       '<div class="msg-body">' +
       '<div class="msg-head"><span class="name">' + esc(authorLabel(m.author)) + '</span><time>' + esc(formatTime(m.createdAt)) + (m.editedAt ? '<span class="edited">edited</span>' : '') + '</time></div>' +
       '<div class="bubble">' +
+      burnLine +
       forwardedHtml(m) +
       (parsePoll(m.text) ? pollHtml(m, 'room')
         : (m.text ? '<div class="msg-text" dir="auto">' + highlightMentions(m.text) + '</div>' : '')) +
@@ -7537,8 +7566,7 @@
     invite: function (text) {
       if (!state.backend) return;
       state.backend.sendMessage({
-        text: text, media: null, replyTo: null,
-        readers: Math.max(2, (state.accounts || []).length)
+        text: text, media: null, replyTo: null
       }).catch(function () {});
     },
     /* an invite for one person goes down the private chat that already exists
