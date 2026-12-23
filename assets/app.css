@@ -54,3 +54,10 @@
 /* a native select in a dark modal: the white box the review caught */
 .modal select{background:var(--panel-2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px 11px;font:inherit;width:100%;max-width:100%;appearance:none;-webkit-appearance:none}
 .modal select option{background:var(--panel-2);color:var(--text)}
+/* the header line: the room note and the live count, side by side */
+.head-sub-line{display:flex;align-items:center;gap:8px;min-width:0}
+.head-online{flex:none;font-size:12px;color:var(--text-2);white-space:nowrap}
+.head-online::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#22c55e;margin-inline-end:5px;vertical-align:1px}
+/* the delete question: two answers side by side at 320, safe one first */
+.confirm-del .modal-foot{display:flex;gap:8px;flex-wrap:nowrap}
+.confirm-del .modal-foot .btn{flex:1 1 0;min-width:0;white-space:nowrap}

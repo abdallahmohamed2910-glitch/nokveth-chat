@@ -789,9 +789,21 @@
       getState: function () { return state; },
       toast: toast,
       openThread: function (convId, name) { openDM('', name || 'Private chat', { convId: convId, readOnly: true }); },
-      refreshAccounts: refreshAccounts,
+      /* the dashboard keeps its own copy of the accounts, so a plan or guest
+         change that lands has to redraw the page: without this the row stayed
+         on «مجاني» and the owner pressed the button again and again */
+      refreshAccounts: function () {
+        var job = refreshAccounts();
+        function redraw() {
+          if (!state.dashOpen || !window.NokvethDash) return;
+          try { window.NokvethDash.open(); } catch (e) {}
+        }
+        if (job && job.then) return job.then(redraw, function (err) { redraw(); throw err; });
+        redraw();
+        return job;
+      },
       scrollToMessage: scrollToMessage,
-      onClose: function () { renderMessages({ keepScroll: true }); }
+      onClose: function () { state.dashOpen = false; renderMessages({ keepScroll: true }); }
     });
   }
 
@@ -1041,6 +1053,34 @@
       if (label) out.push(label);
     });
     return out.length ? out : null;
+  }
+
+  /* the browser's own confirm() is not a confirmation on a phone: in a web app
+     opened from the home screen it can answer itself, and the message goes with
+     no question at all. This is the app's own question: Arabic, one line, the
+     safe answer first, and the destructive one in the danger colour. */
+  function askDelete() {
+    return new Promise(function (resolve) {
+      var root = $('#modalRoot');
+      var settled = false;
+      function done(v) { if (settled) return; settled = true; root.innerHTML = ''; resolve(v); }
+      root.innerHTML = '<div class="modal-scrim" id="delScrim"><div class="modal confirm-del">' +
+        '<div class="modal-head"><h3>' + T('تمسح الرسالة؟', 'Delete this message?') + '</h3></div>' +
+        '<div class="modal-body"><p class="hint">' +
+        T('هتتمسح عند الكل ومش هينفع ترجعها.', 'It goes away for everyone and cannot be brought back.') +
+        '</p></div>' +
+        '<div class="modal-foot"><button type="button" class="btn ghost" id="delNo">' + T('سيبها', 'Keep it') + '</button>' +
+        '<button type="button" class="btn danger" id="delYes">' + T('امسح', 'Delete') + '</button></div>' +
+        '</div></div>';
+      $('#delNo').addEventListener('click', function () { done(false); });
+      $('#delYes').addEventListener('click', function () { done(true); });
+      $('#delScrim').addEventListener('click', function (ev) { if (ev.target.id === 'delScrim') done(false); });
+      document.addEventListener('keydown', function onEsc(ev) {
+        if (ev.key === 'Escape') { document.removeEventListener('keydown', onEsc); done(false); }
+      });
+      var no = $('#delNo');
+      if (no) no.focus();
+    });
   }
 
   function openUpgrade(focusTier) {
@@ -1635,9 +1675,17 @@
     var onlineCount = $('#onlineCount');
     if (onlineCount) onlineCount.textContent = onlineSorted.length;
     $('#memberCount').textContent = others.length;
-    /* the same filtered number everywhere: one list, one count, no gap that
-       would tell somebody a hidden account is online */
-    $('#headSub').textContent = onlineSorted.length + ' ' + window.NokvethI18n.t('head.online');
+    /* the count gets its own element. It used to be written into #headSub,
+       which carries data-i18n and is rewritten by the language pass, so the
+       number was wiped or read as part of the permission note next to it and
+       people compared it with the member count and thought it was wrong. Now
+       the note and the number sit side by side and say different things. */
+    var headOnline = $('#headOnline');
+    if (headOnline) {
+      headOnline.textContent = onlineSorted.length
+        ? onlineSorted.length + ' ' + T('أونلاين', 'online') : '';
+      headOnline.hidden = !onlineSorted.length;
+    }
     /* on a phone the title line carries the room, because the sidebar that
        used to hold the room name is a drawer there */
     var titleEl = $('#headTitle');
@@ -6998,6 +7046,7 @@
 
     $('#adminBtn').addEventListener('click', function () {
       wireDashboard();
+      state.dashOpen = true;
       if (window.NokvethDash) window.NokvethDash.open();
       else openAdmin();
     });
@@ -7152,8 +7201,10 @@
         }
         if (act === 'edit' && msg) openEditModal(msg, 'room');
         if (act === 'delete') {
-          if (!confirm(window.NokvethI18n.t('msg.deleteConfirm'))) return;
-          var dRow = actionBtn.closest('.msg');
+          var dRow0 = actionBtn.closest('.msg');
+          askDelete().then(function (ok) {
+          if (!ok) return;
+          var dRow = dRow0;
           collapseThen(dRow, function () {
             /* the row leaves the screen because this code says so, not because
                a listener might notice later: the delete is already committed */
@@ -7167,6 +7218,7 @@
               if (job && job.then) job.then(drop).catch(function (err) { deleteFailed(dRow, err); });
               else drop();
             } catch (err) { deleteFailed(dRow, err); }
+          });
           });
         }
         return;
@@ -7686,8 +7738,10 @@
         var act = actionBtn.getAttribute('data-act');
         if (act === 'edit' && msg) openEditModal(msg, 'dm');
         if (act === 'delete' && msg && state.dm.convId) {
-          if (!confirm(window.NokvethI18n.t('msg.deleteConfirm'))) return;
-          var dmRow = actionBtn.closest('.msg');
+          var dmRow0 = actionBtn.closest('.msg');
+          askDelete().then(function (ok) {
+          if (!ok) return;
+          var dmRow = dmRow0;
           collapseThen(dmRow, function () {
             var drop = function () {
               state.dm.messages = (state.dm.messages || []).filter(function (m) { return m.id !== msg.id; });
@@ -7699,6 +7753,7 @@
               if (job && job.then) job.then(drop).catch(function (err) { deleteFailed(dmRow, err); });
               else drop();
             } catch (err) { deleteFailed(dmRow, err); }
+          });
           });
         }
         return;
@@ -8779,8 +8834,11 @@
       if (kind === 'reply') return roomReply(msg);
       if (kind === 'edit') return roomEditDialog(msg);
       if (kind === 'delete') {
-        state.backend.deleteRoomMessage(state.room.id, id)
-          .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أمسح.', 'Could not delete.'))); });
+        askDelete().then(function (ok) {
+          if (!ok) return;
+          state.backend.deleteRoomMessage(state.room.id, id)
+            .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أمسح.', 'Could not delete.'))); });
+        });
       }
     });
 
