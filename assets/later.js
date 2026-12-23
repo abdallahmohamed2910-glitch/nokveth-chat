@@ -15,7 +15,7 @@
   'use strict';
   if (window.NokvethLater) return;
 
-  var V = '108';
+  var V = '109';
 
   var SCRIPTS = [
     'assets/emoji-data.js',

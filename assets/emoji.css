@@ -363,6 +363,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   outline: none;
+  /* the field runs the way the page runs: Arabic from the right edge. Each line
+     still lays itself out by its own first strong character, so a line of
+     English inside an Arabic room reads left to right where it sits. */
+  text-align: start;
+  unicode-bidi: plaintext;
   -webkit-user-select: text;
   user-select: text;
 }
@@ -389,13 +394,25 @@
   line-height: 1;
 }
 .input-wrap .nk-edit .nkemo-anim svg { width: 100% !important; height: 100% !important; display: block; transform: scale(.88); transform-origin: 50% 55%; }
+/* the textarea is a value holder the app still reads and writes; it is never a
+   box on the screen. The pill's own rule gives every textarea inside it padding
+   and a minimum height, which turned this one into a 12px stub sitting in the
+   row, so the hiding wins outright. */
+.nk-pill .input-wrap textarea.nk-edit-src,
 .input-wrap textarea.nk-edit-src {
-  position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; border: 0; margin: -1px;
+  position: absolute !important;
+  inset-inline-start: 0 !important;
+  inset-block-start: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  margin: 0 !important;
   opacity: 0;
   pointer-events: none;
   overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* one continuous list: no tab strip to switch between, every category in order
@@ -441,12 +458,14 @@
    the only thing beside it. composer.js moves the existing controls into the
    pill at load; everything here is presentation, so the row's own stylesheet
    still owns sizes and the app still owns every id and handler. */
-.composer.nk-pilled { align-items: flex-end; }
+.composer.nk-pilled { align-items: flex-end; flex-wrap: wrap; row-gap: 2px; }
 .nk-pill {
   display: flex;
   align-items: flex-end;
   gap: 2px;
-  flex: 1 1 auto;
+  /* a zero basis: the pill takes the room the send control leaves, and the
+     send control never wraps onto a line of its own */
+  flex: 1 1 0;
   min-width: 0;
   padding: 4px;
   background: var(--panel, #17171a);
@@ -456,7 +475,9 @@
 }
 .nk-pill:focus-within {
   border-color: var(--accent-line, #7a2b34);
-  box-shadow: 0 0 0 3px var(--accent-soft, rgba(225, 29, 46, .14));
+  /* the accent of this room is red, and a red ring around the field read as a
+     refusal: keep the focus quiet and let the words say when sending is off */
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-3, #7b7b85) 26%, transparent);
 }
 /* the pill is the field now, so the box inside it loses its own frame */
 .nk-pill .input-wrap { flex: 1 1 auto; min-width: 0; }
@@ -470,9 +491,10 @@
   min-height: 30px;
 }
 .nk-pill .input-wrap .nk-edit { max-height: 132px; }
-/* the two controls inside the pill: round, quiet, no frame of their own */
+/* the controls inside the pill: round, quiet, no frame of their own */
 .nk-pill .attach-wrap, .nk-pill .attach-btn,
-.nk-pill .emoji-btn {
+.nk-pill .sticker-wrap, .nk-pill .sticker-btn,
+.nk-pill .emoji-btn, .nk-pill .mic-btn {
   flex: 0 0 auto;
   width: 32px;
   height: 32px;
@@ -482,14 +504,18 @@
   border: 0;
   color: var(--text-2, #a9a9b2);
 }
-.nk-pill .attach-btn:hover, .nk-pill .emoji-btn:hover {
+.nk-pill .sticker-wrap { display: flex; align-items: center; }
+.nk-pill .attach-btn:hover, .nk-pill .emoji-btn:hover,
+.nk-pill .sticker-btn:hover, .nk-pill .mic-btn:hover {
   background: var(--hover, rgba(127, 127, 127, .14));
   color: var(--text, #f2f2f5);
 }
-.nk-pill .attach-btn svg.ic, .nk-pill .emoji-btn svg.ic { width: 19px; height: 19px; }
+.nk-pill .attach-btn svg.ic, .nk-pill .emoji-btn svg.ic,
+.nk-pill .sticker-btn svg.ic, .nk-pill .mic-btn svg.ic { width: 19px; height: 19px; }
 
-/* the send control: round, the row's control size, outside the pill. It carries
-   the folded chevron, mirrored in RTL so it points the way the text runs. */
+/* the send control keeps its slot whether or not there is anything to send: an
+   empty press is already a no-op in the app, and a target that moves as you
+   type is worse than a button that looks idle. */
 .composer.nk-pilled .send-btn.nk-send {
   flex: 0 0 auto;
   width: 38px;
@@ -504,25 +530,40 @@
 .composer.nk-pilled .send-btn.nk-send svg { width: 21px; height: 21px; display: block; fill: currentColor; }
 [dir="rtl"] .composer.nk-pilled .send-btn.nk-send svg { transform: scaleX(-1); }
 
-/* an empty field shows the recorder in the send control's place, the way the
-   row he sent me does; typing brings the mark back. The row's own stylesheet
-   folds the recorder on a phone, so this is the only place it comes back, and
-   it comes back in the send slot rather than as another button in the row. */
+/* the recorder stays in the pill next to the send control, on every screen */
 .composer.nk-pilled .mic-btn {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  min-width: 38px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
   border-radius: 50%;
-  display: none;
+  display: inline-grid;
+  place-items: center;
 }
-.composer.nk-pilled.nk-empty .send-btn.nk-send { display: none; }
-.composer.nk-pilled.nk-empty .mic-btn { display: inline-grid !important; }
 
-/* on a phone nothing else is a square button in the row: the sticker control's
-   job now lives in the sheet's ستيكرات tab, and the rest already fold there */
+/* the line under the field: the character count and, when the account may not
+   send here, the reason in words */
+.nk-under {
+  flex: 0 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 0;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--text-3, #7b7b85);
+}
+.nk-under:empty { display: none; }
+.nk-note {
+  font-size: 11.5px;
+  color: var(--accent, #ff2b3d);
+}
+.nk-note[hidden] { display: none; }
+
+/* on a phone nothing else is a square button in the row: what is left lives in
+   the pill or behind the send control's long press */
 @media (max-width: 560px), (pointer: coarse) {
-  .composer.nk-pilled .sticker-wrap,
   .composer.nk-pilled #scheduleBtn,
   .composer.nk-pilled .burn-btn,
   .composer.nk-pilled .whisper-btn { display: none !important; }

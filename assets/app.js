@@ -4219,7 +4219,9 @@
     var len = input.value.length;
     if (len >= 3500) {
       el.hidden = false;
-      el.textContent = len.toLocaleString('en-US') + ' / 4,000';
+      /* one left-to-right number pair, and the limit from the limit itself */
+      el.setAttribute('dir', 'ltr');
+      el.textContent = len.toLocaleString('en-US') + ' / ' + MAX_LEN.toLocaleString('en-US');
       el.classList.toggle('near', len >= 3900);
     } else {
       el.hidden = true;

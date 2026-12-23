@@ -1316,16 +1316,21 @@ html, body { overflow-x: hidden; }
 }
 
 .char-count {
-  position: absolute;
-  right: 10px;
-  bottom: 8px;
-  padding: 0 5px;
+  /* it used to sit on top of the typed text, inside the pill; it belongs on its
+     own line under the field, where it cannot cover a word */
+  position: static;
+  display: inline-block;
+  padding: 0;
   border-radius: 5px;
-  background: var(--panel);
+  background: none;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
   pointer-events: none;
+  /* "3,950 / 4,000" is one left-to-right number pair: without this the slash
+     moves to the other end inside an Arabic page and the count reads backwards */
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 .char-count.near { color: var(--accent); font-weight: 650; }
 
@@ -3790,7 +3795,9 @@ html[data-theme="light"] .media-frame .chat-img { background: var(--panel); }
 /* ---------- a phone: the menu carries what the bar cannot --------------- */
 
 @media (max-width: 560px) {
-  #stickerBtn, #voiceBtn, #scheduleBtn { display: none; }
+  /* the sticker picker and the recorder are reachable on a phone: they sit in
+     the composer pill now, and the sheet's ستيكرات tab points at them */
+  #scheduleBtn { display: none; }
   .composer { gap: 6px; }
   .attach-menu { min-width: 190px; }
 }

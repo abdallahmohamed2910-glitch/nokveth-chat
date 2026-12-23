@@ -110,6 +110,14 @@
     return frag;
   }
 
+  /* the direction the page is written in right now. The layer used to take it
+     once, at build time, from a textarea that had no dir of its own: the page
+     switches to rtl a moment later, so an Arabic composer kept typing against
+     the left edge. Read it from the document and follow it. */
+  function pageDir() {
+    return document.documentElement.getAttribute('dir') || 'rtl';
+  }
+
   function enhance(ta) {
     if (!ta || ta.__nkComposer) return;
     var wrap = ta.parentNode;
@@ -129,7 +137,13 @@
         ed.setAttribute('data-ph', ta.getAttribute('placeholder') || '');
       }).observe(ta, { attributes: true, attributeFilter: ['placeholder'] });
     }
-    ed.setAttribute('dir', ta.getAttribute('dir') || getComputedStyle(ta).direction || 'rtl');
+    ed.setAttribute('dir', pageDir());
+    /* the language can change under a built composer (the switch in the sidebar),
+       and the direction has to change with it */
+    if (window.MutationObserver) {
+      new MutationObserver(function () { ed.setAttribute('dir', pageDir()); })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ['dir', 'lang'] });
+    }
     ta.__nkComposer = ed;
     ta.classList.add('nk-edit-src');
     wrap.insertBefore(ed, ta.nextSibling);
@@ -255,6 +269,14 @@
 
     ed.addEventListener('blur', function () { ta.setSelectionRange(ta.value.length, ta.value.length); });
 
+    /* the app still calls focus() on the textarea - opening a chat, after a
+       send, when a reply starts. The textarea is a 1px value holder now, so a
+       focus that lands on it would type into something nobody can see: hand it
+       to the layer people actually read. */
+    ta.addEventListener('focus', function () {
+      if (ed && document.activeElement === ta) { try { ed.focus(); } catch (e) {} }
+    });
+
     var form = ta.closest && ta.closest('form');
     if (form) form.addEventListener('submit', function () {
       setTimeout(function () {
@@ -300,8 +322,10 @@
   }
 
   /* ---- the row, shaped like the one he uses every day ----------------------
-     One pill holds the field with a control at each end, and the send control is
-     the only thing beside it. The row is app.js's markup, so nothing is rewritten
+     One pill holds the field with a control at each end, and the send control sits
+     beside it in a slot that never moves: it used to disappear when the field was
+     empty and come back on the other side, so the thing you aim at moved while
+     you typed. The row is app.js's markup, so nothing is rewritten
      there: the existing controls are moved into a pill at load and every id,
      class and handler stays exactly where the rest of the app expects it. If any
      piece is missing the move is skipped and the old row is left alone. */
@@ -312,29 +336,52 @@
     var attach = form.querySelector('.attach-wrap') || form.querySelector('.attach-btn');
     if (!attach) return;
     var emoji = form.querySelector('.emoji-btn');
+    /* the sticker control and the recorder belong to the row, not to the wide
+       screen: on a phone they were folded away, so the sticker picker could not
+       be reached at all while the sheet kept a ستيكرات tab pointing at it, and
+       the recorder sat outside the pill looking like a stray button */
+    var stickers = form.querySelector('.sticker-wrap') || form.querySelector('.sticker-btn');
+    var mic = form.querySelector('.mic-btn');
     var pill = document.createElement('div');
     pill.className = 'nk-pill';
     form.insertBefore(pill, wrap);
     pill.appendChild(attach);
     pill.appendChild(wrap);
+    if (stickers) pill.appendChild(stickers);
     if (emoji) pill.appendChild(emoji);
+    if (mic) pill.appendChild(mic);
     form.__nkPill = pill;
     form.classList.add('nk-pilled');
 
-    /* the send control is the mark when there is something to send, and the
-       recorder when there is not, the way the row he sent me works */
-    var ta = form.querySelector('textarea');
-    function emptyState() {
-      var v = ta ? ta.value : '';
-      form.classList.toggle('nk-empty', !String(v).trim());
+    /* the character count belongs under the field, not floating over the text,
+       so it moves out of the input box into its own quiet line */
+    var counter = form.querySelector('.char-count');
+    var under = form.querySelector('.nk-under');
+    if (!under) {
+      under = document.createElement('div');
+      under.className = 'nk-under';
+      form.appendChild(under);
     }
-    if (ta) {
-      ['input', 'change', 'keyup', 'paste', 'cut'].forEach(function (ev) {
-        ta.addEventListener(ev, emptyState);
-      });
+    if (counter && counter.parentNode !== under) under.appendChild(counter);
+
+    /* a composer the account may not send from says why, in words: the row
+       used to be a red ring and nothing else */
+    var note = form.querySelector('.nk-note');
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'nk-note';
+      note.hidden = true;
+      note.textContent = '\u0645\u0634 \u0645\u0633\u0645\u0648\u062d \u0644\u0643 \u062a\u0631\u0633\u0644 \u0647\u0646\u0627';
+      under.appendChild(note);
     }
-    form.addEventListener('submit', function () { setTimeout(emptyState, 0); }, true);
-    emptyState();
+    var sendBtn = form.querySelector('.send-btn');
+    if (sendBtn) {
+      var paintNote = function () { note.hidden = !sendBtn.classList.contains('off'); };
+      paintNote();
+      if (window.MutationObserver) {
+        new MutationObserver(paintNote).observe(sendBtn, { attributes: true, attributeFilter: ['class'] });
+      }
+    }
   }
 
   /* ---- the long press on the send control ---------------------------------
