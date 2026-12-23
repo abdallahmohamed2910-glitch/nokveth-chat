@@ -67,6 +67,8 @@
 
   var state = {
     backend: null,
+    /* a stream that is refused must not read as an empty room */
+    streamBroken: false,
     me: null,
     accounts: [],
     online: [],
@@ -1540,7 +1542,10 @@
       state.atBottom = true;
       if (state.backend.subscribeMessages && !state.messagesLive) {
         state.messagesLive = true;
-        state.backend.subscribeMessages(onLiveUpdate);
+        state.backend.subscribeMessages(onLiveUpdate, function () {
+          state.streamBroken = true;
+          renderMessages();
+        });
       }
     });
   }
@@ -1554,6 +1559,7 @@
   }
 
   function onLiveUpdate() {
+    state.streamBroken = false;
     var fetchPage = state.backend.latestPage
       ? Promise.resolve(state.backend.latestPage())
       : state.backend.loadMessages({ limit: PAGE }).then(function (p) { return p.messages; });
@@ -3566,7 +3572,11 @@
           '<div class="bubble"><div class="msg-text">' + esc(welcome) + '</div></div>' +
           '</div></article>' + html;
       }
-      listEl.innerHTML = html || '<div class="empty-room">No messages yet. Say something.</div>';
+      listEl.innerHTML = html || (state.streamBroken
+        ? '<div class="empty-room">' + (ar()
+            ? 'الروم مقدرتش تتقرا دلوقتي. ده مش معناه إنها فاضية — حدّث الصفحة وجرّب تاني.'
+            : 'The room could not be read just now. That is not an empty room. Reload and try again.') + '</div>'
+        : '<div class="empty-room">No messages yet. Say something.</div>');
       /* an invite carries the game's own address, so the message gets one
          button that opens that game instead of a code to copy by hand */
       Array.prototype.forEach.call(listEl.querySelectorAll('.msg'), function (el) {
@@ -5047,7 +5057,11 @@
     if (blockedUid(state.dm.uid)) {
       rows += '<div class="dm-empty dm-blocked-note">You blocked this person. Their private messages cannot reach you; what they say in the room still shows, and so does yours.</div>';
     }
-    box.innerHTML = rows || '<div class="dm-empty">No private messages yet. Say hello.</div>';
+    box.innerHTML = rows || (state.dm.readFailed
+      ? '<div class="dm-empty">' + (ar()
+          ? 'الشات الخاص مقدرش يتقرا دلوقتي. ده مش معناه إنه فاضي — اقفل الشات وافتحه تاني.'
+          : 'This private chat could not be read just now. That is not an empty chat. Close it and open it again.') + '</div>'
+      : '<div class="dm-empty">No private messages yet. Say hello.</div>');
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideDmJump(); }
       else scroller.scrollTop = keep;
@@ -5062,7 +5076,7 @@
       ? (state.threads || []).filter(function (x) { return x.id === opts.convId; })[0]
       : null;
     state.dm = { open: true, uid: uid, name: name, convId: opts.convId || '', messages: [], unsub: null,
-      readOnly: !!opts.readOnly, readAt: seed ? (seed.otherReadAt || 0) : 0 };
+      readOnly: !!opts.readOnly, readAt: seed ? (seed.otherReadAt || 0) : 0, readFailed: false };
     state.dmAtBottom = true;
     hideDmJump();
     $('#dmName').textContent = name;
@@ -5108,6 +5122,7 @@
       state.dm.unsub = state.backend.onDirectMessages(opts.convId, function (list) {
         var before = (state.dm.messages || []).length;
         var follow = state.dmAtBottom !== false && nearBottom($('#dmMessages'));
+        state.dm.readFailed = false;
         state.dm.messages = list || [];
         renderDM();
         var added = Math.max(0, (list || []).length - before);
@@ -5118,6 +5133,9 @@
           var newest2 = (list || []).reduce(function (a, m) { return Math.max(a, m.createdAt || 0); }, 0);
           state.backend.markConversationRead(opts.convId, newest2);
         }
+      }, function () {
+        state.dm.readFailed = true;
+        renderDM();
       });
       return;
     }
@@ -5133,6 +5151,7 @@
       state.dm.unsub = state.backend.onDirectMessages(convId, function (list) {
         var before = (state.dm.messages || []).length;
         var follow = state.dmAtBottom !== false && nearBottom($('#dmMessages'));
+        state.dm.readFailed = false;
         state.dm.messages = list || [];
         renderDM();
         var added = Math.max(0, (list || []).length - before);
@@ -5145,6 +5164,9 @@
           var newest = (list || []).reduce(function (a, m) { return Math.max(a, m.createdAt || 0); }, 0);
           state.backend.markConversationRead(convId, newest);
         }
+      }, function () {
+        state.dm.readFailed = true;
+        renderDM();
       });
     }).catch(function (err) {
       toast(esc(friendlyError(err) || 'Could not open that conversation.'));

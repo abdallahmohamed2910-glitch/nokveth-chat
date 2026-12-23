@@ -803,7 +803,7 @@
       });
   };
 
-  FirebaseBackend.prototype.subscribeMessages = function (cb) {
+  FirebaseBackend.prototype.subscribeMessages = function (cb, onError) {
     var self = this;
     var fs = this._fs;
     var q = fs.query(fs.collection(this.db, 'messages'), fs.orderBy('createdAt'), fs.limitToLast(30));
@@ -811,7 +811,12 @@
       self._live = true;
       self._latest = snap.docs.map(function (d) { return self._toMessage(d); });
       try { cb(); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] message stream error', err); });
+    }, function (err) {
+      /* a stream that is refused is not an empty room: say so, or the room
+         looks like it lost every message it ever had */
+      console.warn('[nokveth] message stream error', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+    });
     this._unsubs.push(unsub);
   };
 
@@ -1687,14 +1692,17 @@
     });
   };
 
-  FirebaseBackend.prototype.onDirectMessages = function (convId, cb) {
+  FirebaseBackend.prototype.onDirectMessages = function (convId, cb, onError) {
     var self = this;
     var fs = this._fs;
     var q = fs.query(fs.collection(this.db, 'conversations', convId, 'messages'),
       fs.orderBy('createdAt'), fs.limitToLast(200));
     var unsub = fs.onSnapshot(q, function (snap) {
       cb(snap.docs.map(function (d) { return self._toMessage(d); }));
-    }, function (err) { console.warn('[nokveth] dm stream', err); });
+    }, function (err) {
+      console.warn('[nokveth] dm stream', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+    });
     this._unsubs.push(unsub);
     return unsub;
   };
