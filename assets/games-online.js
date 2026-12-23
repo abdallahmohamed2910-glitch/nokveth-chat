@@ -457,13 +457,20 @@
       var s = doc.state || { picks: {}, rounds: [] };
       var pick = s.picks[uid()] || '';
       var both = s.picks[doc.players[0].uid] && doc.players[1] && s.picks[doc.players[1].uid];
+      /* the rules let only the account that holds the turn write to a game in
+         play, so a pick has to be handed on: each pick passes the turn to the
+         other player, and the round is opened by whoever holds it last */
+      var myTurn = !doc.turn || doc.turn === uid();
       var html = '<div class="g-rps">';
       ['rock', 'paper', 'scissors'].forEach(function (k) {
         html += '<button type="button" class="g-rpsbtn' + (pick === k ? ' on' : '') + '" data-pick="' + k + '"' +
-          (both || doc.status === 'done' ? ' disabled' : '') + ' aria-label="' + esc(t(k)) + '">' +
+          (both || pick || !myTurn || doc.status === 'done' ? ' disabled' : '') + ' aria-label="' + esc(t(k)) + '">' +
           ({ rock: '✊', paper: '✋', scissors: '✌️' })[k] + '<span>' + esc(t(k)) + '</span></button>';
       });
-      html += '</div><p class="g-say">' + (both ? esc(t('Both picked. Open the round.')) : pick ? esc(t('You picked') + ' ' + t(pick)) : '') + '</p>';
+      var sayRps = both ? t('Both picked. Open the round.')
+        : pick ? t('You picked') + ' ' + t(pick)
+        : myTurn ? '' : t('Waiting for') + ' ' + t(nameOf(doc, doc.turn));
+      html += '</div><p class="g-say">' + esc(sayRps) + '</p>';
       var mineWins = 0, theirs = 0;
       (s.rounds || []).forEach(function (r) {
         if (r.winner === uid()) mineWins++;
@@ -471,7 +478,7 @@
       });
       html += '<p class="g-scores"><span>' + esc(t('You')) + ': <b>' + mineWins + '</b></span>' +
         '<span>' + esc(t(nameOf(doc, otherUid(doc)))) + ': <b>' + theirs + '</b></span></p>';
-      if (both) html += '<button type="button" class="g-btn primary" id="gReveal">' + esc(t('Reveal')) + '</button>';
+      if (both && myTurn) html += '<button type="button" class="g-btn primary" id="gReveal">' + esc(t('Reveal')) + '</button>';
       return html;
     },
     domino: function (doc, id, mine) {
@@ -814,7 +821,11 @@
           var s = doc.state || { picks: {}, rounds: [] };
           var picks = Object.assign({}, s.picks, { });
           picks[uid()] = b.getAttribute('data-pick');
-          save(['games', id], { state: Object.assign({}, s, { picks: picks }), updatedAt: Date.now() }, true).catch(function () {});
+          /* the turn moves with the pick: the rules only let the holder of the
+             turn write, and a round where both pick at once would otherwise
+             leave the other side unable to answer at all */
+          var next = otherUid(doc);
+          save(['games', id], { state: Object.assign({}, s, { picks: picks }), turn: next || doc.turn, updatedAt: Date.now() }, true).catch(function () {});
         });
       });
       var rev = box.querySelector('#gReveal');
@@ -833,8 +844,12 @@
         /* best of five ends at three; the 50-round ceiling is the rules' own
            limit, so a stalled series can never grow past it */
         var done = tally.a >= 3 || tally.b >= 3 || rounds.length >= 50;
+        /* the other side opens the next round, so the first pick alternates
+           instead of always landing on the host */
+        var opensNext = otherUid(doc);
         save(['games', id], {
           state: { picks: {}, rounds: rounds },
+          turn: opensNext || doc.turn,
           status: done ? 'done' : 'playing',
           winner: done ? (tally.a >= 3 ? doc.players[0].name : doc.players[1].name) : '',
           updatedAt: Date.now()
