@@ -151,8 +151,11 @@
       try { ta.setSelectionRange(off, off); } catch (e) {}
       ta.dispatchEvent(new Event('input', { bubbles: true }));
       syncing = false;
-      var h = parseInt(ta.style.height, 10);
-      if (h) ed.style.minHeight = h + 'px';
+      /* the textarea is hidden and the app still sizes it for its own layout;
+         copying that height onto the layer people type into is what made the
+         pill a tall box around a single line. The layer grows with its own text
+         and the five-line cap in the stylesheet is what stops it. */
+      ed.style.minHeight = '';
     }
 
     /* caret position in text units, used only to mirror it into the textarea for
@@ -207,8 +210,11 @@
       var frag = nodesFor(ta.value);
       /* newlines are real text here; pre-wrap renders them as breaks */
       ed.appendChild(frag);
-      var h = parseInt(ta.style.height, 10);
-      if (h) ed.style.minHeight = h + 'px';
+      /* the textarea is hidden and the app still sizes it for its own layout;
+         copying that height onto the layer people type into is what made the
+         pill a tall box around a single line. The layer grows with its own text
+         and the five-line cap in the stylesheet is what stops it. */
+      ed.style.minHeight = '';
     });
 
     ed.addEventListener('keydown', function (e) {
@@ -250,9 +256,23 @@
       if (btn.__nkMark) return;
       btn.__nkMark = 1;
       btn.classList.add('nk-send');
+      /* the page's translation pass writes the word back into any button that
+         carries data-i18n, so the mark has to take the attribute away or it is
+         overwritten with «إرسال» a moment later */
+      btn.removeAttribute('data-i18n');
       btn.innerHTML = SEND_MARK;
       if (!btn.getAttribute('aria-label')) btn.setAttribute('aria-label', 'إرسال');
       btn.setAttribute('title', 'إرسال');
+      /* if anything writes into the button after this — a translation pass, a
+         re-render — put the mark back rather than let a word reappear */
+      if (window.MutationObserver) {
+        var mo = new MutationObserver(function () {
+          if (btn.querySelector('svg')) return;
+          btn.removeAttribute('data-i18n');
+          btn.innerHTML = SEND_MARK;
+        });
+        mo.observe(btn, { childList: true, subtree: false });
+      }
     });
   }
 

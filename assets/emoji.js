@@ -89,7 +89,17 @@
   /* GIPHY key comes from the site config (window.NOK_GIPHY_KEY in config.js).
      Empty key is a normal state: the tab explains itself instead of failing. */
   var GIPHY_KEY = String(window.NOK_GIPHY_KEY || '').trim();
+  /* a same-origin route on the Worker keeps the key server-side; when the page
+     publishes one it is used instead of talking to GIPHY directly */
+  var GIPHY_PROXY = String(window.NOK_GIPHY_PROXY || '').trim();
   var GIPHY = 'https://api.giphy.com/v1/gifs/';
+  function gifUrl(path, qs) {
+    if (GIPHY_PROXY) {
+      var base = GIPHY_PROXY.replace(/\/$/, '');
+      return base + '/' + path + '?' + qs;
+    }
+    return GIPHY + path + '?api_key=' + encodeURIComponent(GIPHY_KEY) + (qs ? '&' + qs : '');
+  }
   var gifCache = {}, activeTab = 'recent';
   var MAX_RECENT = 20;
   var TAB_ICON = {
@@ -479,8 +489,7 @@
       while (gifBusy < 3 && gifQueue.length) {
         (function (job) {
           gifBusy++;
-          fetch(GIPHY + 'search?api_key=' + encodeURIComponent(GIPHY_KEY) +
-                '&q=' + encodeURIComponent(job.q) + '&limit=' + job.n + '&rating=pg-13&lang=ar')
+          fetch(gifUrl('search', 'q=' + encodeURIComponent(job.q) + '&limit=' + job.n + '&rating=pg-13&lang=ar'))
             .then(function (r) { return r.json(); })
             .then(function (j) { job.cb((j && j.data) || []); })
             .catch(function () { job.cb([]); })
@@ -554,7 +563,7 @@
           return;
         }
         gifMessage('بيحمّل…');
-        fetch(GIPHY + 'search?api_key=' + encodeURIComponent(GIPHY_KEY) + '&limit=30&rating=pg-13&lang=ar&q=' + encodeURIComponent(q))
+        fetch(gifUrl('search', 'limit=30&rating=pg-13&lang=ar&q=' + encodeURIComponent(q)))
           .then(function (r) { return r.json(); }).then(function (j) {
             var list = (j && j.data) || [];
             gifCache[key] = list;
@@ -574,7 +583,7 @@
       }
       if (gifCats) { paintCatList(); return; }
       gifMessage('بيحمّل…');
-      fetch(GIPHY + 'categories?api_key=' + encodeURIComponent(GIPHY_KEY))
+      fetch(gifUrl('categories', ''))
         .then(function (r) { return r.json(); }).then(function (j) {
           gifCats = ((j && j.data) || []).slice(0, 14);
           if (activeTab !== 'gif') return;
