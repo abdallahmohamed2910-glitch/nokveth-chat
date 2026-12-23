@@ -241,7 +241,7 @@
   function pickTheme(id) {
     var t = themeById(id);
     if (!t.free && !planAllows('themes', 'pro')) {
-      toast('The other themes come with Pro.');
+      toast(T('الثيمات التانية مع Pro.', 'The other themes come with Pro.'));
       openUpgrade('pro');
       return false;
     }
@@ -405,10 +405,10 @@
 
   /* one place that puts words on the clipboard and says so */
   function copyText(text) {
-    if (!text) return toast(window.NokvethI18n.t('Nothing to copy here.'));
+    if (!text) return toast(window.NokvethI18n.t(T('مفيش حاجة تنسخها هنا.', 'Nothing to copy here.')));
     var done = function () {
       if (window.NokvethSound) window.NokvethSound.copy();
-      toast(window.NokvethI18n.lang() === 'ar' ? 'اتنسخ' : 'Copied');
+      toast(T('اتنسخ', 'Copied'));
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(done).catch(fallback);
@@ -421,7 +421,7 @@
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy'); done(); } catch (e) { toast('Could not copy.'); }
+      try { document.execCommand('copy'); done(); } catch (e) { toast(T('مش قادر أنسخ.', 'Could not copy.')); }
       document.body.removeChild(ta);
     }
   }
@@ -874,7 +874,7 @@
 
   /* a locked thing opens the plans, so the way forward is one tap away */
   function lockToast(t) {
-    toast(t === 'max' ? 'This one is in the Pro Max plan.' : 'This one is in the Pro plan.');
+    toast(t === 'max' ? T('دي في خطة Pro Max.', 'This one is in the Pro Max plan.') : T('دي في خطة Pro.', 'This one is in the Pro plan.'));
     openUpgrade(t);
   }
 
@@ -1073,13 +1073,13 @@
      A second ask for the same plan is refused for a day, on this device. */
   var PLAN_NAMES = { free: 'Free', pro: 'Pro', max: 'Pro Max' };
   function askForPlan(plan, btn) {
-    if (!state.backend || !state.backend.sendRequestMessage) return toast('Not now.');
+    if (!state.backend || !state.backend.sendRequestMessage) return toast(T('مش دلوقتي.', 'Not now.'));
     var ar = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
     var key = 'nokveth.planask.' + plan;
     var last = 0;
     try { last = +(localStorage.getItem(key) || 0); } catch (e) {}
     if (last && Date.now() - last < 86400000) {
-      return toast(ar ? 'بعتّ طلب للباقة دي النهاردة، استنى رد المالك.' : 'You asked for this plan today. Wait for the owner.');
+      return toast(ar ? 'بعتّ طلب للباقة دي النهاردة، استنى رد المالك.' : T('طلبت الخطة دي النهاردة. استنى المالك.', 'You asked for this plan today. Wait for the owner.'));
     }
     var name = PLAN_NAMES[plan] || plan;
     var who = (state.me && state.me.name) ? state.me.name : '';
@@ -1089,24 +1089,24 @@
     if (btn) { btn.disabled = true; btn.textContent = ar ? 'بيتبعت…' : 'Sending…'; }
     state.backend.sendRequestMessage(text).then(function () {
       try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
-      toast(ar ? 'طلبك وصل للمالك ✓' : 'Your request reached the owner.');
+      toast(ar ? 'طلبك وصل للمالك ✓' : T('طلبك وصل للمالك.', 'Your request reached the owner.'));
       closeModal();
     }).catch(function (err) {
       if (btn) { btn.disabled = false; btn.textContent = ar ? 'اشترك الآن' : 'Subscribe now'; }
       var m = (err && err.message) || '';
       if (/already/i.test(m)) {
-        toast(ar ? 'عندك طلب مفتوح بالفعل — المالك هيرد عليك في الخاص.' : 'You already have a request open. The owner will answer you.');
+        toast(ar ? 'عندك طلب مفتوح بالفعل — المالك هيرد عليك في الخاص.' : T('عندك طلب مفتوح بالفعل. المالك هيرد عليك.', 'You already have a request open. The owner will answer you.'));
         try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
         return;
       }
-      toast(friendlyError(err) || (ar ? 'الطلب مابعتش، جرّب تاني.' : 'The request did not go. Try again.'));
+      toast(friendlyError(err) || (ar ? 'الطلب مابعتش، جرّب تاني.' : T('الطلب مابعتش. جرّب تاني.', 'The request did not go. Try again.')));
     });
   }
 
   /* the request is written for them, and they send it themselves */
   function askOwnerForPlan(plan) {
     var uid = state.backend.ownerUid || '';
-    if (!uid) return toast('The owner is not reachable right now.');
+    if (!uid) return toast(T('المالك مش متاح دلوقتي.', 'The owner is not reachable right now.'));
     openDM(uid, state.backend.ownerName || OWNER);
     var arabic = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
     var text = arabic
@@ -1120,10 +1120,10 @@
       if (!state.dm.open) return;
       if (!state.dm.convId) {
         if (tries++ < 40) return setTimeout(send, 150);
-        return toast('Could not open the chat with the owner. Try again.');
+        return toast(T('مش قادر أفتح محادثة المالك. جرّب تاني.', 'Could not open the chat with the owner. Try again.'));
       }
       state.backend.sendDirect(state.dm.convId, uid, { text: text }).then(function () {
-        toast('Your plan request went to the owner.');
+        toast(T('طلب خطتك راح للمالك.', 'Your plan request went to the owner.'));
         var box = $('#dmInput');
         if (box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
       }).catch(function (err) {
@@ -1134,7 +1134,7 @@
           box.dispatchEvent(new Event('input', { bubbles: true }));
           box.focus();
         }
-        toast(esc(friendlyError(err) || 'Could not send the request. Try again.'));
+        toast(esc(friendlyError(err) || T('مش قادر أبعت الطلب. جرّب تاني.', 'Could not send the request. Try again.')));
       });
     };
     setTimeout(send, 250);
@@ -1182,7 +1182,7 @@
   }
 
   function callsRefused() {
-    toast('Calls are not available for your account.');
+    toast(T('المكالمات مش متاحة لحسابك.', 'Calls are not available for your account.'));
   }
 
   function canDm() {
@@ -1222,7 +1222,7 @@
   }
 
   function whisperRefused() {
-    toast('Whispers are not available for your account.');
+    toast(T('الهمسات مش متاحة لحسابك.', 'Whispers are not available for your account.'));
   }
 
   function initCalls() {
@@ -1723,9 +1723,9 @@
     alertIncoming(msg.author, body, { place: 'room', id: msg.id });
     var replied = msg.replyTo && same(msg.replyTo.author, state.me.name);
     if (mentioned) {
-      toast('<strong>' + esc(msg.author) + '</strong> mentioned you', 'View', function () { scrollToMessage(msg.id); });
+      toast('<strong>' + esc(msg.author) + T('</strong> منشنك', '</strong> mentioned you'), T('شوف', 'View'), function () { scrollToMessage(msg.id); });
     } else if (replied) {
-      toast('<strong>' + esc(msg.author) + '</strong> replied to you', 'View', function () { scrollToMessage(msg.id); });
+      toast('<strong>' + esc(msg.author) + T('</strong> رد عليك', '</strong> replied to you'), T('شوف', 'View'), function () { scrollToMessage(msg.id); });
     }
   }
 
@@ -2080,12 +2080,12 @@
     var card = btn.closest('.voice-card');
     if (!card) return;
     var src = card.getAttribute('data-audio');
-    if (!src) return toast('This voice note has no audio attached.');
+    if (!src) return toast(T('الفويس نوت دي مفيهاش صوت.', 'This voice note has no audio attached.'));
 
     /* same button again: pause or resume instead of starting a second copy */
     if (voiceBtn === btn && voiceAudio) {
       if (voiceAudio.paused) {
-        voiceAudio.play().catch(function () { toast('Could not play that voice note.'); });
+        voiceAudio.play().catch(function () { toast(T('مش قادر أشغّل الفويس نوت.', 'Could not play that voice note.')); });
         btn.innerHTML = ICON.pause;
         card.classList.add('playing');
       } else {
@@ -2120,13 +2120,13 @@
       var fallback = card.getAttribute('data-original');
       if (fallback && src !== fallback) {
         card.setAttribute('data-audio', fallback);
-        return toast('Could not play that voice note here. Tap play again.');
+        return toast(T('مش قادر أشغّل الفويس نوت هنا. دوس تشغيل تاني.', 'Could not play that voice note here. Tap play again.'));
       }
-      toast('This browser cannot play that voice note.');
+      toast(T('المتصفح ده مش بيشغّل الفويس نوت دي.', 'This browser cannot play that voice note.'));
     });
     audio.play().catch(function () {
       resetVoiceButton();
-      toast('Could not play that voice note.');
+      toast(T('مش قادر أشغّل الفويس نوت.', 'Could not play that voice note.'));
     });
   }
 
@@ -2520,7 +2520,7 @@
     var msg = list.filter(function (m) { return m.id === id; })[0];
     if (!msg) return;
     if (place === 'room') {
-      if (!roomPerm(state.room.data, 'reactions')) return toast(ar() ? 'مش مسموح لك تصوّت في الروم دي.' : 'You cannot vote in this room.');
+      if (!roomPerm(state.room.data, 'reactions')) return toast(ar() ? 'مش مسموح لك تصوّت في الروم دي.' : T('مش مسموح لك تصوّت في الروم ده.', 'You cannot vote in this room.'));
     } else if (!can('reactions')) {
       return permRefused('Reactions');
     }
@@ -2538,7 +2538,7 @@
       if (now >= 0) work = work.then(function () { return set(EMOJIS[now]); });
       work = work.then(function () { return set(target); });
     }
-    work.catch(function (err) { toast(esc(friendlyError(err) || 'Could not save your vote.')); });
+    work.catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أحفظ تصويتك.', 'Could not save your vote.'))); });
   }
 
   function postPoll(text, place) {
@@ -2593,8 +2593,8 @@
           var v = (inp.value || '').trim();
           if (v) options.push(v);
         });
-        if (question.length < 3) return toast(ar() ? 'اكتب سؤال الأول.' : 'Write the question first.');
-        if (options.length < 2) return toast(ar() ? 'محتاج اختيارين على الأقل.' : 'A poll needs at least two options.');
+        if (question.length < 3) return toast(ar() ? 'اكتب سؤال الأول.' : T('اكتب السؤال الأول.', 'Write the question first.'));
+        if (options.length < 2) return toast(ar() ? 'محتاج اختيارين على الأقل.' : T('التصويت محتاج اختيارين على الأقل.', 'A poll needs at least two options.'));
         var text = POLL_MARK + ' ' + question.slice(0, 140) + '\n' + options.map(function (o) { return '- ' + o.slice(0, 90); }).join('\n');
         root.hidden = true;
         root.innerHTML = '';
@@ -3221,7 +3221,7 @@
       0: ar() ? 'الملف مش قادر يتشغّل هنا.' : 'That file will not play here.'
     };
     var src = entryOpenUrl(entry && entry.src ? entry : watchState.entry);
-    toast(esc(reasons[code] || (ar() ? 'مش قادر أشغل الفيديو ده.' : 'Could not play that video.')) +
+    toast(esc(reasons[code] || (ar() ? 'مش قادر أشغل الفيديو ده.' : T('مش قادر أشغّل الفيديو ده.', 'Could not play that video.'))) +
       ' <a href="' + esc(src) + '" target="_blank" rel="noopener">' + (ar() ? 'افتحه' : 'Open it') + '</a>');
     if (watchState.mine) setTimeout(function () { nextInQueue(); }, 3000);
   }
@@ -3352,7 +3352,7 @@
       queue: patch.queue !== undefined ? patch.queue : (doc.queue || [])
     };
     return state.backend.setWatch(watchState.key || watchKey(), next).catch(function (err) {
-      toast(esc(friendlyError(err) || (ar() ? 'مش قادر أحدّث التشغيل.' : 'Could not update the playback.')));
+      toast(esc(friendlyError(err) || (ar() ? 'مش قادر أحدّث التشغيل.' : T('مش قادر أحدّث التشغيل.', 'Could not update the playback.'))));
     });
   }
 
@@ -3896,7 +3896,7 @@
         return renderMessages({ keepScroll: true });
       }).then(function () {
         var found = document.querySelector('.msg[data-id="' + id + '"]');
-        if (!found) { toast('That message is further back in the history.'); return; }
+        if (!found) { toast(T('الرسالة دي أقدم في التاريخ.', 'That message is further back in the history.')); return; }
         found.scrollIntoView({ block: 'center', behavior: 'smooth' });
         found.classList.add('flash');
         setTimeout(function () { found.classList.remove('flash'); }, 1800);
@@ -3990,7 +3990,7 @@
         btn.disabled = true;
         sendForward(msg, target).then(function () {
           close();
-          toast(target.kind === 'room' ? 'Forwarded to the room.' : 'Forwarded privately.');
+          toast(target.kind === 'room' ? T('اتحوّلت للروم.', 'Forwarded to the room.') : T('اتحوّلت في الخاص.', 'Forwarded privately.'));
         }).catch(function (err) {
           btn.disabled = false;
           var m = err && err.code === 'permission-denied'
@@ -4119,7 +4119,7 @@
     }).then(function () {
       clearReply();
     }).catch(function (err) {
-      toast(esc(friendlyError(err) || 'Could not send the sticker.'));
+      toast(esc(friendlyError(err) || T('مش قادر أبعت الستيكر.', 'Could not send the sticker.')));
     });
   }
 
@@ -4175,16 +4175,16 @@
       onFallback: function () { plainStickerDialog(file, suggested); },
       onDone: function (canvas, info) {
         canvas.toBlob(function (blob) {
-          if (!blob) return toast('Could not make that sticker.');
+          if (!blob) return toast(T('مش قادر أعمل الستيكر ده.', 'Could not make that sticker.'));
           state.backend.addSticker({
             name: info.name, shared: info.shared, blob: blob
           }).then(function () {
             return loadStickers();
           }).then(function () {
             toggleStickerPanel(true);
-            toast('Sticker saved.');
+            toast(T('الستيكر اتحفظ.', 'Sticker saved.'));
           }).catch(function (err) {
-            toast(esc(friendlyError(err) || 'Could not save the sticker.'));
+            toast(esc(friendlyError(err) || T('مش قادر أحفظ الستيكر.', 'Could not save the sticker.')));
           });
         }, 'image/png');
       }
@@ -4195,18 +4195,18 @@
      the result becomes a shared sticker that carries a private-use code */
   function openEmojiDialog(file) {
     var cut = window.NokvethCutout;
-    if (!cut) return toast('Could not load the cutter.');
+    if (!cut) return toast(T('مش قادر أحمّل أداة القص.', 'Could not load the cutter.'));
     if (!planAllows('cutout', 'free')) return lockToast(planNeed('cutout', 'free') || 'pro');
     var suggested = (file.name || 'emoji').replace(/\.[^.]+$/, '').slice(0, 40) || 'emoji';
     cut.open(file, {
       mode: 'emoji',
       name: suggested,
-      onFallback: function () { toast('Could not load the cutter. Try again on a better connection.'); },
+      onFallback: function () { toast(T('مش قادر أحمّل أداة القص. جرّب تاني على نت أحسن.', 'Could not load the cutter. Try again on a better connection.')); },
       onDone: function (canvas) {
         var code = window.NokvethEmoji ? window.NokvethEmoji.nextCode() : 0;
-        if (!code) return toast('The emoji shelf is full.');
+        if (!code) return toast(T('رف الإيموجي اتملى.', 'The emoji shelf is full.'));
         canvas.toBlob(function (blob) {
-          if (!blob) return toast('Could not make that emoji.');
+          if (!blob) return toast(T('مش قادر أعمل الإيموجي ده.', 'Could not make that emoji.'));
           state.backend.addSticker({
             name: suggested, shared: true, blob: blob, code: code
           }).then(function () {
@@ -4221,9 +4221,9 @@
                 try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
               }
             }
-            toast('Emoji saved.');
+            toast(T('الإيموجي اتحفظ.', 'Emoji saved.'));
           }).catch(function (err) {
-            toast(esc(friendlyError(err) || 'Could not save the emoji.'));
+            toast(esc(friendlyError(err) || T('مش قادر أحفظ الإيموجي.', 'Could not save the emoji.')));
           });
         }, 'image/png');
       }
@@ -4274,14 +4274,14 @@
           return loadStickers();
         }).then(function () {
           toggleStickerPanel(true);
-          toast('Sticker saved.');
+          toast(T('الستيكر اتحفظ.', 'Sticker saved.'));
         }).catch(function (err) {
           $('#stickerSave').disabled = false;
-          toast(esc(friendlyError(err) || 'Could not save the sticker.'));
+          toast(esc(friendlyError(err) || T('مش قادر أحفظ الستيكر.', 'Could not save the sticker.')));
         });
       });
     }).catch(function (err) {
-      toast(esc(friendlyError(err) || 'Could not use that image.'));
+      toast(esc(friendlyError(err) || T('مش قادر أستخدم الصورة دي.', 'Could not use that image.')));
     });
   }
 
@@ -4329,7 +4329,7 @@
   function sendMessage() {
     if (!can('chat')) return permRefused('Chat');
     if (navigator.onLine === false) {
-      toast('No connection. Send it again when the network is back.');
+      toast(T('مفيش نت. ابعتها تاني لما الشبكة ترجع.', 'No connection. Send it again when the network is back.'));
       return;
     }
     var input = $('#input');
@@ -4356,7 +4356,7 @@
       readers: Math.max(2, (state.accounts || []).length)
     }).catch(function (err) {
       $('#sendBtn').disabled = false;
-      toast(esc(friendlyError(err) || 'Could not send that. Try again.'));
+      toast(esc(friendlyError(err) || T('مش قادر أبعت ده. جرّب تاني.', 'Could not send that. Try again.')));
     }).then(function () {
       if (whisper) clearWhisper();
       if (burn) setBurnRoom(false);
@@ -4378,7 +4378,7 @@
       if (window.NokvethSound) window.NokvethSound.send();
       input.focus();
     }).catch(function (err) {
-      toast(esc(friendlyError(err) || 'Could not send.'));
+      toast(esc(friendlyError(err) || T('مش قادر أبعت.', 'Could not send.')));
     }).then(function () {
       $('#sendBtn').disabled = false;
     });
@@ -4437,7 +4437,7 @@
         if (state.upload && state.upload.cancel) state.upload.cancel();
         state.upload = null;
         clearPendingMedia(w);
-        toast(window.NokvethI18n.t('Upload cancelled.'));
+        toast(window.NokvethI18n.t(T('الرفع اتلغى.', 'Upload cancelled.')));
       });
     }
   }
@@ -4468,7 +4468,7 @@
      is the camera, a record button and the same upload path underneath. */
   function openRecorder() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      return toast(esc(ar() ? 'المتصفح ده مش بيسجّل فيديو.' : 'This browser cannot record video.'));
+      return toast(esc(ar() ? 'المتصفح ده مش بيسجّل فيديو.' : T('المتصفح ده مش بيسجل فيديو.', 'This browser cannot record video.')));
     }
     var root = $('#modalRoot');
     if (!root) return;
@@ -4502,7 +4502,7 @@
       })
       .catch(function () {
         close();
-        toast(esc(ar() ? 'محتاج إذن الكاميرا عشان تسجّل.' : 'The camera needs permission to record.'));
+        toast(esc(ar() ? 'محتاج إذن الكاميرا عشان تسجّل.' : T('الكاميرا محتاجة إذن عشان تسجل.', 'The camera needs permission to record.')));
       });
 
     $('#recClose').addEventListener('click', close);
@@ -4512,7 +4512,7 @@
       var mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
         .filter(function (m) { return window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(m); })[0] || '';
       try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
-      catch (e) { return toast(esc(ar() ? 'مش قادر أبدأ التسجيل.' : 'Could not start recording.')); }
+      catch (e) { return toast(esc(ar() ? 'مش قادر أبدأ التسجيل.' : T('مش قادر أبدأ التسجيل.', 'Could not start recording.'))); }
       rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
       rec.onstop = function () {
         if (tick) { clearInterval(tick); tick = 0; }
@@ -4572,7 +4572,7 @@
           /* the file follows the view that is open: a user room keeps its own */
           if (state.room.open) {
             state.room.pending = media;
-            toast(ar() ? 'اتعلق برسالة الروم.' : 'Attached to the room message.');
+            toast(ar() ? 'اتعلق برسالة الروم.' : T('اتربط برسالة الروم.', 'Attached to the room message.'));
           } else {
             state.pendingMedia = media;
             showUploadStrip(media.name + ' · ' + formatBytes(media.size), 1, true, null, where);
@@ -4676,7 +4676,7 @@
   function holdGif(media, ta) {
     if (gifInRoom(ta)) {
       state.room.pending = media;
-      toast('Attached to the room message.');
+      toast(T('اتربط برسالة الروم.', 'Attached to the room message.'));
     } else {
       state.pendingMedia = media;
       showUploadStrip((media.name || 'GIF') + ' · GIF', 1, true);
@@ -4772,10 +4772,10 @@
 
   function startRecording() {
     if (!window.isSecureContext) {
-      return toast('Voice notes need a secure page. Open the site on its https:// address.');
+      return toast(T('الفويس نوت محتاج صفحة آمنة. افتح الموقع على عنوان https://.', 'Voice notes need a secure page. Open the site on its https:// address.'));
     }
     if (!micSupported()) {
-      return toast('This browser cannot record audio. Use Chrome on Android, or Safari 14.3 or newer on iPhone.');
+      return toast(T('المتصفح ده مش بيسجل صوت. استخدم كروم على أندرويد، أو سفاري 14.3 أو أحدث على الآيفون.', 'This browser cannot record audio. Use Chrome on Android, or Safari 14.3 or newer on iPhone.'));
     }
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
       recStream = stream;
@@ -4792,7 +4792,7 @@
         } catch (e2) {
           stream.getTracks().forEach(function (t) { t.stop(); });
           recStream = null;
-          return toast('This browser cannot record audio.');
+          return toast(T('المتصفح ده مش بيسجل صوت.', 'This browser cannot record audio.'));
         }
       }
       recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) recChunks.push(ev.data); };
@@ -4807,7 +4807,7 @@
       startTranscript();
       clearTimeout(recCap);
       recCap = setTimeout(function () {
-        toast(window.NokvethI18n.lang() === 'ar' ? 'التسجيل وصل 5 دقايق، بيتبعت دلوقتي.' : 'Five minutes is the limit, sending now.');
+        toast(window.NokvethI18n.lang() === 'ar' ? 'التسجيل وصل 5 دقايق، بيتبعت دلوقتي.' : T('خمس دقايق هو الحد، هبعتها دلوقتي.', 'Five minutes is the limit, sending now.'));
         stopRecording(true);
       }, REC_MAX * 1000);
       $('#recording').hidden = false;
@@ -4988,7 +4988,7 @@
       var type = (finished && finished.mimeType) || (chunks[0] && chunks[0].type) || 'audio/webm';
       if (!shouldSend) return;
       var blob = new Blob(chunks, { type: type });
-      if (!blob.size) return toast('The recording came out empty. Check that the microphone is allowed, then try again.');
+      if (!blob.size) return toast(T('التسجيل طلع فاضي. اتأكد إن المايك مسموح وبعدين جرّب تاني.', 'The recording came out empty. Check that the microphone is allowed, then try again.'));
       var ext = type.indexOf('mp4') >= 0 ? 'm4a' : type.indexOf('ogg') >= 0 ? 'ogg' : 'webm';
       var file = new File([blob], 'voice-note.' + ext, { type: type });
       sendVoiceNote({
@@ -5414,7 +5414,7 @@
     var M = window.NokvethMedia;
     var verdict = M ? M.check(file) : { ok: true, kind: 'file' };
     if (!verdict.ok) return toast(esc(verdict.reason));
-    if (!state.dm.convId) return toast(ar() ? 'افتح المحادثة الأول.' : 'Open the conversation first.');
+    if (!state.dm.convId) return toast(ar() ? 'افتح المحادثة الأول.' : T('افتح المحادثة الأول.', 'Open the conversation first.'));
 
     var job = {
       file: file,
@@ -5871,7 +5871,7 @@
     if (!canDm()) return dmRefused();
     var uid = state.backend.ownerUid || '';
     var name = state.backend.ownerName || OWNER;
-    if (!uid) return toast('The owner is not reachable right now.');
+    if (!uid) return toast(T('المالك مش متاح دلوقتي.', 'The owner is not reachable right now.'));
     openDM(uid, name);
   }
 
@@ -5957,7 +5957,7 @@
         verifyPassword: function (pw) { return state.backend.verifyPassword(pw); },
         onUnlock: paintLockLabel,
         onPasswordUnlock: function () {
-          toast('Unlocked. Set a new PIN in <strong>App lock</strong> if you want one.');
+          toast(T('اتفتح. لو عايز، ظبّط PIN جديد من <strong>قفل التطبيق</strong>.', 'Unlocked. Set a new PIN in <strong>App lock</strong> if you want one.'));
         }
       });
       paintLockLabel();
@@ -6007,8 +6007,8 @@
                 window.NokvethPush.check().then(paintPushRow).catch(function () {});
               }).catch(function () { paintPushRow(); });
             }
-            if (res === 'granted') toast('Alerts are on for this device.');
-            else if (res === 'denied') toast('Alerts stay off. You can change that in the browser settings.');
+            if (res === 'granted') toast(T('التنبيهات شغالة على الجهاز ده.', 'Alerts are on for this device.'));
+            else if (res === 'denied') toast(T('التنبيهات هتفضل مقفولة. تقدر تغيّرها من إعدادات المتصفح.', 'Alerts stay off. You can change that in the browser settings.'));
           });
         });
       }
@@ -6061,7 +6061,7 @@
         Lock.enable(p1).then(function () {
           closeModal();
           paintLockLabel();
-          toast('App lock is on.');
+          toast(T('قفل التطبيق شغال.', 'App lock is on.'));
           openLockModal('manage');
         }).catch(function (e) { err.textContent = friendlyError(e) || 'Could not save the PIN.'; });
       });
@@ -6103,12 +6103,12 @@
     if (bioBtn) bioBtn.addEventListener('click', function () {
       if (bio) {
         Lock.disableBiometric();
-        toast('Fingerprint unlock is off.');
+        toast(T('فتح القفل بالبصمة اتشال.', 'Fingerprint unlock is off.'));
         openLockModal('manage');
         return;
       }
       Lock.enableBiometric().then(function () {
-        toast('Fingerprint unlock is on.');
+        toast(T('فتح القفل بالبصمة شغال.', 'Fingerprint unlock is on.'));
         openLockModal('manage');
       }).catch(function (e) { err2.textContent = friendlyError(e) || 'Could not set up fingerprint unlock.'; });
     });
@@ -6117,7 +6117,7 @@
         Lock.disable();
         closeModal();
         paintLockLabel();
-        toast('App lock is off.');
+        toast(T('قفل التطبيق اتشال.', 'App lock is off.'));
       }).catch(function (e) { err2.textContent = friendlyError(e) || 'Wrong PIN.'; });
     });
   }
@@ -6397,7 +6397,7 @@
       state.backend.saveAdmin({ blockedWords: words, blockedIps: ips }).then(function (saved) {
         state.admin = saved;
         closeModal();
-        toast('Admin settings saved.');
+        toast(T('إعدادات الأدمن اتحفظت.', 'Admin settings saved.'));
       });
     });
     $('#clearRoom').addEventListener('click', function () {
@@ -6412,7 +6412,7 @@
       }).catch(function (err) {
         btn.disabled = false;
         btn.textContent = 'Delete every message';
-        toast(esc(friendlyError(err) || 'Could not clear the room.'));
+        toast(esc(friendlyError(err) || T('مش قادر أفضّي الروم.', 'Could not clear the room.')));
       });
     });
     $('#adminClose').addEventListener('click', closeModal);
@@ -6437,12 +6437,12 @@
          marks it as set by hand, so a later plan save cannot quietly undo it */
       state.backend.setPermission(uid, 'calls', on).then(function () {
         box.disabled = false;
-        toast(on ? 'Calls allowed for that account.' : 'Calls turned off for that account.');
+        toast(on ? T('المكالمات اتفتحت للحساب ده.', 'Calls allowed for that account.') : T('المكالمات اتقفلت للحساب ده.', 'Calls turned off for that account.'));
         refreshAccounts();
       }).catch(function (err) {
         box.checked = !on;
         box.disabled = false;
-        toast(esc(friendlyError(err) || 'Could not change that.'));
+        toast(esc(friendlyError(err) || T('مش قادر أغيّر ده.', 'Could not change that.')));
       });
     });
     $('#adminAccounts').addEventListener('click', function (ev) {
@@ -6459,7 +6459,7 @@
         closeModal();
       }).catch(function (err) {
         btn.disabled = false;
-        toast(esc(friendlyError(err) || 'Could not remove that account.'));
+        toast(esc(friendlyError(err) || T('مش قادر أشيل الحساب ده.', 'Could not remove that account.')));
       });
     });
     $('#adminConvs').addEventListener('click', function (ev) {
@@ -6479,7 +6479,7 @@
 
   function openProfile() {
     if (!state.me) return;
-    if (state.me.guest) { toast('A guest account has no settings.'); return; }
+    if (state.me.guest) { toast(T('حساب الضيف مفيش فيه إعدادات.', 'A guest account has no settings.')); return; }
     var acct = state.accounts.filter(function (a) { return same(a.name, state.me.name); })[0] || {};
     var root = $('#modalRoot');
     root.innerHTML =
@@ -6581,7 +6581,7 @@
       }).then(function () {
         renderSwatches();
         renderMessages({ keepScroll: true });
-        toast('Colour updated.');
+        toast(T('اللون اتغيّر.', 'Colour updated.'));
       }).catch(function (err) {
         var msg = err && err.code === 'permission-denied'
           ? 'Colour changes are not switched on for this site yet.'
@@ -6595,21 +6595,21 @@
       $('#clearPhoto').addEventListener('click', function () {
         state.backend.updateProfile({ photoURL: '' }).then(function () {
           return refreshAccounts();
-        }).then(function () { close(); toast('Picture removed.'); })
-          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not update the profile.')); });
+        }).then(function () { close(); toast(T('الصورة اتشالت.', 'Picture removed.')); })
+          .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أحدّث البروفايل.', 'Could not update the profile.'))); });
       });
     }
     $('#changePass').addEventListener('click', function () {
       var current = $('#oldPass').value;
       var next = $('#newPass').value;
-      if (next.length < 6) return toast('The new password needs 6 characters or more.');
+      if (next.length < 6) return toast(T('الباسورد الجديد لازم 6 حروف أو أكتر.', 'The new password needs 6 characters or more.'));
       $('#changePass').disabled = true;
       state.backend.changePassword(current, next).then(function () {
         close();
-        toast('Password updated.');
+        toast(T('الباسورد اتغيّر.', 'Password updated.'));
       }).catch(function (err) {
         $('#changePass').disabled = false;
-        toast(esc(err && err.code === 'auth/wrong-password' ? 'The current password is not right.' : (friendlyError(err) || 'Could not change the password.')));
+        toast(esc(err && err.code === 'auth/wrong-password' ? T('الباسورد الحالي مش صح.', 'The current password is not right.') : (friendlyError(err) || T('مش قادر أغيّر الباسورد.', 'Could not change the password.'))));
       });
     });
   }
@@ -6617,8 +6617,8 @@
   function openDeleteAccount() {
     if (!state.me) return;
     /* the owner account is the site: no modal, no password prompt, nothing */
-    if (state.me.admin) { toast('The owner account cannot be deleted from the app.'); return; }
-    if (state.me.guest) { toast('A guest account is closed by the owner, not from here.'); return; }
+    if (state.me.admin) { toast(T('حساب المالك ميتحذفش من التطبيق.', 'The owner account cannot be deleted from the app.')); return; }
+    if (state.me.guest) { toast(T('حساب الضيف بيقفله المالك، مش من هنا.', 'A guest account is closed by the owner, not from here.')); return; }
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="delScrim"><div class="modal">' +
@@ -6646,7 +6646,7 @@
       }).catch(function (err) {
         $('#delConfirm').disabled = false;
         $('#delConfirm').textContent = 'Delete forever';
-        toast(esc(err && err.code === 'auth/wrong-password' ? 'That password is not right.' : (friendlyError(err) || 'Could not delete the account.')));
+        toast(esc(err && err.code === 'auth/wrong-password' ? T('الباسورد ده مش صح.', 'That password is not right.') : (friendlyError(err) || T('مش قادر أمسح الحساب.', 'Could not delete the account.'))));
       });
     });
   }
@@ -6784,7 +6784,7 @@
     }
     setTimeout(function () {
       var el = document.querySelector('article.msg[data-id="' + msg.id + '"]');
-      if (!el) return toast('That message is not on the screen right now.');
+      if (!el) return toast(T('الرسالة دي مش على الشاشة دلوقتي.', 'That message is not on the screen right now.'));
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       el.classList.add('flash');
       setTimeout(function () { el.classList.remove('flash'); }, 1800);
@@ -7009,12 +7009,12 @@
           var already = state.pinned && state.pinned.messageId === id;
           /* one pin at a time: somebody else's has to be cleared first */
           if (!already && state.pinned && !same(state.pinned.author, state.me.name)) {
-            return toast('There is already a pinned message. Clear it first, then pin yours.');
+            return toast(T('فيه رسالة مثبتة بالفعل. شيلها الأول وبعدين ثبّت بتاعتك.', 'There is already a pinned message. Clear it first, then pin yours.'));
           }
           state.backend.setPinned(already ? null : msg).then(function () {
             return loadPinned();
           }).then(function () {
-            toast(already ? 'Unpinned.' : 'Pinned to the top.');
+            toast(already ? T('اتشال التثبيت.', 'Unpinned.') : T('اتثبتت فوق.', 'Pinned to the top.'));
           }).catch(function (err) { toast(esc(friendlyError(err))); });
         }
         if (act === 'edit' && msg) openEditModal(msg, 'room');
@@ -7428,7 +7428,7 @@
       navigator.serviceWorker.addEventListener('controllerchange', function () {
         if (updateSaid) return;
         updateSaid = true;
-        try { toast('A new version is ready. It opens the next time you come back.'); } catch (e) {}
+        try { toast(T('فيه نسخة جديدة جاهزة. هتفتح أول ما ترجع.', 'A new version is ready. It opens the next time you come back.')); } catch (e) {}
       });
     }
 
@@ -7490,7 +7490,7 @@
             state.threads = (state.threads || []).filter(function (x) { return x.id !== convId; });
             if (state.dm && state.dm.convId === convId) closeDM();
             renderThreads(state.threads);
-            toast('The conversation is gone.');
+            toast(T('المحادثة دي مش موجودة.', 'The conversation is gone.'));
           }).catch(function (err) {
             bin.disabled = false;
             toast(esc(friendlyError(err) || 'Could not delete it.'));
@@ -7599,14 +7599,14 @@
       if (!state.dm.uid || !window.NokvethCalls) return;
       if (!planAllows('calls', 'max')) return lockToast('max');
       if (!canCall()) return callsRefused();
-      if (!personCanCall(state.dm.uid)) return toast('Calls are not available for that account.');
+      if (!personCanCall(state.dm.uid)) return toast(T('المكالمات مش متاحة للحساب ده.', 'Calls are not available for that account.'));
       window.NokvethCalls.start(state.dm.uid, state.dm.name, 'audio');
     });
     $('#dmVideo').addEventListener('click', function () {
       if (!state.dm.uid || !window.NokvethCalls) return;
       if (!planAllows('calls', 'max')) return lockToast('max');
       if (!canCall()) return callsRefused();
-      if (!personCanCall(state.dm.uid)) return toast('Calls are not available for that account.');
+      if (!personCanCall(state.dm.uid)) return toast(T('المكالمات مش متاحة للحساب ده.', 'Calls are not available for that account.'));
       window.NokvethCalls.start(state.dm.uid, state.dm.name, 'video');
     });
     $('#dmBlock').addEventListener('click', function () {
@@ -7621,8 +7621,8 @@
         paintBlockButton();
         renderDM();
         renderMessages({ keepScroll: true });
-        toast(on ? 'Unblocked.' : 'Blocked.');
-      }).catch(function (err) { toast(esc(friendlyError(err) || 'Could not update the block.')); });
+        toast(on ? T('اتفك الحظر.', 'Unblocked.') : T('اتحظر.', 'Blocked.'));
+      }).catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أحدّث الحظر.', 'Could not update the block.'))); });
     });
     $('#dmComposer').addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -7659,7 +7659,7 @@
     });
     $('#dmVoiceBtn').addEventListener('click', function () {
       if (!can('voiceNotes')) return permRefused('Voice notes');
-      if (!state.dm.convId) return toast(ar() ? 'افتح المحادثة الأول.' : 'Open the conversation first.');
+      if (!state.dm.convId) return toast(ar() ? 'افتح المحادثة الأول.' : T('افتح المحادثة الأول.', 'Open the conversation first.'));
       recTarget = 'dm';
       startRecording();
       var bar = $('#dmRecBar');
@@ -7713,8 +7713,8 @@
   }
 
   function uploadProfilePhoto(file) {
-    if (!file.type || file.type.indexOf('image/') !== 0) return toast('Pick an image.');
-    toast('Uploading your picture…');
+    if (!file.type || file.type.indexOf('image/') !== 0) return toast(T('اختار صورة.', 'Pick an image.'));
+    toast(T('بترفع صورتك…', 'Uploading your picture…'));
     state.backend.uploadMedia(file, null).then(function (media) {
       return state.backend.updateProfile({ photoURL: media.url });
     }).then(function () {
@@ -7722,9 +7722,9 @@
     }).then(function () {
       $('#modalRoot').innerHTML = '';
       openProfile();
-      toast('Picture updated.');
+      toast(T('الصورة اتغيّرت.', 'Picture updated.'));
     }).catch(function (err) {
-      toast(esc(friendlyError(err) || 'Could not upload that picture.'));
+      toast(esc(friendlyError(err) || T('مش قادر أرفع الصورة دي.', 'Could not upload that picture.')));
     });
   }
 
@@ -7992,7 +7992,7 @@
     startWatch();
     var target = { kind: 'room2', roomId: id };
     state.room.unsubs.push(state.backend.watchRoom(id, function (r) {
-      if (!r) { closeRoomView(); toast('That room was deleted.'); return; }
+      if (!r) { closeRoomView(); toast(T('الروم ده اتمسح.', 'That room was deleted.')); return; }
       state.room.data = r;
       state.room.readFailed = false;
       paintRoomHeader();
@@ -8050,7 +8050,7 @@
     var room = state.room.data;
     if (!room) return;
     if (!roomPerm(room, 'chat') || room.closed) {
-      return toast(room.closed ? 'This room is closed.' : 'You cannot send messages in this room.');
+      return toast(room.closed ? T('الروم ده مقفول.', 'This room is closed.') : T('مش مسموح لك ترسل رسايل في الروم ده.', 'You cannot send messages in this room.'));
     }
     var input = $('#roomInput');
     var text = input.value.trim().slice(0, MAX_LEN);
@@ -8067,7 +8067,7 @@
       var scroller = $('#roomMsgs');
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
     }).catch(function (err) {
-      toast(esc(friendlyError(err) || 'Could not send.'));
+      toast(esc(friendlyError(err) || T('مش قادر أبعت.', 'Could not send.')));
     }).then(function () { $('#roomSend').disabled = false; });
   }
 
@@ -8126,7 +8126,7 @@
     root.querySelectorAll('[data-member][data-kind]').forEach(function (box) {
       box.addEventListener('change', function () {
         state.backend.setRoomMemberPerm(state.room.id, box.getAttribute('data-member'), box.getAttribute('data-kind'), box.checked)
-          .catch(function (err) { box.checked = !box.checked; toast(esc(friendlyError(err) || 'Could not change that.')); });
+          .catch(function (err) { box.checked = !box.checked; toast(esc(friendlyError(err) || T('مش قادر أغيّر ده.', 'Could not change that.'))); });
       });
     });
     root.querySelectorAll('[data-kick]').forEach(function (btn) {
@@ -8135,8 +8135,8 @@
         btn.disabled = true;
         state.backend.removeRoomMember(state.room.id, uid).then(function () {
           close();
-          toast('Removed.');
-        }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not remove them.')); });
+          toast(T('اتشال.', 'Removed.'));
+        }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || T('مش قادر أشيلهم.', 'Could not remove them.'))); });
       });
     });
     var add = $('#rmAdd');
@@ -8145,8 +8145,8 @@
         var uid = add.value;
         if (!uid) return;
         add.disabled = true;
-        state.backend.addRoomMember(state.room.id, uid).then(function () { close(); toast('Added.'); })
-          .catch(function (err) { add.disabled = false; toast(esc(friendlyError(err) || 'Could not add them.')); });
+        state.backend.addRoomMember(state.room.id, uid).then(function () { close(); toast(T('اتضاف.', 'Added.')); })
+          .catch(function (err) { add.disabled = false; toast(esc(friendlyError(err) || T('مش قادر أضيفهم.', 'Could not add them.'))); });
       });
     }
   }
@@ -8173,8 +8173,8 @@
     $('#rsScrim').addEventListener('click', function (ev) { if (ev.target.id === 'rsScrim') close(); });
     $('#rsSave').addEventListener('click', function () {
       var patch = { name: $('#rsName').value, closed: $('#rsClosed').checked };
-      state.backend.updateRoom(state.room.id, patch).then(function () { close(); toast('Saved.'); })
-        .catch(function (err) { toast(esc(friendlyError(err) || 'Could not save.')); });
+      state.backend.updateRoom(state.room.id, patch).then(function () { close(); toast(T('اتحفظ.', 'Saved.')); })
+        .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أحفظ.', 'Could not save.'))); });
     });
     $('#rsDelete').addEventListener('click', function () {
       var btn = $('#rsDelete');
@@ -8187,7 +8187,7 @@
       state.backend.deleteRoom(state.room.id).then(function () {
         close();
         closeRoomView();
-        toast('Room deleted.');
+        toast(T('الروم اتمسح.', 'Room deleted.'));
       }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not delete it.')); });
     });
   }
@@ -8204,7 +8204,7 @@
   }
 
   function openCreateRoom() {
-    if (!isPro()) return toast('Rooms are for Pro accounts. Ask the owner to turn it on.');
+    if (!isPro()) return toast(T('الرومات لحسابات Pro. اطلب من المالك يفعّلها.', 'Rooms are for Pro accounts. Ask the owner to turn it on.'));
     if (!roomsPlanAllows()) return lockToast(myTier() === 'free' ? 'pro' : 'max');
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="crScrim"><div class="modal">' +
@@ -8225,9 +8225,9 @@
       btn.disabled = true;
       state.backend.createRoom(name).then(function (id) {
         close();
-        toast('Room created. Add your people from Members.');
+        toast(T('الروم اتعمل. ضيف الناس بتوعك من الأعضاء.', 'Room created. Add your people from Members.'));
         setTimeout(function () { if (roomById(id)) openRoom(id); }, 900);
-      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not create the room.')); });
+      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || T('مش قادر أعمل الروم.', 'Could not create the room.'))); });
     });
   }
 
@@ -8287,8 +8287,8 @@
     chips.querySelectorAll('[data-cancel-sched]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-cancel-sched');
-        state.backend.cancelScheduled(activeTarget(), id).then(function () { toast('Cancelled.'); })
-          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not cancel.')); });
+        state.backend.cancelScheduled(activeTarget(), id).then(function () { toast(T('اتلغى.', 'Cancelled.')); })
+          .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر ألغي.', 'Could not cancel.'))); });
       });
     });
   }
@@ -8309,10 +8309,10 @@
     var input = opts.input ? opts.input : $('#input');
     var text = (opts.text !== undefined ? opts.text : (input ? input.value : '')).trim().slice(0, MAX_LEN);
     var media = opts.media || null;
-    if (!text && !media) return toast('Write the message first, then pick a time.');
+    if (!text && !media) return toast(T('اكتب الرسالة الأول وبعدين اختار وقت.', 'Write the message first, then pick a time.'));
     if (target.kind === 'room2') {
       var room = state.room.data;
-      if (!roomPerm(room, 'chat') || room.closed) return toast('You cannot send here.');
+      if (!roomPerm(room, 'chat') || room.closed) return toast(T('مش مسموح لك ترسل هنا.', 'You cannot send here.'));
     } else if (target.kind === 'dm' && !canDm()) return dmRefused();
     else if (target.kind === 'room' && !can('chat')) return permRefused('Chat');
 
@@ -8337,17 +8337,17 @@
     $('#scSet').addEventListener('click', function () {
       var when = $('#scWhen').value;
       var at = when ? new Date(when).getTime() : 0;
-      if (!at || at < Date.now() + 30000) return toast('Pick a time at least half a minute from now.');
-      if (at > Date.now() + 7 * 24 * 60 * 60 * 1000) return toast('The furthest you can schedule is one week ahead.');
+      if (!at || at < Date.now() + 30000) return toast(T('اختار وقت بعد نص دقيقة على الأقل.', 'Pick a time at least half a minute from now.'));
+      if (at > Date.now() + 7 * 24 * 60 * 60 * 1000) return toast(T('أبعد وقت للجدولة أسبوع قدام.', 'The furthest you can schedule is one week ahead.'));
       var btn = $('#scSet');
       btn.disabled = true;
       state.backend.scheduleMessage(target, { text: text, media: media, at: at, replyTo: null }).then(function () {
         close();
         if (opts.input) opts.input.value = '';
         if (opts.clearMedia) opts.clearMedia();
-        toast('Scheduled for ' + whenLabel(at) + '.');
+        toast(T('اتظبط على ', 'Scheduled for ') + whenLabel(at) + '.');
         paintSchedChips();
-      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || 'Could not schedule it.')); });
+      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || T('مش قادر أجدولها.', 'Could not schedule it.'))); });
     });
   }
 
@@ -8385,7 +8385,7 @@
       if (!btn) return;
       closeReactionPicker();
       state.backend.setRoomReaction(state.room.id, id, btn.getAttribute('data-emoji'))
-        .catch(function (err) { toast(esc(friendlyError(err) || 'Could not react.')); });
+        .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أتفاعل.', 'Could not react.'))); });
     });
     setTimeout(function () { document.addEventListener('click', closeReactionPicker, { once: true }); }, 0);
   }
@@ -8408,19 +8408,19 @@
         var sticker = list[Number(btn.getAttribute('data-i'))];
         close();
         if (!sticker) return;
-        if (!roomPerm(state.room.data, 'stickers')) return toast('Stickers are not allowed for you in this room.');
+        if (!roomPerm(state.room.data, 'stickers')) return toast(T('الستيكرات مش مسموحة لك في الروم ده.', 'Stickers are not allowed for you in this room.'));
         state.backend.sendRoomMessage(state.room.id, {
           text: '',
           media: { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' },
           replyTo: null
-        }).catch(function (err) { toast(esc(friendlyError(err) || 'Could not send the sticker.')); });
+        }).catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أبعت الستيكر.', 'Could not send the sticker.'))); });
       });
     });
   }
 
   /* the same grid as the room, sent into the private thread instead */
   function openDmStickers() {
-    if (!state.dm.open || !state.dm.convId) return toast('Open the conversation first.');
+    if (!state.dm.open || !state.dm.convId) return toast(T('افتح المحادثة الأول.', 'Open the conversation first.'));
     var root = $('#modalRoot');
     var list = state.stickers || builtinStickers();
     root.innerHTML = '<div class="modal-scrim" id="dsScrim"><div class="modal">' +
@@ -8441,7 +8441,7 @@
         state.backend.sendDirect(state.dm.convId, state.dm.uid, {
           text: '',
           media: { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' }
-        }).catch(function (err) { toast(esc(friendlyError(err) || 'Could not send the sticker.')); });
+        }).catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أبعت الستيكر.', 'Could not send the sticker.'))); });
       });
     });
   }
@@ -8460,9 +8460,9 @@
     $('#reScrim').addEventListener('click', function (ev) { if (ev.target.id === 'reScrim') close(); });
     $('#reSave').addEventListener('click', function () {
       var text = $('#reText').value.trim();
-      if (!text) return toast('Write something first.');
+      if (!text) return toast(T('اكتب حاجة الأول.', 'Write something first.'));
       state.backend.editRoomMessage(state.room.id, msg.id, text).then(close)
-        .catch(function (err) { toast(esc(friendlyError(err) || 'Could not edit.')); });
+        .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أعدّل.', 'Could not edit.'))); });
     });
   }
 
@@ -8511,7 +8511,7 @@
       });
     });
     $('#roomVoiceBtn').addEventListener('click', function () {
-      if (!roomPerm(state.room.data, 'voiceNotes')) return toast('Voice notes are not allowed for you in this room.');
+      if (!roomPerm(state.room.data, 'voiceNotes')) return toast(T('الفويس نوت مش مسموح لك في الروم ده.', 'Voice notes are not allowed for you in this room.'));
       recTarget = 'room';
       startRecording();
       var bar = $('#roomRecBar');
@@ -8552,7 +8552,7 @@
       var reactBtn = ev.target.closest('[data-room-react]');
       if (reactBtn) {
         state.backend.setRoomReaction(state.room.id, reactBtn.getAttribute('data-id'), reactBtn.getAttribute('data-room-react'))
-          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not react.')); });
+          .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أتفاعل.', 'Could not react.'))); });
         return;
       }
       var act = ev.target.closest('[data-room-act]');
@@ -8567,7 +8567,7 @@
       if (kind === 'edit') return roomEditDialog(msg);
       if (kind === 'delete') {
         state.backend.deleteRoomMessage(state.room.id, id)
-          .catch(function (err) { toast(esc(friendlyError(err) || 'Could not delete.')); });
+          .catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أمسح.', 'Could not delete.'))); });
       }
     });
 
@@ -8589,11 +8589,11 @@
   window.NokvethOpenRoom = function (id) {
     if (!state.backend || !state.backend.getRoom) return;
     state.backend.getRoom(id).catch(function (err) {
-      toast(esc(err && friendlyError(err) ? friendlyError(err) : 'Could not open the room.'));
+      toast(esc(err && friendlyError(err) ? friendlyError(err) : T('مش قادر أفتح الروم.', 'Could not open the room.')));
       return null;
     }).then(function (room) {
       if (!room) return;
-      if (!room) return toast('That room is gone.');
+      if (!room) return toast(T('الروم ده مش موجود.', 'That room is gone.'));
       state.rooms = (state.rooms || []).filter(function (r) { return r.id !== id; }).concat([room]);
       openRoom(id);
     });
