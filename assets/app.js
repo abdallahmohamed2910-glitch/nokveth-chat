@@ -3263,10 +3263,18 @@
        messages scroll under it and the composer keeps its place at the bottom,
        so watching, reading and typing happen at the same time */
     var inRoom = !!(state.room && state.room.open);
-    var anchor = inRoom ? document.getElementById('roomMsgs') : document.getElementById('composer');
+    var inDm = !!(state.dm && state.dm.open);
+    /* the picture belongs at the top of the conversation - in a room, in a
+       private chat and in the public room alike. A bar that sits at the top in
+       one screen and above the composer in another reads as unfinished. The
+       composer stays only as a last resort, for a screen with no conversation. */
+    var anchor = inRoom ? document.getElementById('roomMsgs')
+      : inDm ? document.getElementById('dmMessages')
+      : document.querySelector('.messages-wrap');
+    if (!anchor || !anchor.parentNode) anchor = document.getElementById('composer');
     if (!anchor || !anchor.parentNode) { if (!bar.parentNode) document.body.appendChild(bar); return; }
     if (bar.nextSibling !== anchor) anchor.parentNode.insertBefore(bar, anchor);
-    bar.classList.toggle('pinned', inRoom);
+    bar.classList.add('pinned');
   }
 
   /* the strip sits above the picture, at the very top of the conversation */
@@ -3778,7 +3786,14 @@
 
   function hideWatchBar() {
     var bar = $('#watchBar');
-    if (bar) { bar.hidden = true; bar.classList.remove('mini'); }
+    if (bar) {
+      bar.hidden = true;
+      bar.classList.remove('mini');
+      /* the close button reads ▲ only while the picture is minimised. Left as
+         it was, the next bar opens with an arrow where the ✕ belongs. */
+      var close = $('#watchClose');
+      if (close) close.textContent = '✕';
+    }
     clearStage();
     watchState.entry = null;
     watchState.ready = false;
