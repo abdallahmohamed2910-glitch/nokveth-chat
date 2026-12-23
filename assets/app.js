@@ -3049,7 +3049,18 @@
   }
 
   function watchKey() {
-    return state.room.open && state.room.id ? state.room.id : 'general';
+    if (state.room.open && state.room.id) return state.room.id;
+    /* a private chat is its own conversation, not the public room. Keyed the
+       old way, a video started in a private chat was written to the public
+       room's watch document, so two people talking privately shared a player
+       with everybody - and whatever one of them pressed appeared for all. */
+    if (state.dm && state.dm.open) {
+      if (state.dm.convId) return 'dm:' + state.dm.convId;
+      var mine = (state.me && state.me.uid) || '';
+      var theirs = state.dm.uid || '';
+      return 'dm:' + [mine, theirs].sort().join('|');
+    }
+    return 'general';
   }
 
   function entryId(entry) {
@@ -5810,6 +5821,9 @@
       readOnly: !!opts.readOnly, readAt: seed ? (seed.otherReadAt || 0) : 0, readFailed: false };
     state.dmAtBottom = true;
     hideDmJump();
+    /* the bar belongs to the conversation on screen: without this the player
+       stayed subscribed to whatever was open before */
+    startWatch();
     $('#dmName').textContent = name;
     $('#dmSub').textContent = opts.readOnly ? 'Owner view · they cannot see that you opened this' : 'Private conversation';
     var dmAv = $('#dmAvatar');
@@ -5976,6 +5990,7 @@
     var chips = $('#schedChips');
     if (chips) chips.remove();
     state.dm = { open: false, uid: '', name: '', convId: '', messages: [], unsub: null };
+    startWatch();
     $('#dmView').hidden = true;
     $('#dmComposer').hidden = false;
     $('#dmBlock').hidden = false;
