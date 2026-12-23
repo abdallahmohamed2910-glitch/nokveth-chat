@@ -2584,6 +2584,13 @@
     { name: 'drive',
       re: /drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([A-Za-z0-9_-]{10,})/i,
       src: function (id) { return 'https://drive.google.com/file/d/' + id + '/preview'; } },
+    /* a Telegram post is not a file: the messenger serves its own widget for
+       one post, and that widget is the only thing that can be framed. The
+       address carries the channel and the post number, which is the id. */
+    { name: 'telegram',
+      re: /(?:t\.me|telegram\.me)\/(?:s\/)?([A-Za-z][A-Za-z0-9_]{3,}\/\d+)/i,
+      src: function (id) { return 'https://t.me/' + id + '?embed=1'; },
+      title: 'telegram' },
     { name: 'vimeo',
       re: /vimeo\.com\/(?:video\/|channels\/[^/]+\/|groups\/[^/]+\/videos\/)?(\d{6,})/i,
       src: function (id) { return 'https://player.vimeo.com/video/' + id; },
