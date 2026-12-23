@@ -3309,7 +3309,12 @@
         '</div>' +
       '</div>';
     placeWatchBar(bar);
-    $('#watchClose').addEventListener('click', leaveWatch);
+    $('#watchClose').addEventListener('click', collapseWatch);
+    /* a minimised bar is one press away from the picture again */
+    bar.querySelector('.watch-top').addEventListener('click', function (ev) {
+      if (ev.target.closest('button')) return;
+      if (bar.classList.contains('mini')) expandWatch();
+    });
     $('#watchFull').addEventListener('click', watchFullscreen);
     $('#watchMute').addEventListener('click', function () {
       toggleWatchMute();
@@ -3360,9 +3365,10 @@
      provider frame plays on its own and the room still shares what is on. */
   function mountPlayer(entry, startAt, playing, force) {
     var bar = watchBar();
-    /* an album plays from the thin bar: the stage is taken out of the layout,
-       not out of the page, because the frame has to keep playing */
-    if (bar) bar.classList.toggle('music', isMusicEntry(entry));
+    /* the picture is up whenever the player is open, whatever the link was:
+       an album, a single video and a bare playlist all behave the same way.
+       Closing it is what makes the bar thin, and the sound carries on there. */
+    if (bar) bar.classList.remove('mini');
     var host = document.getElementById('watchPlayer');
     if (!host) return Promise.resolve();
     /* only skip when the same picture is really up: a remembered entry with an
@@ -3661,9 +3667,31 @@
     paintWatchStrip();
   }
 
+  /* closing the picture is minimising, not stopping. The stage leaves the
+     layout but stays in the page, so the sound keeps going, the bar goes thin
+     and stays out of the way, and the mute button is the only thing that
+     silences it. */
+  function collapseWatch() {
+    var bar = $('#watchBar');
+    if (!bar) return;
+    bar.classList.add('mini');
+    var close = $('#watchClose');
+    if (close) close.textContent = '▲';
+    paintNowLabel();
+    paintWatchStrip();
+  }
+
+  function expandWatch() {
+    var bar = $('#watchBar');
+    if (!bar) return;
+    bar.classList.remove('mini');
+    var close = $('#watchClose');
+    if (close) close.textContent = '✕';
+  }
+
   function hideWatchBar() {
     var bar = $('#watchBar');
-    if (bar) bar.hidden = true;
+    if (bar) { bar.hidden = true; bar.classList.remove('mini'); }
     clearStage();
     watchState.entry = null;
     watchState.ready = false;
@@ -8435,6 +8463,12 @@
     paintRoomHeader();
     renderRoom();
     startWatch();
+    /* the bar belongs to this room now: place it here as well, because
+       startWatch() returns early when the watch is already subscribed, and the
+       bar then stayed in the previous view - under the conversation, above the
+       composer, which is the card that "appears below" */
+    placeWatchBar(document.getElementById('watchBar'));
+    placeWatchStrip(document.getElementById('watchStrip'));
     var target = { kind: 'room2', roomId: id };
     state.room.unsubs.push(state.backend.watchRoom(id, function (r) {
       if (!r) { closeRoomView(); toast(T('الروم ده اتمسح.', 'That room was deleted.')); return; }
