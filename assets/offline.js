@@ -29,11 +29,24 @@
 
   FB.prototype.init = function () {
     var self = this;
-    return Promise.all([
-      import(SDK + 'firebase-app.js'),
-      import(SDK + 'firebase-firestore.js'),
-      import(SDK + 'firebase-auth.js')
-    ]).then(function (mods) {
+    var run;
+    try {
+      run = Promise.all([
+        import(SDK + 'firebase-app.js'),
+        import(SDK + 'firebase-firestore.js'),
+        import(SDK + 'firebase-auth.js')
+      ]);
+    } catch (e) {
+      /* the build this file names is not there any more: boot the way the
+         backend always did instead of leaving a blank page */
+      return origInit.call(this);
+    }
+    return run.catch(function (err) {
+      /* a module that would not load, before anything was built */
+      if (self._app) throw err;
+      return origInit.call(self);
+    }).then(function (mods) {
+      if (!mods) return;
       self._app = mods[0].initializeApp(self.config.firebase);
       self._dbMod = mods[1];
       self._authMod = mods[2];
