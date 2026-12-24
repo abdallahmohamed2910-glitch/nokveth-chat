@@ -3679,8 +3679,12 @@
         /^[A-Za-z0-9_-]{11}$/.test(String(entry.id || ''))) {
       try {
         watchState.entry = entry;
-        watchState.player.loadVideoById({ videoId: entry.id, startSeconds: Math.max(0, startAt || 0) });
-        if (playing) watchState.player.playVideo();
+        /* loadVideoById starts playback itself; a second playVideo() in the
+           same breath can be dropped while the player is still loading, and a
+           cue plus a later play loses the activation that started the album.
+           One call, and the one that carries the play. */
+        if (playing) watchState.player.loadVideoById({ videoId: entry.id, startSeconds: Math.max(0, startAt || 0) });
+        else watchState.player.cueVideoById({ videoId: entry.id, startSeconds: Math.max(0, startAt || 0) });
         if (watchState.muted) watchState.player.mute();
         return Promise.resolve();
       } catch (e) { /* fall through to a fresh mount */ }

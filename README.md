@@ -167,6 +167,11 @@ max image 10 MB · max video 100 MB.
 - **Passwords** are handled by Firebase Authentication; they are never stored by this app.
 - Deleting a message removes the document from Firestore outright: nothing is left in its
   place, so no "this message was deleted" row stays in anybody's view.
+- **A deleted message leaves every open screen**, except one older than the newest 30
+  that a client has already paged in with "load older": that one needs a reload, because
+  the live listener does not cover it.
+- **A deleted pinned message stays in the pinned bar** until the pin is cleared; the pin
+  is a reference in `settings/pinned`, not part of the message.
 - **A burning message is hidden, not erased.** It is visible to each person once: whoever
   opens it records that, and from then on it is hidden for them alone. The person who sent
   it keeps their own copy and the owner keeps every copy, so the document itself stays in
