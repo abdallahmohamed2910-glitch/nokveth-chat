@@ -3934,28 +3934,49 @@
        removed mid-play is simply gone. The watch document's own queue is not
        used for an album at all, so the two queues can never disagree. */
     if (doc.albumId && window.NokvethAlbum && window.NokvethAlbum.nextAfter) {
-      var song = window.NokvethAlbum.nextAfter(doc.id);
+      var endedAlbum = String(doc.albumId);
+      var endedSong = String(doc.id || '');
+      var song = window.NokvethAlbum.nextAfter(endedSong);
+      var watchKeyNow = watchState.key || watchKey();
+      /* The room may have moved on while this song was finishing here: a video
+         can have taken the slot, or somebody else can have changed the album.
+         An advance belongs to its album only while the room's document still
+         holds that album, that song, and is playing - so read it first. Without
+         this, a song reaching its end on a second device wrote itself over
+         whatever the room was actually playing, which is a video dying on its
+         own from the other side of the screen. */
+      var advanceIfStillOurs = function (nextDoc) {
+        var b = state.backend;
+        var run = function (mine) {
+          if (!mine) return;
+          if (!nextDoc) { writeWatch({ playing: false, at: 0 }); return; }
+          writeWatch(nextDoc);
+          /* the screen whose song ended moves on at once: waiting for the write
+             to come back would put a gap of silence between two songs. The
+             player itself is not rebuilt - mountPlayer loads the next video into
+             the instance that is already running, which is what keeps the press
+             that started the music working. */
+          if (watchState.mine) {
+            watchState.doc = nextDoc;
+            watchState.receivedAt = Date.now();
+            applyWatch(nextDoc);
+          }
+        };
+        if (!b || !b.getWatch) { run(true); return; }
+        b.getWatch(watchKeyNow).then(function (cur) {
+          run(!!cur && cur.albumId === endedAlbum && cur.id === endedSong && cur.playing === true);
+        }).catch(function () { run(false); });
+      };
       if (song && /^[A-Za-z0-9_-]{11}$/.test(String(song.videoId || ''))) {
-        var nextDoc = {
+        advanceIfStillOurs({
           src: 'https://www.youtube-nocookie.com/embed/' + song.videoId,
           kind: 'iframe', provider: 'youtube', id: song.videoId,
           at: 0, playing: true, queue: [], audioOnly: true, albumId: doc.albumId,
           by: state.me && state.me.uid, byName: state.me && state.me.name
-        };
-        writeWatch(nextDoc);
-        /* the screen whose song ended moves on at once: waiting for the write
-           to come back would put a gap of silence between two songs. The
-           player itself is not rebuilt - mountPlayer loads the next video into
-           the instance that is already running, which is what keeps the press
-           that started the music working. */
-        if (watchState.mine) {
-          watchState.doc = nextDoc;
-          watchState.receivedAt = Date.now();
-          applyWatch(nextDoc);
-        }
-        return;
+        });
+      } else {
+        advanceIfStillOurs(null);
       }
-      writeWatch({ playing: false, at: 0 });
       return;
     }
     var queue = (doc.queue || []).slice();

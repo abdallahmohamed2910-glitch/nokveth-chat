@@ -221,6 +221,20 @@
     return fs.setDoc(fs.doc(this.db, 'watch', String(key)), data);
   };
 
+  /* one read of the room's document, used before an advance overwrites it:
+     a screen finishing a song has to know the room still holds that song
+     before it writes the next one */
+  FirebaseBackend.prototype.getWatch = function (key) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.resolve(null);
+    return fs.getDoc(fs.doc(this.db, 'watch', String(key))).then(function (snap) {
+      if (!snap || !snap.exists()) return null;
+      var data = snap.data() || {};
+      return { src: data.src || '', id: data.id || '', albumId: data.albumId || '',
+               playing: !!data.playing, by: data.by || '' };
+    }).catch(function () { return null; });
+  };
+
   FirebaseBackend.prototype.clearWatch = function (key) {
     var fs = this._fs;
     if (!fs || !this.db) return Promise.resolve();
