@@ -234,3 +234,11 @@ body.pfb-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
    the field it belongs to: one quiet line, tight to the input, small enough
    that it never wraps on a phone and never reads like an error */
 .auth-panel .name-note{margin:6px 2px 0;font-size:12px;line-height:1.45;color:var(--text-3)}
+
+/* the room's own line is English, so its full stop has to end it. In the
+   Arabic interface the paragraph is right-aligned, and with no direction of
+   its own the bidi algorithm put the full stop at the start of the last line
+   ("...sees every message" / ".here"). The paragraph follows its own language
+   now and stays flush right, where the card already had it; the English
+   interface never matches this rule. */
+[dir="rtl"] .room-intro p{unicode-bidi:plaintext;text-align:right}
