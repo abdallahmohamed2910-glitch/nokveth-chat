@@ -152,3 +152,12 @@
 .boot-stuck{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;display:flex;align-items:center;gap:12px;max-width:min(92vw,520px);padding:12px 14px;background:var(--panel-2);border:1px solid var(--line);border-right:3px solid #e5484d;border-radius:12px;box-shadow:var(--shadow);font-size:13.5px;color:var(--text)}
 .boot-stuck p{margin:0;line-height:1.5}
 .boot-stuck button{flex:none;padding:7px 12px;border-radius:9px;border:1px solid var(--line);background:var(--accent);color:#fff;font-weight:700;font-size:13px;cursor:pointer}
+
+/* the album's name is a field, not a heading: a pencil says so, and a focus
+   ring answers when it is being typed in. It renames on Enter only - leaving
+   the field puts the name back rather than taking whatever was typed */
+.al-title-row{position:relative}
+.al-title-row input{padding-inline-end:30px;cursor:text}
+.al-title-row input:hover{border-color:var(--text-2)}
+.al-title-row input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(255,59,72,.18);outline:none}
+.al-title-row::after{content:"✎";position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--text-2);pointer-events:none}

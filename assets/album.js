@@ -548,13 +548,25 @@
 
     var name = document.getElementById('alName');
     if (name && album) {
-      name.addEventListener('change', function () {
+      /* Enter renames. Anything else puts the name back. A field that commits
+         when it loses focus takes a name nobody meant to give it, and there is
+         no undo: type in it, click the songs, and the album is called something
+         else. Escape and a plain blur both revert. */
+      var committing = false;
+      var commitName = function () {
         var v = String(name.value || '').trim().slice(0, 60);
         if (!v || v === album.name) { name.value = album.name; return; }
         var b = backend();
         if (b) b.renameAlbum(album.id, v).catch(function (err) { toast(friendly(err)); });
+      };
+      name.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); committing = true; commitName(); name.blur(); return; }
+        if (ev.key === 'Escape') { ev.preventDefault(); name.value = album.name; name.blur(); }
       });
-      name.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); name.blur(); } });
+      name.addEventListener('blur', function () {
+        if (committing) { committing = false; return; }
+        name.value = album.name;
+      });
     }
 
     var link = document.getElementById('alLink');
