@@ -196,7 +196,18 @@
       if (el.style && el.style.backgroundImage) return;
       var ch = el.getAttribute('data-e') || el.getAttribute('alt') || '';
       if (!ch || !el.parentNode) return;
-      el.parentNode.replaceChild(document.createTextNode(ch), el);
+      /* a private-use character is never printed: it is not an emoji anyone can
+         see, and in an Arabic font it resolves to an Arabic letter, which turns
+         the sentence around it into nonsense. The box is visible and the app's
+         own retry still finds it by data-c when the map knows the emoji. */
+      var pua = ch.length === 1 && ch.charCodeAt(0) >= 57344 && ch.charCodeAt(0) <= 63743;
+      var node = pua ? document.createElement('span') : document.createTextNode(ch);
+      if (pua) {
+        node.className = 'nk-miss';
+        node.setAttribute('data-c', ch);
+        node.textContent = '\u25A2';
+      }
+      el.parentNode.replaceChild(node, el);
     });
   }
 
