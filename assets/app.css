@@ -146,3 +146,9 @@
 .yt-face{flex:1 1 auto;min-width:0}
 .yt-play{white-space:nowrap;flex:none}
 .yt-open{white-space:nowrap;flex:none}
+
+/* the page could not finish loading: say it in a sentence, and offer the one
+   thing that helps, instead of a form whose buttons swallow every press */
+.boot-stuck{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;display:flex;align-items:center;gap:12px;max-width:min(92vw,520px);padding:12px 14px;background:var(--panel-2);border:1px solid var(--line);border-right:3px solid #e5484d;border-radius:12px;box-shadow:var(--shadow);font-size:13.5px;color:var(--text)}
+.boot-stuck p{margin:0;line-height:1.5}
+.boot-stuck button{flex:none;padding:7px 12px;border-radius:9px;border:1px solid var(--line);background:var(--accent);color:#fff;font-weight:700;font-size:13px;cursor:pointer}

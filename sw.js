@@ -2,7 +2,7 @@
  * Caches the app itself so it opens without a connection.
  * Messages still need the network: Firestore is never cached here.
  */
-var CACHE = 'nokveth-shell-v160';
+var CACHE = 'nokveth-shell-v161';
 /* the build number is written once, here: index.html asks for its assets with
    the same ?v= and this list precaches those same URLs, so the page and the
    precache can never drift apart, and a new build is a URL no cache answers */
@@ -69,11 +69,13 @@ self.addEventListener('install', function (event) {
         return cache.add(url).catch(function () {});
       }));
     })
-    /* no skipWaiting(): a new build installs and then WAITS. It takes over when
-       the person next opens the app and no page of the old build is left, so a
-       deploy never swaps the code under somebody who is typing, on a call or
-       reading. skipWaiting + clients.claim here was the whole of "the site
-       closes and reopens on its own". */
+    /* a new build takes over as soon as it is installed. It used to wait for
+       every page of the old build to close, which sounds polite and is not: an
+       app that is left open - which is how an installed app is used - waits for
+       ever and keeps serving the build it was opened with. That is how the
+       installed app still had a dead sign-in button a day after the fix
+       shipped. The page decides when to reload, not the worker. */
+    .then(function () { return self.skipWaiting(); })
   );
 });
 

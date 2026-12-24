@@ -8211,18 +8211,58 @@
     window.addEventListener('online', resumeLive);
     window.addEventListener('focus', function () { if (document.visibilityState === 'visible') resumeLive(); });
 
-    /* A new build is ready. It does NOT reload the page. A reload here threw
-       away a half-typed message, dropped a call and re-armed the app lock in
-       the middle of a session - that is the "it closes and reopens on its own"
-       he reported. The worker now waits (no skipWaiting), so the new build
-       arrives on the next natural open; the only trace is one quiet line. */
+    /* A new build has taken over. The page reloads itself once, so what is on
+       screen is one build and not half of two - and it does that at a moment
+       when nothing is lost: never with a half-typed message in the composer,
+       never during a call, never while a file is going up. If it is not a good
+       moment now it waits for the first one that is, and says so afterwards in
+       one quiet line rather than reloading out of nowhere. */
     if ('serviceWorker' in navigator) {
-      var updateSaid = false;
+      var hadController = !!navigator.serviceWorker.controller;
+      var updatePending = false;
+      var reloading = false;
+
+      var safeToReload = function () {
+        try {
+          if (state.upload) return false;
+          if (document.body.classList.contains('in-call')) return false;
+          var box = $('#input');
+          if (box && document.activeElement === box) return false;
+          if (box && (box.value || '').trim()) return false;
+          return true;
+        } catch (e) { return true; }
+      };
+
+      var applyUpdate = function () {
+        if (reloading || !updatePending) return;
+        if (!safeToReload()) return;
+        reloading = true;
+        try { sessionStorage.setItem('nokveth.updated', '1'); } catch (e) {}
+        location.reload();
+      };
+
       navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (updateSaid) return;
-        updateSaid = true;
-        try { toast(T('فيه نسخة جديدة جاهزة. هتفتح أول ما ترجع.', 'A new version is ready. It opens the next time you come back.')); } catch (e) {}
+        /* the first install changes the controller too: that is not an update */
+        if (!hadController) { hadController = true; return; }
+        updatePending = true;
+        applyUpdate();
       });
+
+      /* every natural pause is a chance to take the update */
+      ['visibilitychange', 'focusin', 'focusout', 'input', 'blur'].forEach(function (name) {
+        document.addEventListener(name, function () { setTimeout(applyUpdate, 0); }, true);
+      });
+      setInterval(applyUpdate, 4000);
+
+      /* the quiet line that explains the reload, once it has happened */
+      try {
+        if (sessionStorage.getItem('nokveth.updated') === '1') {
+          sessionStorage.removeItem('nokveth.updated');
+          setTimeout(function () {
+            try { toast(T('التطبيق اتحدّث لآخر نسخة.', 'The app has updated to the newest build.')); } catch (e) {}
+          }, 1800);
+        }
+      } catch (e) {}
     }
 
     /* leaving the page must not leave "typing…" behind */
