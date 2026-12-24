@@ -11807,6 +11807,37 @@
     });
 
     /* the emoji picker's "make one" tile lands here */
+    /* a picture that does not load says so. A sticker or a photo whose file is
+       gone used to draw an empty bubble: the bubble was built around an image
+       that resolved to nothing, and nothing replaced it. This catches the load
+       failing, wherever the picture came from - a message just drawn, one that
+       arrived from a snapshot, a reply quote - and puts the same card the
+       renderer already uses when the url is missing outright. Capture phase, so
+       it sees the error before it reaches the document, and no inline handler,
+       because the page's CSP does not allow one. */
+    document.addEventListener('error', function (ev) {
+      var img = ev.target;
+      if (!img || img.tagName !== 'IMG' || !img.classList) return;
+      var card = null;
+      if (img.classList.contains('sticker-img')) {
+        var sName = img.getAttribute('alt') || 'Sticker';
+        card = '<div class="file-card"><span class="fi">' + ICON.sticker + '</span>' +
+          '<div><div class="fname">' + esc(sName) + '</div>' +
+          '<div class="fsize">' + T('مش موجود', 'Unavailable') + '</div></div></div>';
+        if (img.parentNode) img.parentNode.innerHTML = card;
+        return;
+      }
+      if (img.classList.contains('chat-img')) {
+        var frame = img.closest ? img.closest('.media-frame') : null;
+        var iName = img.getAttribute('alt') || 'image';
+        card = '<div class="file-card"><span class="fi">' + ICON.image + '</span>' +
+          '<div><div class="fname">' + esc(iName) + '</div>' +
+          '<div class="fsize">' + T('الصورة مش موجودة', 'Image unavailable') + '</div></div></div>';
+        var host = frame || img;
+        if (host.parentNode) host.parentNode.innerHTML = card;
+      }
+    }, true);
+
     document.addEventListener('nokveth:new-emoji', function () {
       if (!planAllows('cutout', 'free')) return lockToast(planNeed('cutout', 'free') || 'pro');
       chooseEmojiFile();
