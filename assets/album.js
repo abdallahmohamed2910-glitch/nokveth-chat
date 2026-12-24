@@ -36,6 +36,10 @@
     confirmDelete: false,
     unsubAlbums: null,
     unsubItems: null,
+    /* which album the songs below belong to: without this the sheet opened on
+       the room's first album with its list never subscribed, so an album with
+       songs in it said «الألبوم فاضي» until its chip was pressed */
+    itemsFor: '',
     /* the album the room is playing right now, kept subscribed even with the
        sheet closed, because the queue has to know what comes next */
     following: '',
@@ -238,6 +242,10 @@
       if (state.albumId && !state.albums.some(function (a) { return a.id === state.albumId; })) {
         state.albumId = state.albums.length ? state.albums[0].id : '';
       }
+      /* the album that ends up selected is the one whose songs are shown, so
+         it has to be subscribed here and not only when its chip is pressed */
+      if (state.albumId && state.itemsFor !== state.albumId) subscribeItems(state.albumId);
+      else if (!state.albumId && state.itemsFor) subscribeItems('');
       if (state.open) render();
     });
   }
@@ -245,6 +253,7 @@
   function subscribeItems(albumId) {
     var b = backend();
     if (state.unsubItems) { try { state.unsubItems(); } catch (e) {} state.unsubItems = null; }
+    state.itemsFor = albumId || '';
     state.items = [];
     if (!b || !b.onAlbumItems || !albumId) return;
     state.unsubItems = b.onAlbumItems(albumId, function (list) {
@@ -813,6 +822,7 @@
     state.albumId = '';
     state.albums = [];
     state.items = [];
+    state.itemsFor = '';
     if (state.unsubItems) { try { state.unsubItems(); } catch (e) {} state.unsubItems = null; }
     if (state.unsubAlbums) { try { state.unsubAlbums(); } catch (e) {} state.unsubAlbums = null; }
     subscribeAlbums();
