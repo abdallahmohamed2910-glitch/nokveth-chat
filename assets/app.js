@@ -3955,6 +3955,19 @@
     watchState.ready = false;
   }
 
+  /* a play that the rules refused must not leave a bar behind. The bar, the
+     stage and the strip go back to what they were, and the toast has already
+     said why. Without this the bar painted itself and vanished a moment
+     later, which reads as a glitch rather than a refusal. */
+  function undoRefusedPlay() {
+    hideWatchBar();
+    watchState.doc = null;
+    watchState.mine = false;
+    watchState.title = '';
+    watchState.titleFor = '';
+    paintWatchStrip();
+  }
+
   function writeWatch(patch) {
     var doc = watchState.doc || {};
     var next = {
@@ -3971,8 +3984,18 @@
       audioOnly: patch.audioOnly !== undefined ? !!patch.audioOnly : !!doc.audioOnly,
       albumId: patch.albumId !== undefined ? String(patch.albumId || '') : String(doc.albumId || '')
     };
-    return state.backend.setWatch(watchState.key || watchKey(), next).catch(function (err) {
-      toast(esc(friendlyError(err) || (ar() ? 'مش قادر أحدّث التشغيل.' : T('مش قادر أحدّث التشغيل.', 'Could not update the playback.'))));
+    return state.backend.setWatch(watchState.key || watchKey(), next).then(function () {
+      return true;
+    }).catch(function (err) {
+      /* a refused write is the room saying no, and it has to say so in words
+         the person can act on. The caller gets `false` back so it can take
+         down the bar it painted before the answer came. */
+      var code = String((err && (err.code || err.message)) || '');
+      var refused = /permission-denied|insufficient/i.test(code);
+      toast(refused
+        ? T('مش مسموح لك تشغّل في الروم ده.', 'You are not allowed to play in this room.')
+        : esc(friendlyError(err) || (ar() ? 'مش قادر أحدّث التشغيل.' : T('مش قادر أحدّث التشغيل.', 'Could not update the playback.'))));
+      return false;
     });
   }
 
@@ -4067,7 +4090,7 @@
         id: doc.id || '', title: watchState.title || ''
       };
       if (!queue.some(function (q) { return q.src === was.src; })) queue.unshift(was);
-      writeWatch({
+      var wroteCard = writeWatch({
         src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
         id: entry.id || '', at: 0, playing: true, queue: queue,
         audioOnly: false, albumId: ''
@@ -4082,6 +4105,7 @@
       watchState.receivedAt = Date.now();
       mountPlayer(entry, 0, true, true);
       paintWatchStrip();
+      wroteCard.then(function (ok) { if (!ok) undoRefusedPlay(); });
       return;
     }
     var wrote = writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue, audioOnly: false, albumId: '' });
@@ -4097,6 +4121,7 @@
     watchState.receivedAt = Date.now();
     mountPlayer({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '' }, 0, true, true);
     paintWatchStrip();
+    wrote.then(function (ok) { if (!ok) undoRefusedPlay(); });
     return wrote;
   }
 
@@ -4164,7 +4189,7 @@
     };
     watchState.joined = true;
     watchBar().hidden = false;
-    writeWatch(doc);
+    var wrote = writeWatch(doc);
     watchState.doc = doc;
     watchState.mine = true;
     watchState.receivedAt = Date.now();
@@ -4172,6 +4197,7 @@
     collapseWatch();
     paintWatchStrip();
     if (window.NokvethAlbum) window.NokvethAlbum.onWatch(doc);
+    wrote.then(function (ok) { if (!ok) undoRefusedPlay(); });
   }
 
   /* the album's own door in the room */
