@@ -4033,19 +4033,27 @@
     var target = Number(doc.at) || 0;
     if (doc.playing) target += Math.max(0, (Date.now() - watchState.receivedAt) / 1000);
     var entry = { src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '', id: doc.id || '' };
-    if (!watchState.entry || watchState.entry.src !== entry.src) {
+    /* A snapshot is not an instruction. The room's document beats every few
+       seconds while anything plays, and two people in the room beat at the
+       same time, so most snapshots say exactly what the last one said. Only
+       three things may touch the player:
+         - a different song mounts it;
+         - a different person driving means somebody took the room over on
+           purpose, so follow them once;
+         - a change of playing state starts or stops it.
+       Everything else is a heartbeat and is left alone. Before this, every
+       beat was read as a position to seek to, so one client whose player was
+       stalled at zero - autoplay refused, a phone in a pocket - dragged the
+       whole room back to the first two seconds every three seconds. */
+    var songChanged = !watchState.entry || watchState.entry.src !== entry.src;
+    var driverChanged = !prev || prev.by !== doc.by;
+    if (songChanged) {
       mountPlayer(entry, target, !!doc.playing);
-    } else if (watchState.native) {
-      var n = watchState.native;
-      if (Math.abs((n.currentTime || 0) - target) > 4) { try { n.currentTime = target; } catch (e) {} }
-      if (doc.playing && n.paused) { var pr = n.play(); if (pr && pr.catch) pr.catch(function () {}); }
-      if (!doc.playing && !n.paused) n.pause();
-    } else if (watchState.player && watchState.player.getCurrentTime) {
-      var now = watchState.player.getCurrentTime() || 0;
-      if (Math.abs(now - target) > 4) watchState.player.seekTo(target, true);
-      var playing = watchState.player.getPlayerState && watchState.player.getPlayerState() === 1;
-      if (doc.playing && !playing) watchState.player.playVideo();
-      if (!doc.playing && playing) watchState.player.pauseVideo();
+    } else if (driverChanged) {
+      seekWatchTo(target);
+      playWatchTo(!!doc.playing);
+    } else if (!!doc.playing !== !!watchState.actuallyPlaying) {
+      playWatchTo(!!doc.playing);
     }
     paintNowLabel();
     startHeartbeat();
@@ -4056,14 +4064,39 @@
     if (doc.audioOnly) collapseWatch();
   }
 
+  /* the two verbs a snapshot is allowed to use once the song is already up */
+  function seekWatchTo(target) {
+    var to = Math.max(0, Number(target) || 0);
+    if (watchState.native) { try { watchState.native.currentTime = to; } catch (e) {} return; }
+    if (watchState.player && watchState.player.seekTo) { try { watchState.player.seekTo(to, true); } catch (e) {} }
+  }
+
+  function playWatchTo(on) {
+    if (watchState.native) {
+      var v = watchState.native;
+      if (on && v.paused) { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); }
+      if (!on && !v.paused) v.pause();
+      return;
+    }
+    var p = watchState.player;
+    if (!p || !p.getPlayerState) return;
+    var running = p.getPlayerState() === 1;
+    if (on && !running) p.playVideo();
+    if (!on && running) p.pauseVideo();
+  }
+
   function startHeartbeat() {
     if (watchState.timer) return;
     watchState.timer = setInterval(function () {
       if (!watchState.mine || !watchState.doc || !watchState.doc.playing) return;
+      /* a player that is not actually running has no position worth writing.
+         A stalled one reports zero for ever, and a zero written every three
+         seconds is what used to pull every other screen back to the start. */
+      if (!watchState.actuallyPlaying) return;
       var at = null;
       if (watchState.native) at = watchState.native.currentTime || 0;
       else if (watchState.player && watchState.player.getCurrentTime) at = watchState.player.getCurrentTime() || 0;
-      if (at == null) return;
+      if (at == null || at < 0.5) return;
       writeWatch({ at: at, playing: true });
     }, 3000);
   }
