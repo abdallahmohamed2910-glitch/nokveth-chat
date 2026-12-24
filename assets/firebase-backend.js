@@ -369,6 +369,17 @@
     return this._readyPromise;
   };
 
+  /* Firestore is only there once init() has resolved. Everything below that
+     needs it asks here instead of reading `this._fs` and hoping: a cold start
+     can reach a colour claim, the directory or a heartbeat before the SDK has
+     arrived, and an undefined `_fs` is a TypeError that takes the whole caller
+     down with it - the same shape as the boot crash that took the sign-in form
+     out. */
+  FirebaseBackend.prototype._whenReady = function (fn) {
+    var self = this;
+    return this.ready().then(function () { return fn(self._fs, self.db); });
+  };
+
   /* ---------------- auth ---------------- */
 
   /* accounts/<uid> is the profile. nameClaims/<nameKey> reserves a name and can
@@ -378,24 +389,26 @@
      document themselves, so no UID ever has to be pasted anywhere. */
 
   FirebaseBackend.prototype._accountRef = function (uid) {
-    return this._fs.doc(this.db, 'accounts', uid);
+    return this._whenReady(function (fs, db) { return fs.doc(db, 'accounts', uid); });
   };
 
   FirebaseBackend.prototype.ownerColour = OWNER_COLOUR;
   FirebaseBackend.prototype.colours = MEMBER_COLOURS;
 
   FirebaseBackend.prototype._colourRef = function (colour) {
-    return this._fs.doc(this.db, 'colourClaims', colourKeyOf(colour));
+    return this._whenReady(function (fs, db) { return fs.doc(db, 'colourClaims', colourKeyOf(colour)); });
   };
 
   FirebaseBackend.prototype.listColours = function () {
-    return this._fs.getDocs(this._fs.collection(this.db, 'colourClaims'))
-      .then(function (snap) {
-        return snap.docs.map(function (d) {
-          var v = d.data();
-          return { key: d.id, colour: v.colour || ('#' + d.id), uid: v.uid || '', name: v.name || '' };
+    return this._whenReady(function (fs, db) {
+      return fs.getDocs(fs.collection(db, 'colourClaims'))
+        .then(function (snap) {
+          return snap.docs.map(function (d) {
+            var v = d.data();
+            return { key: d.id, colour: v.colour || ('#' + d.id), uid: v.uid || '', name: v.name || '' };
+          });
         });
-      });
+    });
   };
 
   /* walk the palette until a claim sticks; bail out on rules that do not know
@@ -406,12 +419,14 @@
     function attempt() {
       if (i >= MEMBER_COLOURS.length) return Promise.resolve('');
       var colour = MEMBER_COLOURS[i++];
-      return self._fs.setDoc(self._colourRef(colour), {
-        colour: colour,
-        colourKey: colourKeyOf(colour),
-        uid: uid,
-        name: name,
-        createdAt: Date.now()
+      return self._colourRef(colour).then(function (ref) {
+        return self._fs.setDoc(ref, {
+          colour: colour,
+          colourKey: colourKeyOf(colour),
+          uid: uid,
+          name: name,
+          createdAt: Date.now()
+        });
       }).then(function () {
         return colour;
       }).catch(function (err) {
@@ -424,25 +439,29 @@
 
   FirebaseBackend.prototype.claimColour = function (colour) {
     var self = this;
-    var ref = this._colourRef(colour);
-    return this._fs.getDoc(ref).then(function (snap) {
-      if (snap.exists()) {
-        if (snap.data().uid === self.session.uid) return null;
-        throw new Error('That colour is already taken.');
-      }
-      return self._fs.setDoc(ref, {
-        colour: String(colour).toLowerCase(),
-        colourKey: colourKeyOf(colour),
-        uid: self.session.uid,
-        name: self.session.name,
-        createdAt: Date.now()
+    return this._whenReady(function (fs, db) {
+      var ref = fs.doc(db, 'colourClaims', colourKeyOf(colour));
+      return fs.getDoc(ref).then(function (snap) {
+        if (snap.exists()) {
+          if (snap.data().uid === self.session.uid) return null;
+          throw new Error('That colour is already taken.');
+        }
+        return fs.setDoc(ref, {
+          colour: String(colour).toLowerCase(),
+          colourKey: colourKeyOf(colour),
+          uid: self.session.uid,
+          name: self.session.name,
+          createdAt: Date.now()
+        });
       });
     });
   };
 
   FirebaseBackend.prototype.releaseColour = function (colour) {
     if (!colour) return Promise.resolve();
-    return this._fs.deleteDoc(this._colourRef(colour)).catch(function () {});
+    return this._whenReady(function (fs, db) {
+      return fs.deleteDoc(fs.doc(db, 'colourClaims', colourKeyOf(colour))).catch(function () {});
+    });
   };
 
   FirebaseBackend.prototype.setColour = function (colour) {
@@ -459,7 +478,9 @@
     if (this.isOwnerName(this.session.name)) return Promise.resolve(OWNER_COLOUR);
     var previous = this.session.colour || '';
     return this.claimColour(next).then(function () {
-      return self._fs.updateDoc(self._accountRef(self.session.uid), {
+      return self._accountRef(self.session.uid);
+    }).then(function (ref) {
+      return self._fs.updateDoc(ref, {
         colour: next,
         colourKey: colourKeyOf(next)
       });
@@ -489,7 +510,7 @@
   };
 
   FirebaseBackend.prototype._claimRef = function (name) {
-    return this._fs.doc(this.db, 'nameClaims', nameKey(name));
+    return this._whenReady(function (fs, db) { return fs.doc(db, 'nameClaims', nameKey(name)); });
   };
 
   /* A name document carries the account id inside it, so it is no longer
@@ -621,18 +642,19 @@
     if (!s || !s.uid || this.isOwnerName(s.name)) return Promise.resolve();
     /* a guest is not in the directory: no member row, no name in any list,
        and no live state either */
-    if (s.guest) {
-      var fs0 = this._fs, db0 = this.db;
-      return Promise.all([
-        fs0.deleteDoc(fs0.doc(db0, 'members', s.uid)).catch(function () {}),
-        fs0.deleteDoc(fs0.doc(db0, 'presence', s.uid)).catch(function () {}),
-        fs0.deleteDoc(fs0.doc(db0, 'typing', s.uid)).catch(function () {})
-      ]);
-    }
-    var body = { name: s.name, colour: s.colour || '' };
-    if (s.photoURL) body.photoURL = s.photoURL;
-    return this._fs.setDoc(this._fs.doc(this.db, 'members', s.uid), body, { merge: true })
-      .catch(function () {});
+    return this._whenReady(function (fs, db) {
+      if (s.guest) {
+        return Promise.all([
+          fs.deleteDoc(fs.doc(db, 'members', s.uid)).catch(function () {}),
+          fs.deleteDoc(fs.doc(db, 'presence', s.uid)).catch(function () {}),
+          fs.deleteDoc(fs.doc(db, 'typing', s.uid)).catch(function () {})
+        ]);
+      }
+      var body = { name: s.name, colour: s.colour || '' };
+      if (s.photoURL) body.photoURL = s.photoURL;
+      return fs.setDoc(fs.doc(db, 'members', s.uid), body, { merge: true })
+        .catch(function () {});
+    });
   };
 
   FirebaseBackend.prototype._afterAuth = function (user, name, admin, colour, perms, photoURL, guest, tier) {
@@ -737,11 +759,13 @@
       .then(function (c) {
       cred = c;
       /* 1. reserve the name: a document can be created once and never replaced */
-      return self._fs.setDoc(self._claimRef(clean), {
-        name: clean,
-        nameKey: nameKey(clean),
-        uid: cred.user.uid,
-        createdAt: Date.now()
+      return self._claimRef(clean).then(function (ref) {
+        return self._fs.setDoc(ref, {
+          name: clean,
+          nameKey: nameKey(clean),
+          uid: cred.user.uid,
+          createdAt: Date.now()
+        });
       }).catch(function (err) {
         /* the name document is already there: somebody holds that name */
         if (err && err.code === 'permission-denied') throw new Error('That name is already taken.');
@@ -776,7 +800,9 @@
         account.colour = colour;
         account.colourKey = colourKeyOf(colour);
       }
-      return self._fs.setDoc(self._accountRef(cred.user.uid), account);
+      return self._accountRef(cred.user.uid).then(function (ref) {
+        return self._fs.setDoc(ref, account);
+      });
     }).then(function () {
       /* the owner's account is what makes the site "set up"; the marker holds
          the account id and nothing else, and it is written once */
@@ -791,9 +817,16 @@
       return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null, '', false, 'max');
     }).catch(function (err) {
       if (cred) {
-        if (self._colour) self._fs.deleteDoc(self._colourRef(self._colour)).catch(function () {});
-        self._fs.deleteDoc(self._accountRef(cred.user.uid)).catch(function () {});
-        self._fs.deleteDoc(self._claimRef(clean)).catch(function () {});
+        /* the rollback of a half-made account. Each reference is asked for
+           the same way everything else asks: through ready() */
+        var rollback = function (makeRef) {
+          makeRef().then(function (ref) {
+            self._fs.deleteDoc(ref).catch(function () {});
+          }).catch(function () {});
+        };
+        if (self._colour) rollback(function () { return self._colourRef(self._colour); });
+        rollback(function () { return self._accountRef(cred.user.uid); });
+        rollback(function () { return self._claimRef(clean); });
         self._authMod.deleteUser(cred.user).catch(function () {});
       }
       throw err;
@@ -810,7 +843,9 @@
     return this._authMod.signInWithEmailAndPassword(self.auth, emailFor(clean), password)
       .catch(function () { throw new Error('Wrong name or password.'); })
       .then(function (cred) {
-        return self._fs.getDoc(self._accountRef(cred.user.uid)).then(function (profile) {
+        return self._accountRef(cred.user.uid).then(function (ref) {
+          return self._fs.getDoc(ref);
+        }).then(function (profile) {
           /* a profile that is gone means the owner removed this account */
           if (!profile.exists()) {
             return self._authMod.signOut(self.auth).then(function () {
@@ -830,7 +865,7 @@
       var stop = self._authMod.onAuthStateChanged(self.auth, function (user) {
         stop();
         if (!user) return resolve(null);
-        self._fs.getDoc(self._accountRef(user.uid)).then(function (snap) {
+        self._accountRef(user.uid).then(function (ref) { return self._fs.getDoc(ref); }).then(function (snap) {
           if (!snap.exists()) return resolve(null);
           var v = snap.data();
           resolve(self._afterAuth(user, v.name, self.isOwnerName(v.name), v.colour, v.perms, v.photoURL || '', !!v.guest, v.tier));
@@ -1545,26 +1580,39 @@
   FirebaseBackend.PRESENCE_TTL = 20000;
 
   /* the document this device keeps alive, or null when this account must not
-     appear at all (the owner, and a guest) */
+     appear at all (the owner, and a guest). It answers with a promise, because
+     the document cannot be named before the SDK is there. */
   FirebaseBackend.prototype._presenceTarget = function () {
     var s = this.session;
-    if (!s || !s.uid) return null;
-    if (s.guest) return null;
-    if (this.ownerUid ? s.uid === this.ownerUid : this.isOwnerName(s.name)) return null;
-    return this._fs.doc(this.db, 'presence', s.uid);
+    if (!s || !s.uid) return Promise.resolve(null);
+    if (s.guest) return Promise.resolve(null);
+    if (this.ownerUid ? s.uid === this.ownerUid : this.isOwnerName(s.name)) return Promise.resolve(null);
+    return this._whenReady(function (fs, db) { return fs.doc(db, 'presence', s.uid); });
   };
 
+  /* a heartbeat is the one of these that fires on a timer rather than on a
+     person's action, so it is the likeliest of them all to run before the SDK
+     has arrived. It waits, and a heartbeat that cannot be written is not worth
+     a message. */
   FirebaseBackend.prototype._presenceBeat = function () {
-    var ref = this._presenceTarget();
-    if (!ref) return;
+    var self = this;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    this._fs.setDoc(ref, { name: this.session.name, ts: Date.now() }).catch(function () {});
+    this._presenceTarget().then(function (ref) {
+      if (!ref) return;
+      return self._whenReady(function (fs) {
+        return fs.setDoc(ref, { name: self.session.name, ts: Date.now() }).catch(function () {});
+      });
+    }).catch(function () {});
   };
 
   FirebaseBackend.prototype._presenceClear = function () {
-    var ref = this._presenceTarget();
-    if (!ref) return;
-    this._fs.deleteDoc(ref).catch(function () {});
+    var self = this;
+    this._presenceTarget().then(function (ref) {
+      if (!ref) return;
+      return self._whenReady(function (fs) {
+        return fs.deleteDoc(ref).catch(function () {});
+      });
+    }).catch(function () {});
   };
 
   FirebaseBackend.prototype.startPresence = function () {
