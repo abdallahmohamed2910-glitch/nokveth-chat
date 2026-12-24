@@ -1318,14 +1318,34 @@
     });
   }
 
+  /* A control that dies silently is the worst thing this page can show: the
+     person presses it, nothing happens, and they press again. The screen itself
+     is drawn by upgradeScreen(); anything it throws is said out loud instead of
+     leaving an empty page and a dead button. */
   function openUpgrade(focusTier) {
-    if (window.NokvethGames) {
-      window.NokvethGames.startConfigWatch();
-      if (!state.plansCfgHook) {
-        state.plansCfgHook = true;
-        window.NokvethGames.onConfig.push(function () {
-          if ($('#upScrim')) openUpgrade(focusTier);
-        });
+    try {
+      upgradeScreen(focusTier);
+    } catch (err) {
+      try { if (window.console && console.error) console.error(err); } catch (e) {}
+      toast(T('مش قادر أفتح الخطط دلوقتي. جرّب تاني.', 'Could not open the plans just now. Try again.'));
+    }
+  }
+
+  function upgradeScreen(focusTier) {
+    /* the games module is another file with its own lifetime, and it reads its
+       own config: a watch that throws in there used to take this whole handler
+       with it, so the button did nothing and said nothing. It cannot now. */
+    if (window.NokvethGames && typeof window.NokvethGames.startConfigWatch === 'function') {
+      try {
+        window.NokvethGames.startConfigWatch();
+        if (!state.plansCfgHook) {
+          state.plansCfgHook = true;
+          (window.NokvethGames.onConfig || (window.NokvethGames.onConfig = [])).push(function () {
+            if ($('#upScrim')) openUpgrade(focusTier);
+          });
+        }
+      } catch (err) {
+        try { if (window.console && console.error) console.error(err); } catch (e) {}
       }
     }
     /* the owner's plans table, when he has turned it on, is what this screen
@@ -7344,7 +7364,22 @@
   }
 
   function openProfile() {
-    if (!state.me) return;
+    try {
+      profileModal();
+    } catch (err) {
+      try { if (window.console && console.error) console.error(err); } catch (e) {}
+      toast(T('مش قادر أفتح ملفك دلوقتي. جرّب تاني.', 'Could not open your profile just now. Try again.'));
+    }
+  }
+
+  function profileModal() {
+    /* the screen needs the account it belongs to. It used to return here
+       without a word, which reads exactly like a broken button: one line
+       saying the account is not ready yet is the difference */
+    if (!state.me) {
+      toast(T('الحساب لسه بيحمّل. جرّب تاني بعد لحظة.', 'Your account is still loading. Try again in a moment.'));
+      return;
+    }
     if (state.me.guest) { toast(T('حساب الضيف مفيش فيه إعدادات.', 'A guest account has no settings.')); return; }
     var acct = state.accounts.filter(function (a) { return same(a.name, state.me.name); })[0] || {};
     var root = $('#modalRoot');
