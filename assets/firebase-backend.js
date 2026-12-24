@@ -2123,31 +2123,48 @@
       doc.burn = true;
       doc.burnedBy = {};
     }
-    return fs.addDoc(fs.collection(this.db, 'conversations', convId, 'messages'), doc).then(function (ref) {
-      pushSent({ kind: 'dm', convId: convId, msgId: ref.id });
-      if (doc.burn) {
-        fs.setDoc(fs.doc(self.db, 'conversations', convId, 'messages', ref.id, 'burncopy', 'owner'), {
-          author: self.session.name,
-          text: text,
-          media: payload.media || null,
-          at: Date.now(),
-          forOwner: true
-        }).catch(function () {});
-      }
-      var convRef = fs.doc(self.db, 'conversations', convId);
-      return fs.runTransaction(self.db, function (tx) {
-        return tx.get(convRef).then(function (snap) {
-          if (!snap.exists()) return;
-          var v = snap.data() || {};
-          var unread = Object.assign({}, v.unread || {});
-          unread[otherUid] = (unread[otherUid] || 0) + 1;
-          tx.update(convRef, {
-            lastAt: Date.now(),
-            lastText: doc.burn
-              ? 'Burning message'
-              : (text.slice(0, 120) || ('[' + (payload.media ? payload.media.kind : 'message') + ']')),
-            lastAuthor: self.session.name,
-            unread: unread
+    /* V58 - the chat with the owner is one message per turn until he opens it
+       from its header. The rules are the wall; this is what gives the message
+       the id that wall asks for, on every way into the thread - the box, a
+       file, a voice note, a sticker, a forward. One read here keeps one place
+       responsible instead of every caller. */
+    var gateJob = (otherUid && this.ownerUid && otherUid === this.ownerUid
+                   && this.session.uid !== this.ownerUid)
+      ? fs.getDoc(fs.doc(this.db, 'ownerGate', this.session.uid)).then(function (snap) {
+          return snap.exists() ? (snap.data() || {}) : { locked: true, turn: 0 };
+        }, function () { return { locked: true, turn: 0 }; })
+      : Promise.resolve(null);
+    return gateJob.then(function (gate) {
+      var fixedId = payload.id || (gate && gate.locked !== false ? 'g' + (Number(gate.turn) || 0) : '');
+      var write = fixedId
+        ? fs.setDoc(fs.doc(self.db, 'conversations', convId, 'messages', fixedId), doc)
+        : fs.addDoc(fs.collection(self.db, 'conversations', convId, 'messages'), doc);
+      return write.then(function (ref) {
+        pushSent({ kind: 'dm', convId: convId, msgId: ref.id });
+        if (doc.burn) {
+          fs.setDoc(fs.doc(self.db, 'conversations', convId, 'messages', ref.id, 'burncopy', 'owner'), {
+            author: self.session.name,
+            text: text,
+            media: payload.media || null,
+            at: Date.now(),
+            forOwner: true
+          }).catch(function () {});
+        }
+        var convRef = fs.doc(self.db, 'conversations', convId);
+        return fs.runTransaction(self.db, function (tx) {
+          return tx.get(convRef).then(function (snap) {
+            if (!snap.exists()) return;
+            var v = snap.data() || {};
+            var unread = Object.assign({}, v.unread || {});
+            unread[otherUid] = (unread[otherUid] || 0) + 1;
+            tx.update(convRef, {
+              lastAt: Date.now(),
+              lastText: doc.burn
+                ? 'Burning message'
+                : (text.slice(0, 120) || ('[' + (payload.media ? payload.media.kind : 'message') + ']')),
+              lastAuthor: self.session.name,
+              unread: unread
+            });
           });
         });
       });
@@ -2202,6 +2219,65 @@
          vanish, so a thread could stay marked unread on this side forever with
          nothing anywhere saying why */
       console.warn('[nokveth] read mark', err);
+    });
+  };
+
+  /* ---------------- the owner chat's gate ----------------
+   * One document per member at ownerGate/<uid>: `locked` means one message per
+   * turn, `turn` is which turn it is, and the id of a gated message is 'g' and
+   * that turn. The member only reads it, so his page can say why the box is
+   * shut; only the owner writes it, from the chat header. The rules read the
+   * same document, which is what makes the limit the server's answer and not
+   * this page's.
+   */
+  FirebaseBackend.prototype.onOwnerGate = function (uid, cb, onError) {
+    var fs = this._fs;
+    if (!this.session || !uid) return function () {};
+    var ref = fs.doc(this.db, 'ownerGate', uid);
+    var unsub = fs.onSnapshot(ref, function (snap) {
+      try { cb(snap.exists() ? Object.assign({ uid: snap.id }, snap.data()) : null); } catch (e) { console.error(e); }
+    }, function (err) {
+      console.warn('[nokveth] owner gate', err);
+      if (onError) { try { onError(err); } catch (e) {} }
+    });
+    this._unsubs.push(unsub);
+    return unsub;
+  };
+
+  /* the member's own door, created the first time he opens the chat: locked */
+  FirebaseBackend.prototype.ensureOwnerGate = function (uid) {
+    var fs = this._fs;
+    if (!this.session || !uid) return Promise.resolve(null);
+    var ref = fs.doc(this.db, 'ownerGate', uid);
+    return fs.getDoc(ref).then(function (snap) {
+      if (snap.exists()) return Object.assign({ uid: uid }, snap.data());
+      return fs.setDoc(ref, { uid: uid, locked: true, turn: 0, updatedAt: Date.now() })
+        .then(function () { return { uid: uid, locked: true, turn: 0 }; })
+        .catch(function () {
+          /* two devices opening at the same moment: the other one made it */
+          return fs.getDoc(ref).then(function (again) {
+            return again.exists() ? Object.assign({ uid: uid }, again.data()) : null;
+          });
+        });
+    }, function () { return null; });
+  };
+
+  /* the owner's switch: locking again opens one fresh message, unlocking
+     leaves the turn where it is */
+  FirebaseBackend.prototype.setOwnerGate = function (uid, locked) {
+    var fs = this._fs;
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    if (!uid) return Promise.reject(new Error('No account was given.'));
+    var ref = fs.doc(this.db, 'ownerGate', uid);
+    return fs.getDoc(ref).then(function (snap) {
+      var had = !!(snap && snap.exists());
+      var turn = had ? (Number((snap.data() || {}).turn) || 0) : 0;
+      return fs.setDoc(ref, {
+        uid: uid,
+        locked: !!locked,
+        turn: (locked && had) ? turn + 1 : turn,
+        updatedAt: Date.now()
+      });
     });
   };
 

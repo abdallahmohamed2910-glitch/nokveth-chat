@@ -88,7 +88,7 @@
     blocks: { uids: [], names: [] },
     ownerMsgs: [], ownerReq: null, ownerUnsub: null, ownerIntro: null, ownerIntroUnsub: null,
     ownerIntroShow: null,
-    dm: { open: false, uid: '', name: '', convId: '', messages: [], unsub: null },
+    dm: { open: false, uid: '', name: '', convId: '', messages: [], unsub: null, gate: null, gateUnsub: null },
     admin: { blockedWords: [], blockedIps: [] },
     pendingMedia: null,
     stickers: [],
@@ -6505,6 +6505,128 @@
       if (follow) { pinToBottom(scroller); hideDmJump(); }
       else scroller.scrollTop = keep;
     }
+    /* the box follows the thread: the message that used the turn shuts it in
+       the same frame the bubble lands */
+    paintDmComposer();
+  }
+
+  /* ---------------- the owner chat's gate ----------------
+     The chat with the owner is one message per turn until he opens it from its
+     own header; the rules hold that (ownerGate/<uid>). This side reads the same
+     document: it says why the box is shut, it never leaves a box armed that
+     cannot send, and it repaints the moment he presses the switch, so an
+     unlock lands without a reload. */
+  function ownerUidNow() {
+    return (state.backend && state.backend.ownerUid) || (cfg.room && cfg.room.ownerUid) || '';
+  }
+  function isOwnerAccount() {
+    return !!(state.me && (state.me.admin || isOwnerIdentity()));
+  }
+  /* the person on the other side of the open thread. openDM is called with a
+     uid from the sidebar and with only a conversation id from the dashboard,
+     and a conversation id is the two uids sorted, so both answer here. */
+  function dmOtherUid() {
+    if (!state.dm || !state.dm.open) return '';
+    if (state.dm.uid) return state.dm.uid;
+    var me = state.me && state.me.uid;
+    var parts = String(state.dm.convId || '').split('_');
+    for (var i = 0; i < parts.length; i++) if (parts[i] && parts[i] !== me) return parts[i];
+    return '';
+  }
+  /* is the thread on screen the owner's door? For a member that is his thread
+     with the owner; for the owner it is every thread of his, because each one
+     of them is a member asking him something. */
+  function inOwnerChat() {
+    var o = ownerUidNow();
+    if (!o || !state.dm || !state.dm.open) return false;
+    if (dmOtherUid() === o) return true;
+    return isOwnerAccount();
+  }
+  /* the member's side: has his one message for this turn gone in? The id of a
+     gated message is the turn, so the thread itself answers, and there is no
+     counter anywhere to drift out of step with it. */
+  function gateLocked() {
+    return !!(state.dm && state.dm.gate && state.dm.gate.locked !== false);
+  }
+  function gateUsed() {
+    if (!state.dm || !state.dm.gate) return false;
+    var id = 'g' + (Number(state.dm.gate.turn) || 0);
+    var list = state.dm.messages || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return true;
+    return false;
+  }
+  function gateShut() {
+    return inOwnerChat() && !isOwnerAccount() && gateLocked() && gateUsed();
+  }
+  function gateLine() {
+    return T('رسالتك وصلت ✓ — عندك رسالة واحدة بس، فمش هتقدر تبعت تاني. استنى ردّي هنا.',
+      'Your message is in. You get one message only, so you cannot send another. Wait for my reply here.');
+  }
+  /* one place that decides whether the private box is armed, so a shut gate and
+     a closed account say two different things and neither looks ready to send */
+  function paintDmComposer() {
+    if (!state.dm || !state.dm.open) return;
+    var ownerHere = isOwnerAccount();
+    var mayWrite = ownerHere || canDm() || inOwnerChat();
+    var shut = gateShut();
+    var armed = mayWrite && !shut;
+    /* a box that cannot send is not drawn at all: the line that says why sits
+       where it was, so nothing here is a dead button without an explanation.
+       On the member's side it also waits for the gate before it is drawn, so a
+       chat that is already used does not open armed for a frame and then shut */
+    var unknown = inOwnerChat() && !ownerHere && !!state.dm.gateUnsub && !state.dm.gate;
+    var form = $('#dmComposer');
+    if (form && !state.dm.readOnly) form.hidden = shut || unknown;
+    var input = $('#dmInput');
+    if (input) {
+      input.disabled = !armed;
+      input.placeholder = !mayWrite
+        ? T('الخاص مش متاح لحسابك', 'Private chat is not available for your account')
+        : (shut ? T('رسالتك وصلت', 'Message sent')
+                : T('اكتب رسالتك', 'Private message'));
+    }
+    var send = $('#dmComposer .send-btn');
+    if (send) send.disabled = !armed;
+    /* a sticker, a voice note or a file is a message too: everything that sends
+       goes off with the box, so nothing slips past the gate on another button */
+    ['#dmAttach', '#dmStickerBtn', '#dmVoiceBtn', '#dmEmojiBtn', '#dmBurnBtn'].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.disabled = !armed;
+    });
+    /* a waiting message arrives later, which would be a second one: while the
+       chat is locked, "send later" is not an offer */
+    var sched = $('#dmScheduleBtn');
+    if (sched) sched.disabled = !armed || (inOwnerChat() && gateLocked() && !ownerHere);
+    var note = $('#dmGateNote');
+    if (note) {
+      note.hidden = !shut;
+      if (shut) note.textContent = gateLine();
+    }
+  }
+  /* his side: the switch in the header, in words, so the state is read rather
+     than remembered from the last press */
+  function paintDmGate() {
+    var btn = $('#dmGate');
+    if (!btn) return;
+    var show = isOwnerAccount() && inOwnerChat() && !state.dm.summary;
+    btn.hidden = !show;
+    if (!show) return;
+    /* until the document lands the state is unknown: say nothing rather than
+       "locked" for a frame and then flip */
+    var known = !!state.dm.gate;
+    var open = known && state.dm.gate.locked === false;
+    btn.disabled = !known;
+    btn.classList.toggle('open', open);
+    btn.setAttribute('aria-pressed', open ? 'true' : 'false');
+    btn.title = open
+      ? T('دوس عشان تقفله تاني على رسالة واحدة', 'Press to lock it again: one message')
+      : T('دوس عشان تفتحله الكتابة يكتب براحته', 'Press to let them write freely');
+    var label = $('#dmGateText');
+    var word = !known ? '\u2026' : (open ? T('مفتوح', 'Open') : T('مقفول', 'Locked'));
+    if (label) label.textContent = word;
+    /* on a phone the word is hidden and the padlock says it: the label still
+       carries it for a screen reader and for the tooltip */
+    btn.setAttribute('aria-label', word + ' · ' + btn.title);
   }
 
   function openDM(uid, name, opts) {
@@ -6526,15 +6648,32 @@
     var dmAv = $('#dmAvatar');
     if (dmAv) dmAv.textContent = initials(name);
     $('#dmComposer').hidden = !!opts.readOnly;
-    /* a closed account can open and read a thread, but not write in it */
-    var dmOpen = canDm();
-    var dmInput = $('#dmInput');
-    if (dmInput) {
-      dmInput.disabled = !dmOpen;
-      dmInput.placeholder = dmOpen ? 'Private message' : 'Private chat is not available for your account';
+    /* the gate belongs to the person on the other side of this thread: read it
+       once, keep watching it, and let the header and the box follow it. An
+       unlock he presses lands here without a reload. */
+    if (state.dm.gateUnsub) { try { state.dm.gateUnsub(); } catch (e) {} }
+    state.dm.gateUnsub = null;
+    state.dm.gate = null;
+    if (inOwnerChat() && state.backend.onOwnerGate) {
+      var gateUid = isOwnerAccount() ? dmOtherUid() : (state.me && state.me.uid);
+      if (!isOwnerAccount() && state.backend.ensureOwnerGate) {
+        state.backend.ensureOwnerGate(state.me.uid).catch(function () {});
+      }
+      if (gateUid) {
+        state.dm.gateUnsub = state.backend.onOwnerGate(gateUid, function (g) {
+          state.dm.gate = g || { locked: true, turn: 0 };
+          paintDmGate();
+          renderDM();
+        }, function () {
+          /* the gate could not be read: one message is the safe assumption, and
+             the rules still hold the line if that is the wrong one */
+          state.dm.gate = { locked: true, turn: 0 };
+          paintDmGate();
+          renderDM();
+        });
+      }
     }
-    var dmSend = $('#dmComposer .send-btn');
-    if (dmSend) dmSend.disabled = !dmOpen;
+    paintDmGate();
     $('#dmBlock').hidden = !!opts.readOnly;
     $('#dmCall').hidden = !!opts.readOnly;
     $('#dmVideo').hidden = !!opts.readOnly;
@@ -6864,6 +7003,7 @@
   function openSummaryView(id) {
     if (state.dm.unsub) { try { state.dm.unsub(); } catch (e) {} }
     if (state.dm.schedUnsub) { try { state.dm.schedUnsub(); } catch (e) {} }
+    if (state.dm.gateUnsub) { try { state.dm.gateUnsub(); } catch (e) {} }
     state.dm = { open: true, uid: '', name: T('ملخص الروم', 'Room summary'), convId: '', messages: [],
       unsub: null, readOnly: true, summary: true };
     state.summaryFocus = id || '';
@@ -6875,6 +7015,9 @@
     $('#dmBlock').hidden = true;
     $('#dmCall').hidden = true;
     $('#dmVideo').hidden = true;
+    /* a summary is not a conversation with anybody: no gate switch here */
+    var gateBtn = $('#dmGate');
+    if (gateBtn) gateBtn.hidden = true;
     $('#dmView').hidden = false;
     $('.chat').classList.add('dm-open');
     $('#sidebar').classList.remove('open');
@@ -7088,10 +7231,10 @@
 
   function openOwnerContact() {
     if (!can('contactOwner')) return permRefused('Contacting the owner');
-    /* talking to the owner is a private chat, so it needs the same permission
-       a private chat needs. Without this the door opened a conversation shell
-       and then refused, twice, over a composer that looked ready to send. */
-    if (!canDm()) return dmRefused();
+    /* V58 — the chat with the owner is its own door, not a private chat between
+       two members. It is a Free feature in his own plans table, so the private
+       permission cannot decide it: before this a free member was refused here
+       twice over, on a door his table says is open to everybody. */
     var uid = state.backend.ownerUid || '';
     var name = state.backend.ownerName || OWNER;
     if (!uid) return toast(T('المالك مش متاح دلوقتي.', 'The owner is not reachable right now.'));
@@ -9102,21 +9245,52 @@
         toast(on ? T('اتفك الحظر.', 'Unblocked.') : T('اتحظر.', 'Blocked.'));
       }).catch(function (err) { toast(esc(friendlyError(err) || T('مش قادر أحدّث الحظر.', 'Could not update the block.'))); });
     });
+    /* the owner's switch in the header: one press opens the chat up, the next
+       closes it again on one fresh message. The document is the truth and the
+       button follows it, so the two can never disagree. */
+    var gateBtn = $('#dmGate');
+    if (gateBtn) gateBtn.addEventListener('click', function () {
+      var btn = this;
+      if (!isOwnerAccount() || !inOwnerChat()) return;
+      var uid = dmOtherUid();
+      if (!uid || !state.backend.setOwnerGate) return;
+      var openNow = !!(state.dm.gate && state.dm.gate.locked === false);
+      btn.disabled = true;
+      state.backend.setOwnerGate(uid, openNow).then(function () {
+        btn.disabled = false;
+        toast(openNow
+          ? T('قفلت الكتابة — مسموحله برسالة واحدة بس من دلوقتي.', 'Locked: one message from now on.')
+          : T('فتحتله الكتابة — يقدر يكتب براحته دلوقتي.', 'Open: they can write freely now.'));
+      }).catch(function (err) {
+        btn.disabled = false;
+        toast(esc(friendlyError(err) || T('مش قادر أغيّر الحالة. جرّب تاني.', 'Could not change it. Try again.')));
+      });
+    });
+
     $('#dmComposer').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var input = $('#dmInput');
       var text = input.value.trim();
       if (!text || !state.dm.convId) return;
-      if (!canDm()) return dmRefused();
+      /* the chat with the owner is its own door, not a private chat between two
+         members: it is a Free feature in his table, so the private permission
+         does not decide it. Every other thread still does. */
+      if (!inOwnerChat() && !canDm()) return dmRefused();
+      /* the gate is the server's answer, but the box says it first: a refusal
+         that only arrives as a toast after the words are gone is the dead
+         button he asked me not to build */
+      if (gateShut()) { toast(esc(gateLine())); return; }
       input.value = '';
       try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
       var burnDm = !!state.burnDm;
       if (burnDm) setBurnDm(false);
-      state.backend.sendDirect(state.dm.convId, state.dm.uid, { text: text, burn: burnDm }).catch(function (err) {
+      state.backend.sendDirect(state.dm.convId, dmOtherUid() || state.dm.uid, { text: text, burn: burnDm }).catch(function (err) {
         /* the words are put back in the box, so nothing he typed is lost */
         input.value = text;
         try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
         var blocked = err && String(err.code || '') === 'permission-denied';
+        /* the gate refusing is not the other person blocking: say which one */
+        if (inOwnerChat() && gateLocked()) { toast(esc(gateLine())); return; }
         toast(esc(ar()
           ? (blocked ? 'مش قادر يوصله: ممكن يكون عاملك بلوك.' : 'الرسالة ماتبعتتش. النص لسه في الخانة، جرّب تاني.')
           : (blocked ? 'This person has blocked you, so the message was not delivered.' : 'Could not send that message. Your text is back in the box.')));

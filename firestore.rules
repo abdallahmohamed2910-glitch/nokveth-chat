@@ -16,6 +16,14 @@ rules_version = '2';
 //        reply, no media, no whisper and no burn, and the create rule allows
 //        it the two keys `kind` and `greeted`. See the messages create rule
 //        below.
+//        The same version also carries the owner chat's gate: one message per
+//        turn until the owner opens it from that chat's header. One document
+//        per member at ownerGate/<uid> says locked or not and which turn it
+//        is, and the id of a gated message is 'g' + turn, so the database's
+//        own refusal to create a document twice is what makes one message one
+//        message. The member reads only his own; only the owner writes it.
+//        See gateAllows below, the ownerGate block, and the conversations
+//        create rules.
 //   v45  a guest account is a full chat with the owner and nothing else: he
 //        calls (voice and video), and sends stickers, pictures, video, files
 //        and voice notes inside that door, on the same rules as a member in
@@ -225,6 +233,32 @@ service cloud.firestore {
     /* a thread is open to a guest only when the owner is in it */
     function guestOk(members) {
       return !isGuest() || ownerUid() in members;
+    }
+
+    /* V58 - the owner chat's gate. One document per member at ownerGate/<uid>:
+       `locked` means one message per turn, `turn` is which turn it is. The
+       member only reads it, so his page can say why the box is shut; only the
+       owner writes it, from the chat header. The message rule below asks this,
+       which is what makes "one message" the server's answer and not the
+       page's. A missing document means the chat was never opened: one message,
+       and it has to be 'g0'. */
+    function gateAllows(uid, msgId) {
+      /* no document means this account has not opened the chat on a build that
+         keeps one. That is the one-build ramp: a page cached from build 188
+         sends no turn id, and refusing it would turn every message to the owner
+         into "this person has blocked you" for as long as the old page lives.
+         The page makes the document the moment the chat opens, so the gate is
+         real from that open on, and the next rules version can drop this
+         branch. */
+      return !exists(/databases/$(database)/documents/ownerGate/$(uid))
+        || get(/databases/$(database)/documents/ownerGate/$(uid)).data.get('locked', true) == false
+        || msgId == 'g' + string(get(/databases/$(database)/documents/ownerGate/$(uid)).data.get('turn', 0));
+    }
+    /* scheduling is not sending: while the gate is locked the waiting-message
+       path is closed too, or one message becomes ten */
+    function gateOpenFor(uid) {
+      return exists(/databases/$(database)/documents/ownerGate/$(uid))
+        && get(/databases/$(database)/documents/ownerGate/$(uid)).data.get('locked', true) == false;
     }
 
     function acct(uid) {
@@ -882,6 +916,11 @@ service cloud.firestore {
              'lastAt', 'lastText', 'lastAuthor', 'unread', 'reads'])
         && request.resource.data.members is list
         && request.resource.data.members.size() == 2
+        /* V58 - the chat with the owner is its own door. It is a Free feature
+           in the plans table, so it cannot sit behind the private-chat
+           permission a Pro plan carries: every member may open it. */
+        && (permOn('private') || isOwner() || isGuest()
+            || ownerUid() in request.resource.data.members)
         && request.auth.uid in request.resource.data.members
         /* I4 — the two names are the two members' own names, in the same
            order, so a thread cannot be dressed up as "from Nokveth" */
@@ -972,6 +1011,13 @@ service cloud.firestore {
           && (permOn('private') || isOwner() || isGuest())
           && guestOk(conv().members)
           && request.auth.uid in conv().members
+          /* V58 - the same door on the way in */
+          && (permOn('private') || isOwner() || isGuest() || ownerUid() in conv().members)
+          /* V58 - one message per turn in the chat with the owner until he
+             opens it. The id is the turn, and Firestore refuses a create on a
+             document that already exists, so a second message in the same turn
+             cannot be written at all. */
+          && (isOwner() || !(ownerUid() in conv().members) || gateAllows(request.auth.uid, dmId))
           && request.resource.data.keys().hasOnly(['uid', 'to', 'author', 'text', 'media',
                'forwardedFrom', 'createdAt', 'seen', 'burn', 'burnReaders', 'burnedBy'])
           && request.resource.data.uid == request.auth.uid
@@ -1372,6 +1418,44 @@ service cloud.firestore {
           && request.resource.data.text.size() <= 1000;
         allow update, delete: if isOwner();
       }
+    }
+
+    /* ---- the owner chat's gate (V58) --------------------------------------
+     * One document per member at ownerGate/<uid>. `locked` means one message
+     * per turn; unlocked means write freely. The member only reads his own, so
+     * his page can say why the box is shut; the owner reads all of them and is
+     * the only one who writes. Locking again bumps `turn`, which is exactly
+     * "one more message, counting from now".
+     */
+    match /ownerGate/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow list: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'locked', 'turn', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && uid != ownerUid()
+        && request.resource.data.locked is bool
+        && request.resource.data.turn is int
+        && request.resource.data.turn >= 0
+        && request.resource.data.turn <= 100000
+        && request.resource.data.updatedAt is int
+        /* the member makes his own, locked, on the first open; the owner may
+           make one for a member who has not opened the chat yet */
+        && ((request.auth.uid == uid
+              && request.resource.data.locked == true
+              && request.resource.data.turn == 0)
+            || isOwner());
+      allow update: if isOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked', 'turn', 'updatedAt'])
+        && request.resource.data.locked is bool
+        && request.resource.data.turn is int
+        && request.resource.data.updatedAt is int
+        /* locking again opens one fresh message; unlocking moves nothing */
+        && ((request.resource.data.locked == true
+              && request.resource.data.turn == resource.data.turn + 1)
+            || (request.resource.data.locked == false
+              && request.resource.data.turn == resource.data.turn));
+      allow delete: if isOwner();
     }
 
     // ---- announcements -----------------------------------------------------
@@ -2069,8 +2153,11 @@ service cloud.firestore {
       allow get, list: if signedIn() && (request.auth.uid in conv().members || isOwner());
       allow create: if signedIn()
         && planOr('schedule', 'pro')
-        && (permOn('private') || isOwner())
+        && (permOn('private') || isOwner() || ownerUid() in conv().members)
         && request.auth.uid in conv().members
+        /* V58 - a waiting message to the owner is a second message arriving
+           later, so while the gate is locked this path is shut as well */
+        && (isOwner() || !(ownerUid() in conv().members) || gateOpenFor(request.auth.uid))
         && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'at', 'createdAt', 'kind', 'convId', 'toUid'])
         && request.resource.data.fromUid == request.auth.uid
         && request.resource.data.fromName == myName()

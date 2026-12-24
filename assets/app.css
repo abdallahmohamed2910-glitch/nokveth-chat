@@ -242,3 +242,29 @@ body.pfb-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
    now and stays flush right, where the card already had it; the English
    interface never matches this rule. */
 [dir="rtl"] .room-intro p{unicode-bidi:plaintext;text-align:right}
+/* V58 - the owner chat's gate: one switch in his header and one line over the
+   member's box. Both say the state in words, because a control that only
+   changes colour is a control he has to remember. */
+.gate-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--text-2);font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.gate-btn .ic{width:15px;height:15px}
+.gate-btn .gate-unlock{display:none}
+.gate-btn.open .gate-lock{display:none}
+.gate-btn.open .gate-unlock{display:block}
+.gate-btn:hover{border-color:var(--text-2)}
+.gate-btn.open{color:#0f9d58;border-color:rgba(15,157,88,.45);background:rgba(15,157,88,.12)}
+.gate-btn[hidden]{display:none}
+/* the switch takes its width and the name column gives it up, with air between
+   them: the subtitle ends in an ellipsis a few pixels before the pill, never
+   under it. On a phone the pill keeps the padlock and drops the word, which is
+   what leaves the name room to read. */
+#dmView .head-actions{flex:none}
+#dmView .head-info{overflow:hidden}
+#dmView .chat-head{gap:10px}
+.gate-btn:disabled{opacity:.55;cursor:default}
+.dm-gate-note{width:100%;max-width:calc(var(--col) + 40px);margin:0 auto;padding:14px 20px calc(18px + env(safe-area-inset-bottom));font-size:12.5px;line-height:1.8;color:var(--accent);text-align:center;border-top:1px solid var(--line-soft)}
+.dm-gate-note[hidden]{display:none}
+@media (max-width:430px){
+  .gate-btn{padding:0 7px;height:30px;gap:4px;font-size:10.5px}
+  .gate-btn .ic{width:13px;height:13px}
+  .dm-gate-note{padding:12px 14px calc(14px + env(safe-area-inset-bottom));font-size:12px}
+}
