@@ -11152,6 +11152,64 @@
     });
   }
 
+  /* ---- the one-button composer, at the scope both of its users can see ----
+     Empty box: the send button records - hold it and it records a voice note,
+     tap it and it becomes the camera. Box with text or an attachment: it sends,
+     and a hold opens the modes menu. The box decides, and a press keeps the
+     meaning it started with, so nothing changes under a finger that is already
+     down.
+
+     This cluster used to live inside wireStaticHandlers(), and the recorder
+     could not reach it: startRecording threw ReferenceError the moment a
+     recording began, the counter never moved, and the drag to cancel was never
+     wired. A function declaration belongs to the function it is written in, so
+     the fix is to give the cluster to the controller itself, above both users.
+     Nothing here reads anything from inside wireStaticHandlers: it uses $,
+     state, T, recLocked and recRunning, all of which are already out here. */
+  var sendVideoMode = false;
+  var sendPress = null;   /* the press in progress */
+  var sendLast = null;    /* the press that just ended, until its click arrives */
+
+  var SEND_ICON_SEND = '<svg data-nk-mode="send" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M3 3.4 20.4 12 3 20.6 7.9 12z M7.9 12 3.6 11.4 3.6 12.6z"/></svg>';
+  var SEND_ICON_MIC = '<svg data-nk-mode="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:none"><rect x="9" y="3" width="6" height="11" rx="3" fill="none"/><path d="M5 11a7 7 0 0 0 14 0" fill="none"/><path d="M12 18v3" fill="none"/></svg>';
+  /* the stylesheet mirrors every svg inside the send button for RTL, because the
+     send arrow has to point the other way. A microphone and a camera are not
+     arrows: both say transform:none, which replaces that rule, and stay as drawn */
+  var SEND_ICON_CAM = '<svg data-nk-mode="cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:none"><rect x="2.5" y="6" width="13" height="12" rx="2.5" fill="none"/><path d="M15.5 11l6-3.5v9L15.5 13z" fill="none"/></svg>';
+
+  function sendHasContent() {
+    var input = $('#input');
+    return !!((input && input.value.trim()) || state.pendingMedia);
+  }
+
+  function sendModeNow() {
+    /* a running recording is sent by this button, whatever the box holds */
+    if (recLocked || recRunning()) return 'send';
+    if (sendHasContent()) { sendVideoMode = false; return 'send'; }
+    return sendVideoMode ? 'cam' : 'mic';
+  }
+
+  function paintSendMode() {
+    var btn = $('#sendBtn');
+    if (!btn) return;
+    var mode = sendModeNow();
+    /* a finger that is already down keeps the meaning it started with - unless
+       the microphone has opened since it went down, and the button is the send */
+    if (sendPress && !recRunning()) mode = sendPress.mode;
+    /* composer.js rewrites this button's HTML when it loads, so the check is on
+       what is drawn, not only on what was drawn last time */
+    if (btn.__nkMode === mode && btn.querySelector('svg[data-nk-mode="' + mode + '"]')) return;
+    btn.__nkMode = mode;
+    btn.innerHTML = mode === 'send' ? SEND_ICON_SEND : (mode === 'cam' ? SEND_ICON_CAM : SEND_ICON_MIC);
+    var label = mode === 'send'
+      ? T('إرسال', 'Send')
+      : (mode === 'cam'
+        ? T('دوس للكاميرا · دوس مطول وسجّل', 'Tap for the camera, hold to record')
+        : T('دوس للصوت · دوس مطول وسجّل', 'Tap for voice, hold to record'));
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  }
+
   function wireStaticHandlers() {
     wireRefusalNotes();
     if ($('#dmOlderBtn')) $('#dmOlderBtn').addEventListener('click', loadOlderDm);
@@ -11538,54 +11596,6 @@
      menu. It is gone with the menu entry: compression is automatic, so there is
      nothing left to set. */
 
-  /* ---------------- one button that changes meaning ---------------- */
-  /* Empty box: the send button records - hold it and it records a voice note, tap
-     it and it becomes the camera. Box with text or an attachment: it sends, and a
-     hold opens the modes menu. The box decides, and a press keeps the meaning it
-     started with, so nothing changes under a finger that is already down. */
-  var sendVideoMode = false;
-  var sendPress = null;   /* the press in progress */
-  var sendLast = null;    /* the press that just ended, until its click arrives */
-
-  var SEND_ICON_SEND = '<svg data-nk-mode="send" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M3 3.4 20.4 12 3 20.6 7.9 12z M7.9 12 3.6 11.4 3.6 12.6z"/></svg>';
-  var SEND_ICON_MIC = '<svg data-nk-mode="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:none"><rect x="9" y="3" width="6" height="11" rx="3" fill="none"/><path d="M5 11a7 7 0 0 0 14 0" fill="none"/><path d="M12 18v3" fill="none"/></svg>';
-  /* the stylesheet mirrors every svg inside the send button for RTL, because the
-     send arrow has to point the other way. A microphone and a camera are not
-     arrows: both say transform:none, which replaces that rule, and stay as drawn */
-  var SEND_ICON_CAM = '<svg data-nk-mode="cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:none"><rect x="2.5" y="6" width="13" height="12" rx="2.5" fill="none"/><path d="M15.5 11l6-3.5v9L15.5 13z" fill="none"/></svg>';
-
-  function sendHasContent() {
-    var input = $('#input');
-    return !!((input && input.value.trim()) || state.pendingMedia);
-  }
-
-  function sendModeNow() {
-    /* a running recording is sent by this button, whatever the box holds */
-    if (recLocked || recRunning()) return 'send';
-    if (sendHasContent()) { sendVideoMode = false; return 'send'; }
-    return sendVideoMode ? 'cam' : 'mic';
-  }
-
-  function paintSendMode() {
-    var btn = $('#sendBtn');
-    if (!btn) return;
-    var mode = sendModeNow();
-    /* a finger that is already down keeps the meaning it started with - unless
-       the microphone has opened since it went down, and the button is the send */
-    if (sendPress && !recRunning()) mode = sendPress.mode;
-    /* composer.js rewrites this button's HTML when it loads, so the check is on
-       what is drawn, not only on what was drawn last time */
-    if (btn.__nkMode === mode && btn.querySelector('svg[data-nk-mode="' + mode + '"]')) return;
-    btn.__nkMode = mode;
-    btn.innerHTML = mode === 'send' ? SEND_ICON_SEND : (mode === 'cam' ? SEND_ICON_CAM : SEND_ICON_MIC);
-    var label = mode === 'send'
-      ? T('إرسال', 'Send')
-      : (mode === 'cam'
-        ? T('دوس للكاميرا · دوس مطول وسجّل', 'Tap for the camera, hold to record')
-        : T('دوس للصوت · دوس مطول وسجّل', 'Tap for voice, hold to record'));
-    btn.setAttribute('aria-label', label);
-    btn.setAttribute('title', label);
-  }
 
   function sendPressBegin(ev) {
     if (ev.button !== undefined && ev.button > 0) return;
