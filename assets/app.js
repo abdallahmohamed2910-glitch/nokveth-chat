@@ -5312,6 +5312,7 @@
     ['الأعضاء', 'كل حساب وأزراره: سويتشات، خطة، شيل'],
     ['الخطط', 'Free و Pro و Pro Max: الاسم والسعر والإخفاء'],
     ['خلي سعر pro بكذا 150', 'تعديل سعر خطة'],
+    ['اعلن …', 'إعلان لكل الناس، بينزل كارت في الروم'],
     ['الأرقام', 'الحسابات، الأونلاين، رسايل الروم'],
     ['التسجيلات', 'تسجيلات المكالمات'],
     ['باك اب', 'كل حاجة في أربع ملفات'],
@@ -6125,6 +6126,29 @@
     });
   }
 
+  /* the announcement the dashboard used to send: the same row in the same
+     collection, and the room draws its own card from it */
+  function sysAnnounce(text) {
+    var body = String(text || '').trim();
+    if (!body) {
+      sysPush(sysSay(T('اكتب الإعلان بعد الأمر: «اعلن …».', 'Write the announcement after the command: «اعلن …».')));
+      return;
+    }
+    if (!state.backend.sendAnnouncement) {
+      sysPush(sysSay(T('الإعلان مش متاح دلوقتي.', 'Announcements are not available just now.')));
+      return;
+    }
+    state.backend.sendAnnouncement(body).then(function () {
+      sysPush(sysCard({
+        label: T('اتنشر', 'Sent'),
+        text: body,
+        note: T('الكارت نزل في الروم لكل الناس، ومش رسالة من حسابك.', 'The card is in the room for everybody, and it is not a message from your account.')
+      }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
   function sysHandle(raw) {
     var text = String(raw == null ? '' : raw).trim();
     if (!text) return;
@@ -6149,6 +6173,8 @@
     }
     if (sysHas(f, 'الاعضاء')) { sysMembersScreen(); return; }
     if (sysHas(f, 'الخطط')) { sysPlansScreen(); return; }
+    if (sysHas(f, 'اعلن')) { sysAnnounce(sysRest(f, 'اعلن')); return; }
+    if (sysHas(f, 'اعلان')) { sysAnnounce(sysRest(f, 'اعلان')); return; }
     if (sysHas(f, 'الارقام') || sysHas(f, 'ارقام')) { sysNumbers(); return; }
     if (sysHas(f, 'التسجيلات') || sysHas(f, 'تسجيلات')) { sysRecordingsScreen(); return; }
     if (sysHas(f, 'باك اب') || sysHas(f, 'باكاب') || sysHas(f, 'نسخه احتياطيه')) { sysBackup(); return; }
