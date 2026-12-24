@@ -12394,14 +12394,30 @@
 
   /* draw the clip into a canvas of the sticker's size and record that canvas
      from start to end. No audio element is ever connected, so the result is
-     silent without having to strip a track afterwards. */
-  function encodeVideoSticker(video, start, end, mime, onProgress) {
+     silent without having to strip a track afterwards.
+     `crop` is the rectangle he framed, as fractions of the frame; every frame
+     is cut to it before anything is scaled, so what leaves the canvas is only
+     what was inside his rectangle, at his aspect, long side 512. */
+  function encodeVideoSticker(video, start, end, mime, onProgress, crop) {
     return new Promise(function (resolve, reject) {
       var w = video.videoWidth, h = video.videoHeight;
       if (!w || !h) return reject(new Error('That clip did not load.'));
-      var scale = VIDEO_STICKER_SIDE / Math.max(w, h);
-      var cw = Math.max(2, Math.round(w * scale) & ~1);
-      var ch = Math.max(2, Math.round(h * scale) & ~1);
+      var sx = 0, sy = 0, sw = w, sh = h;
+      if (crop) {
+        var cx = Math.min(Math.max(Number(crop.x) || 0, 0), 1);
+        var cy = Math.min(Math.max(Number(crop.y) || 0, 0), 1);
+        var cwn = Math.min(Math.max(Number(crop.w) || 0, 0.02), 1 - cx);
+        var chn = Math.min(Math.max(Number(crop.h) || 0, 0.02), 1 - cy);
+        sx = Math.round(cx * w);
+        sy = Math.round(cy * h);
+        sw = Math.max(2, Math.round(cwn * w));
+        sh = Math.max(2, Math.round(chn * h));
+        if (sx + sw > w) sw = w - sx;
+        if (sy + sh > h) sh = h - sy;
+      }
+      var scale = VIDEO_STICKER_SIDE / Math.max(sw, sh);
+      var cw = Math.max(2, Math.round(sw * scale) & ~1);
+      var ch = Math.max(2, Math.round(sh * scale) & ~1);
       var canvas = document.createElement('canvas');
       canvas.width = cw;
       canvas.height = ch;
@@ -12435,7 +12451,7 @@
       function draw() {
         if (done) return;
         if (video.currentTime >= stopAt || video.ended) { try { rec.stop(); } catch (e) {} return; }
-        try { ctx.drawImage(video, 0, 0, cw, ch); } catch (e) {}
+        try { ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch); } catch (e) {}
         if (onProgress) onProgress(Math.min(1, (video.currentTime - start) / (stopAt - start)));
       }
 
@@ -12483,7 +12499,20 @@
       '<div class="modal-head"><h3>' + T('ستيكر فيديو', 'Video sticker') + '</h3>' +
         '<button class="icon-btn" id="vsClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
-        '<div class="vs-preview"><video id="vsVideo" muted playsinline preload="metadata" src="' + esc(url) + '"></video></div>' +
+        '<div class="vs-preview" id="vsPreview">' +
+          '<video id="vsVideo" muted playsinline autoplay loop preload="metadata" src="' + esc(url) + '"></video>' +
+          /* the frame he drags: it is drawn over the clip, and everything
+             outside it is dimmed, so what he sees inside it is what the
+             sticker will show for the whole clip */
+          '<div class="vs-crop" id="vsCrop">' +
+            '<span class="vs-grip" data-g="nw"></span><span class="vs-grip" data-g="n"></span>' +
+            '<span class="vs-grip" data-g="ne"></span><span class="vs-grip" data-g="e"></span>' +
+            '<span class="vs-grip" data-g="se"></span><span class="vs-grip" data-g="s"></span>' +
+            '<span class="vs-grip" data-g="sw"></span><span class="vs-grip" data-g="w"></span>' +
+          '</div>' +
+        '</div>' +
+        '<p class="hint">' + T('اسحب الإطار على الحتة اللي عايزها تظهر، وكبّره من الأركان لو حابب.',
+          'Drag the frame over the part you want to keep, and pull a corner to make it bigger.') + '</p>' +
         '<p class="hint">' + T('أول ١٠ ثواني من الفيديو، من غير صوت، وتلف لوحدها.',
           'The first ten seconds, silent, and it loops on its own.') + '</p>' +
         '<div class="field"><label for="vsStart">' + T('يبدأ من ', 'Starts at ') +
@@ -12512,9 +12541,82 @@
     $('#vsCancel').addEventListener('click', close);
     $('#vsScrim').addEventListener('click', function (ev) { if (ev.target.id === 'vsScrim') close(); });
 
+    /* ---- framing ----
+       The rectangle lives in fractions of the frame, so the same numbers hold
+       at whatever size the preview is drawn, and the encoder turns them into
+       pixels of the video itself. Every frame is cut to it, so what moves into
+       the rectangle as the clip plays is what he sees. */
+    var crop = { x: 0, y: 0, w: 1, h: 1 };
+    var preview = $('#vsPreview');
+    var cropEl = $('#vsCrop');
+    function placeCrop() {
+      if (!cropEl) return;
+      cropEl.style.left = (crop.x * 100) + '%';
+      cropEl.style.top = (crop.y * 100) + '%';
+      cropEl.style.width = (crop.w * 100) + '%';
+      cropEl.style.height = (crop.h * 100) + '%';
+    }
+    function clampCrop() {
+      var MIN = 0.08;
+      crop.w = Math.min(Math.max(crop.w, MIN), 1);
+      crop.h = Math.min(Math.max(crop.h, MIN), 1);
+      crop.x = Math.min(Math.max(crop.x, 0), 1 - crop.w);
+      crop.y = Math.min(Math.max(crop.y, 0), 1 - crop.h);
+    }
+    (function wireCrop() {
+      if (!preview || !cropEl) return;
+      var drag = null;
+      function frac(ev) {
+        var r = preview.getBoundingClientRect();
+        return {
+          x: (ev.clientX - r.left) / Math.max(1, r.width),
+          y: (ev.clientY - r.top) / Math.max(1, r.height)
+        };
+      }
+      preview.addEventListener('pointerdown', function (ev) {
+        var grip = (ev.target && ev.target.getAttribute) ? ev.target.getAttribute('data-g') : null;
+        if (!grip && ev.target !== cropEl) return;
+        ev.preventDefault();
+        var p = frac(ev);
+        drag = { g: grip || 'move', px: p.x, py: p.y, box: { x: crop.x, y: crop.y, w: crop.w, h: crop.h } };
+        try { preview.setPointerCapture(ev.pointerId); } catch (e) {}
+      });
+      preview.addEventListener('pointermove', function (ev) {
+        if (!drag) return;
+        var p = frac(ev);
+        var dx = p.x - drag.px, dy = p.y - drag.py;
+        var b = drag.box, g = drag.g;
+        if (g === 'move') {
+          crop.x = b.x + dx;
+          crop.y = b.y + dy;
+        } else {
+          if (g.indexOf('w') !== -1) { crop.x = b.x + dx; crop.w = b.w - dx; }
+          if (g.indexOf('e') !== -1) { crop.w = b.w + dx; }
+          if (g.indexOf('n') !== -1) { crop.y = b.y + dy; crop.h = b.h - dy; }
+          if (g.indexOf('s') !== -1) { crop.h = b.h + dy; }
+        }
+        clampCrop();
+        placeCrop();
+      });
+      function endDrag() { drag = null; }
+      preview.addEventListener('pointerup', endDrag);
+      preview.addEventListener('pointercancel', endDrag);
+    })();
+
     video.addEventListener('loadedmetadata', function () {
       var dur = isFinite(video.duration) ? video.duration : 0;
       var slider = $('#vsStart');
+      /* the box takes the clip's shape, so nothing is stretched and the frame
+         sits on the picture and not on a letterbox */
+      if (preview && video.videoWidth && video.videoHeight) {
+        preview.style.aspectRatio = video.videoWidth + ' / ' + video.videoHeight;
+        var maxH = Math.min(Math.round(window.innerHeight * 0.42), 320);
+        var wantH = preview.clientWidth / (video.videoWidth / video.videoHeight);
+        if (wantH > maxH) preview.style.width = Math.round(maxH * (video.videoWidth / video.videoHeight)) + 'px';
+      }
+      placeCrop();
+      var play = video.play();
+      if (play && play.catch) play.catch(function () {});
       if (!slider) return;
       slider.max = String(Math.max(0, dur - 0.2));
       slider.addEventListener('input', function () {
@@ -12539,7 +12641,7 @@
       var end = Math.min(start + VIDEO_STICKER_MAX, isFinite(video.duration) ? video.duration : start + VIDEO_STICKER_MAX);
       encodeVideoSticker(video, start, end, mime, function (p) {
         btn.textContent = T('بيتعمل… ', 'Making it… ') + Math.round(p * 100) + '%';
-      }).then(function (blob) {
+      }, crop).then(function (blob) {
         return state.backend.addSticker({
           name: name, shared: !!(scope && scope.value === 'shared'), blob: blob, type: blob.type
         });

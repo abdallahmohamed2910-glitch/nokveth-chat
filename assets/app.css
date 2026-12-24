@@ -500,6 +500,24 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
    row and the red button beside it is the send. The bar stops being an overlay
    here, so it sits in the row instead of floating over what is left. app.js
    puts rec-on on the composer for exactly as long as the recording lasts. */
+/* the video sticker sheet's preview. There was no rule for it at all, so a
+   16:9 clip was stretched to the height of the sheet and the dialog looked
+   broken before anything was touched. The box takes the clip's own shape (set
+   from the clip's dimensions when it loads) and the frame he drags sits on the
+   picture, not on a letterbox. */
+.vs-preview{position:relative;width:100%;max-width:100%;margin:0 auto 10px;background:#000;border-radius:12px;overflow:hidden;line-height:0;touch-action:none}
+.vs-preview video{display:block;width:100%;height:100%;object-fit:contain}
+.vs-crop{position:absolute;box-sizing:border-box;border:2px solid var(--accent);box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move;touch-action:none}
+.vs-grip{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;background:var(--accent);border:2px solid #fff;border-radius:50%;box-sizing:border-box;touch-action:none}
+.vs-grip[data-g="nw"]{left:0;top:0;cursor:nwse-resize}
+.vs-grip[data-g="n"]{left:50%;top:0;cursor:ns-resize}
+.vs-grip[data-g="ne"]{left:100%;top:0;cursor:nesw-resize}
+.vs-grip[data-g="e"]{left:100%;top:50%;cursor:ew-resize}
+.vs-grip[data-g="se"]{left:100%;top:100%;cursor:nwse-resize}
+.vs-grip[data-g="s"]{left:50%;top:100%;cursor:ns-resize}
+.vs-grip[data-g="sw"]{left:0;top:100%;cursor:nesw-resize}
+.vs-grip[data-g="w"]{left:0;top:50%;cursor:ew-resize}
+
 .composer.rec-on > *:not(#sendBtn):not(#recording){display:none}
 /* the red button keeps the edge it has when the box is empty. In the row it
    is the last visible child, so it sits at the end of the line; the moment
