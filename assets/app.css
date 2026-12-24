@@ -480,6 +480,8 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .song-list{display:flex;flex-direction:column;gap:6px}
 .song-row{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line-soft);border-radius:12px;background:var(--panel)}
 .song-row.now{border-color:var(--accent)}
+.song-row.dragging{position:relative;z-index:2;background:var(--panel-2);box-shadow:0 10px 24px rgba(0,0,0,.45)}
+.song-grip{color:var(--text-3);font-size:11px;letter-spacing:-2px;flex:none;cursor:grab;touch-action:none;padding:0 2px}
 .song-row-play{width:26px;height:26px;border-radius:99px;border:1px solid var(--line);color:var(--text);font-size:9px;flex:none;display:grid;place-items:center;background:transparent;padding:0}
 .song-row.now .song-row-play{background:var(--accent);border-color:var(--accent);color:#fff}
 .song-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}

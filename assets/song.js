@@ -62,6 +62,9 @@
     main: null,              /* the player that is heard */
     pre: null,               /* the hidden one holding the next track */
     api: null,
+    ready: false,            /* the player that is heard has reported ready */
+    pending: null,           /* a load that arrived before it was ready */
+    dragging: false,         /* a finger is moving a row: do not redraw the list */
     video: '',               /* the video id in the main player */
     playing: false,          /* what the main player is really doing */
     hear: false,             /* this device is making sound */
@@ -73,7 +76,8 @@
     preFor: '',              /* the id cued in the preload player */
     kick: 0,                 /* a nudge to start the player again */
     quiet: '',               /* one line about a track that will not play */
-    failed: '',              /* the id that would not play, given up on once */
+    failed: {},              /* the ids that would not play, given up on once each */
+    retried: '',             /* the id an error already moved the site past */
     lastBy: ''
   };
 
@@ -251,9 +255,10 @@
     var p = parts(doc);
     var dur = num(doc.dur);
     var here = pos(doc);
-    var rows = (st.tracks || []).map(function (it) {
+    var rows = (st.tracks || []).map(function (it, i) {
       var on = it.videoId === doc.videoId;
-      return '<li class="song-row' + (on ? ' now' : '') + '" data-v="' + esc(it.videoId) + '">' +
+      return '<li class="song-row' + (on ? ' now' : '') + '" data-v="' + esc(it.videoId) + '" data-i="' + i + '">' +
+        '<span class="song-grip" aria-hidden="true">⋮⋮</span>' +
         '<button type="button" class="song-row-play" data-play="1" aria-label="' + esc(T('شغّل للكل', 'Play for everyone')) + '">' + (on && doc.playing ? '❚❚' : '▶') + '</button>' +
         '<span class="song-row-name">' + esc(it.title || T('أغنية من الألبوم', 'A song from the album')) + '</span>' +
         '<button type="button" class="song-row-del" data-del="1" aria-label="' + esc(T('شيل من الألبوم', 'Remove from the album')) + '">✕</button>' +
@@ -281,13 +286,13 @@
                 '<button type="button" class="song-big' + (doc.playing ? ' on' : '') + '" id="songSheetPlay">' + (doc.playing ? '❚❚ ' + T('وقّف للكل', 'Stop for everyone') : '▶ ' + T('شغّل للكل', 'Play for everyone')) + '</button>' +
                 '<button type="button" class="song-big ghost" id="songSheetMute">' + (st.hear && !st.muted ? '🔊 ' + T('اسكت عندي', 'Silence here') : '🔇 ' + T('اسمع هنا', 'Hear it here')) + '</button>' +
               '</div>' +
+              (st.quiet ? '<p class="song-hint warn">' + esc(st.quiet) + '</p>' : '') +
               '<p class="song-hint">' + esc(T('التشغيل والوقف لكل الناس. الصوت عندك لوحدك.', 'Play and stop are for everyone. The sound is yours alone.')) + '</p>'
             : '<p class="song-empty">' + esc(T('لسه مفيش أغنية. اختار واحدة من تحت.', 'No song yet. Pick one below.')) + '</p>') +
           chips +
           '<ul class="song-list" id="songList">' + (rows || '<li class="song-empty">' + esc(T('الألبوم فاضي. حط لينك أغنية تحت.', 'The album is empty. Paste a song link below.')) + '</li>') + '</ul>' +
           '<div class="song-add"><input type="url" id="songLink" inputmode="url" autocomplete="off" placeholder="' + esc(T('حط لينك أغنية من يوتيوب', 'Paste a YouTube song link')) + '">' +
             '<button type="button" class="song-add-btn" id="songAdd">' + esc(T('ضيف', 'Add')) + '</button></div>' +
-          (st.quiet ? '<p class="song-hint warn">' + esc(st.quiet) + '</p>' : '') +
         '</div></div></div>';
     r.hidden = false;
     wireSheet();
@@ -312,13 +317,7 @@
       });
     });
     var list = document.getElementById('songList');
-    if (list) list.addEventListener('click', function (ev) {
-      var row = ev.target.closest ? ev.target.closest('[data-v]') : null;
-      if (!row) return;
-      var v = row.getAttribute('data-v');
-      if (ev.target.closest('[data-play]')) { playTrack(v, true); return; }
-      if (ev.target.closest('[data-del]')) { removeTrack(v); return; }
-    });
+    if (list) wireList(list);
     var add = document.getElementById('songAdd');
     var link = document.getElementById('songLink');
     function doAdd() {
@@ -330,6 +329,121 @@
     }
     if (add) add.addEventListener('click', doAdd);
     if (link) link.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); doAdd(); } });
+  }
+
+  /* ---- the order --------------------------------------------------------
+   * The list is the album's own list, so there is one order and everyone hears
+   * the same one: the order of the rows is the play order, and the end of the
+   * list wraps to the first song. A move writes one rank on one song - the same
+   * base-62 rank the album writes - so two people dragging at the same moment
+   * change two different documents and neither can throw away the other's
+   * list. A collision is broken by when the song was added and then by its
+   * document id, so every screen still shows the same order. */
+  var DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  var MID = 31;
+
+  function midRank(a, b) {
+    a = String(a || ''); b = String(b || '');
+    var out = '', i = 0;
+    while (i < 60) {
+      var da = i < a.length ? DIGITS.indexOf(a.charAt(i)) : -1;
+      var db = i < b.length ? DIGITS.indexOf(b.charAt(i)) : DIGITS.length;
+      if (db - da > 1) return out + DIGITS.charAt((da + db) >> 1);
+      if (da < 0) {
+        if (db === DIGITS.length) return '';
+        if (db === 0) { out += DIGITS.charAt(0); i++; continue; }
+        return out + DIGITS.charAt(0);
+      }
+      if (db === DIGITS.length) return '';
+      out += DIGITS.charAt(da);
+      i++;
+    }
+    return '';
+  }
+  function rankBelow(b) {
+    b = String(b || '');
+    if (!b) return DIGITS.charAt(MID);
+    var i = b.length - 1;
+    while (i >= 0 && b.charAt(i) === DIGITS.charAt(0)) i--;
+    if (i < 0) return b.length > 1 ? b.slice(0, -1) : '';
+    return b.slice(0, i) + DIGITS.charAt(0);
+  }
+  function rankAfter(a) {
+    a = String(a || '');
+    if (!a) return DIGITS.charAt(MID);
+    var i = a.length - 1, d = DIGITS.indexOf(a.charAt(i));
+    if (d < DIGITS.length - 1) return a.slice(0, i) + DIGITS.charAt(d + 1);
+    return a + DIGITS.charAt(MID);
+  }
+  function rankAt(list, index) {
+    if (!list.length) return DIGITS.charAt(MID);
+    if (index <= 0) return rankBelow(list[0].rank);
+    if (index >= list.length) return rankAfter(list[list.length - 1].rank);
+    return midRank(list[index - 1].rank, list[index].rank);
+  }
+
+  function moveTrack(from, to) {
+    var b = backend();
+    var albumId = currentAlbumId();
+    var list = (st.tracks || []).slice();
+    if (!b || !b.updateAlbumItem || !albumId) return;
+    if (from < 0 || from >= list.length) return;
+    var moved = list[from];
+    var without = list.filter(function (_, i) { return i !== from; });
+    if (to < 0) to = 0;
+    if (to > without.length) to = without.length;
+    var rank = rankAt(without, to);
+    if (!rank) return;
+    b.updateAlbumItem(albumId, moved.id, { rank: rank }).catch(function (err) { refused(err); });
+  }
+
+  function wireList(list) {
+    var drag = null;
+    /* the row's own buttons still answer: a delete and the little play arrow */
+    list.addEventListener('click', function (ev) {
+      var row = ev.target.closest ? ev.target.closest('[data-v]') : null;
+      if (!row) return;
+      if (ev.target.closest('[data-del]')) { removeTrack(row.getAttribute('data-v')); return; }
+      if (ev.target.closest('[data-play]')) { playTrack(row.getAttribute('data-v'), true); }
+    });
+    list.addEventListener('pointerdown', function (ev) {
+      if (ev.target.closest('button')) return;
+      var row = ev.target.closest('[data-i]');
+      if (!row) return;
+      drag = { row: row, y: ev.clientY, moved: false, from: Number(row.getAttribute('data-i')) };
+      try { row.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    list.addEventListener('pointermove', function (ev) {
+      if (!drag) return;
+      if (!drag.moved && Math.abs(ev.clientY - drag.y) < 7) return;
+      if (!drag.moved) { drag.moved = true; st.dragging = true; drag.row.classList.add('dragging'); }
+      drag.row.style.transform = 'translateY(' + (ev.clientY - drag.y) + 'px)';
+      var rows = Array.prototype.slice.call(list.querySelectorAll('[data-i]'));
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i] === drag.row) continue;
+        var box = rows[i].getBoundingClientRect();
+        if (ev.clientY >= box.top && ev.clientY <= box.bottom) {
+          if (ev.clientY > box.top + box.height / 2) list.insertBefore(drag.row, rows[i].nextSibling);
+          else list.insertBefore(drag.row, rows[i]);
+          break;
+        }
+      }
+    });
+    var end = function () {
+      if (!drag) return;
+      var d = drag;
+      drag = null;
+      st.dragging = false;
+      d.row.classList.remove('dragging');
+      d.row.style.transform = '';
+      if (!d.moved) { playTrack(d.row.getAttribute('data-v'), true); return; }
+      var rows = Array.prototype.slice.call(list.querySelectorAll('[data-i]'));
+      var to = rows.indexOf(d.row);
+      if (to > -1 && to !== d.from) moveTrack(d.from, to);
+      else renderSheet();
+    };
+    list.addEventListener('pointerup', end);
+    list.addEventListener('pointercancel', end);
   }
 
   /* the sheet's own clock: the strip is a line, this is where a person watches
@@ -410,8 +524,13 @@
         },
         events: {
           onReady: function () {
-            if (which === 'main') { st.main = p; }
-            else { st.pre = p; }
+            if (which === 'main') {
+              st.main = p;
+              st.ready = true;
+              var held = st.pending;
+              st.pending = null;
+              if (held) load(held.doc, held.at, held.play);
+            } else { st.pre = p; }
           },
           onStateChange: function (ev) { onState(which, ev && ev.data); },
           onError: function (ev) { onError(which, ev && ev.data); }
@@ -458,9 +577,15 @@
        writing the document each time - and this site's Firestore quota is
        already the thing that takes it down. */
     var bad = String((st.doc && st.doc.videoId) || '');
-    if (!bad || st.failed === bad) return;
-    st.failed = bad;
-    if ((st.tracks || []).length <= 1) return;
+    if (!bad) return;
+    st.failed[bad] = true;
+    var all = (st.tracks || []).map(function (t) { return t.videoId; });
+    var dead = all.length && all.every(function (v) { return st.failed[v]; });
+    /* every song in the album refusing to play: the honest end state is a
+       stopped document, never a clock running over silence */
+    if (dead || all.length <= 1) { setTimeout(function () { stopAll(); }, 800); return; }
+    if (st.retried === bad) { setTimeout(function () { stopAll(); }, 800); return; }
+    st.retried = bad;
     setTimeout(function () { advance('error'); }, 1200);
   }
 
@@ -488,7 +613,12 @@
       makePlayer('songPlayerA', 'main').then(function () { load(doc, start, andPlay); });
       return;
     }
+    /* a command sent to a player that has not reported ready is answered with
+       error 2, "that link is not right", which is a lie about a link that is
+       fine: the load waits for the player instead */
+    if (!st.ready) { st.pending = { doc: doc, at: start, play: andPlay }; return; }
     st.video = id;
+    st.quiet = '';
     try {
       if (andPlay) st.main.loadVideoById({ videoId: id, startSeconds: start });
       else { st.main.cueVideoById({ videoId: id, startSeconds: start }); st.playing = false; }
@@ -783,7 +913,11 @@
     if (num(doc.dur) && Math.abs(num(doc.dur) - d) < 1.5) return;
     var b = backend();
     if (!b || !b.songDur) return;
-    b.songDur(String(doc.videoId), ms(doc.startedAt), Math.round(d)).catch(function () {});
+    /* the length is a fact about the track, so the write is guarded on the
+       track and nothing else: guarding it on the start instant as well refused
+       every write that came a moment after the document's own stamp, which is
+       exactly when the player learns the length */
+    b.songDur(String(doc.videoId), Math.round(d)).catch(function () {});
   }
 
   /* ---- adding and removing songs ----------------------------------------
@@ -855,7 +989,7 @@
       var want = String(doc.albumId || st.albumId || (st.albums[0] && st.albums[0].id) || '');
       if (want && want !== st.albumId) { st.albumId = want; subscribeItems(want); }
       else if (!want && st.albumId) { st.albumId = ''; subscribeItems(''); }
-      if (st.sheet) renderSheet();
+      if (st.sheet && !st.dragging) renderSheet();
     });
   }
 
@@ -874,7 +1008,7 @@
       });
       /* the strip's name may have been waiting for this list */
       paint();
-      if (st.sheet) renderSheet();
+      if (st.sheet && !st.dragging) renderSheet();
       var doc = st.doc;
       if (doc && doc.videoId) preload(doc);
     });
@@ -884,9 +1018,24 @@
   function tick() {
     if (!st.doc || !st.doc.videoId) { paint(); return; }
     var doc = st.doc;
-    /* everybody asleep at the end of a track: any screen that sees the site
-       past the end moves it on, guarded, so the song never hangs */
-    if (doc.playing && num(doc.dur) && posRaw(doc) > num(doc.dur) + 2) { advance('stale'); return; }
+    /* the length is written from the player, and a write that lost a race is
+       tried again here every second instead of once at the moment the track
+       loaded: a track whose length never reached the document could never end,
+       which is a clock that runs to four minutes on a two minute song */
+    if (doc.playing && !num(doc.dur)) noteDuration();
+    /* the end of a track, whichever length is known: the document's, or the one
+       this screen's own player measured. Without the second, a document still
+       carrying dur 0 could never be past its end, so nothing ever advanced. */
+    var len = num(doc.dur) || localDur();
+    if (doc.playing && len && posRaw(doc) > len + 2) {
+      /* only a screen whose own player is at the end may move the site on: the
+         position above is measured with this device's clock, and a device a
+         minute fast would otherwise end everybody's song a minute early. A
+         screen that woke from sleep has already been put back on the document's
+         second by the seek below, so it reaches this with the player at the end */
+      var at = localPos();
+      if (at != null && at > len - 3) { advance('stale'); return; }
+    }
     /* the site is playing and this device was told to hear it, but the player
        is not running: nudge it, and say so if it keeps refusing */
     if (doc.playing && st.hear && !st.muted && st.main) {

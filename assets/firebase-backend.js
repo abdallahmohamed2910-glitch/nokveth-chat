@@ -408,7 +408,7 @@
 
   /* the length of the track, written once by the first screen that measured
      it, guarded the same way so it can never land on a different song */
-  FirebaseBackend.prototype.songDur = function (expectedVideoId, expectedStartMs, dur) {
+  FirebaseBackend.prototype.songDur = function (expectedVideoId, dur) {
     var fs = this._fs;
     var self = this;
     var ref = this.songRef();
@@ -417,12 +417,16 @@
       return tx.get(ref).then(function (snap) {
         var cur = snap && snap.exists() ? snap.data() : null;
         if (!cur) return 'skipped';
+        /* the length belongs to the track, not to the instant it started: the
+           guard is the track id, and a length already close to this one is
+           left alone so two screens that measured it do not write in turns */
         if (String(cur.videoId || '') !== String(expectedVideoId || '')) return 'skipped';
+        var known = Number(cur.dur) || 0;
+        if (known && Math.abs(known - Number(dur || 0)) < 1.5) return 'skipped';
         var curStart = 0;
         var stamp = cur.startedAt;
         if (stamp && typeof stamp.toMillis === 'function') curStart = stamp.toMillis() || 0;
         else if (stamp && typeof stamp.seconds === 'number') curStart = stamp.seconds * 1000;
-        if (Math.round(curStart) !== Math.round(Number(expectedStartMs) || 0)) return 'skipped';
         var doc = self._songDoc({
           videoId: cur.videoId, title: cur.title, dur: dur, at: cur.at,
           playing: cur.playing, albumId: cur.albumId,
