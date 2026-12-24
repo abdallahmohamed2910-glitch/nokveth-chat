@@ -6756,7 +6756,17 @@
         var names = (row.data.names || []).filter(Boolean).join(' · ');
         var last = String(row.data.lastText || '').slice(0, 140);
         var when = nkWhen(nkMs(row.data.lastAt));
-        var acts = sysBtn(T('افتح', 'Open'), 'conv-open', { id: row.id }, 'small');
+        /* the row is a preview; the button is the way to the thread itself,
+           opened the way the owner may read one: read-only, nothing marked */
+        var mine = (state.me && state.me.uid) || '';
+        var others = (row.data.members || []).filter(function (u) { return u && u !== mine; });
+        var known = others.filter(function (u) {
+          return (state.accounts || []).some(function (a) { return a && a.uid === u; });
+        })[0] || '';
+        var acts = sysBtn(T('معاينة', 'Preview'), 'conv-open', { id: row.id }, 'small');
+        acts += known
+          ? sysBtn(T('افتح المحادثة', 'Open the chat'), 'conv-goto', { id: row.id, uid: known, name: names }, 'small primary')
+          : sysBtn(T('الحساب مش موجود', 'The account is gone'), null, null, 'small off');
         return sysRow('<strong>' + esc(names || row.id) + '</strong><em>' +
           esc(last || T('مفيش رسايل', 'no messages')) + (when ? ' · ' + esc(when) : '') + '</em>', acts);
       }).join('') + '</div>' : '<p class="sys-note">' + esc(T('مفيش محادثات.', 'No conversations.')) + '</p>';
@@ -6808,7 +6818,10 @@
         var d = row.data || {};
         var bits = [String(d.ownerName || ''), T((d.members || []).length + ' عضو', (d.members || []).length + ' members')];
         if (d.closed === true) bits.push(T('مقفول', 'closed'));
-        var acts = sysBtn(T('افتح', 'Open'), 'room-open', { id: row.id }, 'small');
+        var acts = sysBtn(T('معاينة', 'Preview'), 'room-open', { id: row.id }, 'small');
+        acts += (d.members || []).length
+          ? sysBtn(T('افتح الروم', 'Open the room'), 'room-goto', { id: row.id }, 'small primary')
+          : sysBtn(T('الروم مش موجود', 'The room is gone'), null, null, 'small off');
         return sysRow('<strong>' + esc(String(d.name || row.id)) + '</strong><em>' + esc(bits.filter(Boolean).join(' · ')) + '</em>', acts);
       }).join('') + '</div>' : '<p class="sys-note">' + esc(T('مفيش رومات.', 'No rooms.')) + '</p>';
       sysScreen('<section class="sys-screen"><header class="sys-screen-head"><strong>' +
@@ -6910,6 +6923,32 @@
     }
     if (act === 'lock-save') { sysLockSave(); return; }
     if (act === 'conv-list') { sysChatsScreen(); return; }
+    if (act === 'conv-goto') {
+      /* the thread itself, opened read-only: no composer, no read mark, no
+         presence, and the other side is told nothing */
+      var gotoId = btn.getAttribute('data-id') || '';
+      var gotoUid = btn.getAttribute('data-uid') || '';
+      var gotoName = btn.getAttribute('data-name') || '';
+      if (!gotoId) return;
+      sysCloseScreen();
+      openDM(gotoUid, gotoName, { convId: gotoId, readOnly: true });
+      return;
+    }
+    if (act === 'room-goto') {
+      var roomId = btn.getAttribute('data-id') || '';
+      if (!roomId) return;
+      var known = roomById(roomId);
+      if (!known) {
+        sysPush(sysCard({ label: T('الروم مش موجود', 'The room is gone'),
+          text: T('الروم ده مش في القايمة دلوقتي، فمفيش حاجة تفتح.', 'That room is not in the list just now, so there is nothing to open.'),
+          warn: true }));
+        return;
+      }
+      var mineThere = !!(state.me && (known.members || []).indexOf(state.me.uid) >= 0);
+      sysCloseScreen();
+      openRoom(roomId, { readOnly: !mineThere });
+      return;
+    }
     if (act === 'conv-open') { sysChatOpen(btn.getAttribute('data-id') || ''); return; }
     if (act === 'room-list') { sysRoomsScreen(); return; }
     if (act === 'room-open') { sysRoomOpen(btn.getAttribute('data-id') || ''); return; }
@@ -12285,7 +12324,7 @@
     paintOlderButtons();
   }
 
-  function openRoom(id) {
+  function openRoom(id, opts) {
     closeSystem();
     placeWatchStrip(document.getElementById('watchStrip'));
     placeWatchBar(document.getElementById('watchBar'));
@@ -12303,6 +12342,10 @@
        down out of the screen */
     $('#dmView').hidden = true;
     $('#roomView').hidden = false;
+    /* opened from the System list by somebody who is not in the room: the
+       rules would refuse every send, so the box is not offered at all */
+    var roomBox = document.getElementById('roomComposer');
+    if (roomBox) roomBox.hidden = !!(opts && opts.readOnly);
     $('.chat').classList.add('dm-open');
     $('#sidebar').classList.remove('open');
     $('#drawerScrim').hidden = true;
