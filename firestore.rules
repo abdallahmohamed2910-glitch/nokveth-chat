@@ -1656,9 +1656,14 @@ service cloud.firestore {
           && request.resource.data.at >= 0
           && request.resource.data.at <= 86400
           && request.resource.data.playing is bool
-          && request.resource.data.albumId is string
-          && request.resource.data.albumId.size() > 0
-          && request.resource.data.albumId.size() <= 40
+          /* an album's track names its album; a document with no album
+             leaves the field out instead of sending an empty string, and a
+             missing field is allowed here. V57 required the field and refused
+             every play that had no album to name. */
+          && (!('albumId' in request.resource.data)
+                || (request.resource.data.albumId is string
+                      && request.resource.data.albumId.size() > 0
+                      && request.resource.data.albumId.size() <= 40))
           && request.resource.data.by == request.auth.uid
           /* the name on the notice is the name the rules know, so a pause can
              never be blamed on somebody who did not do it */

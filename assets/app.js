@@ -3381,39 +3381,19 @@
   function videoCardHtml(msg) {
     /* a link in a message is a link: the card says what it is and opens it
        where it lives. There is no button, because there is nothing here that
-       plays it */
+       plays it.
+       Build 187 said that and then drew the button anyway for every provider
+       video, on a page that no longer listens to it: the click handler and
+       openWatch were removed with the queue, and only the kind === 'link'
+       branch was rewritten. A plain YouTube link resolves to kind 'iframe', so
+       it took the dead-button branch. Every entry takes the link branch now,
+       so no card can carry a button the page does not answer. */
     var v = (msg.media && msg.media.kind === 'video' && msg.media.url)
       ? { provider: 'file', kind: 'link', src: msg.media.url, id: msg.media.url }
       : resolveVideo(msg.text);
     if (!v) return '';
-    if (v.kind === 'link') {
-      return '<div class="yt-card"><a class="yt-open" href="' + esc(v.src) + '" target="_blank" rel="noopener">' +
-        (ar() ? 'افتح الرابط' : 'Open the link') + '</a></div>';
-    }
-    var label = v.provider === 'drive' ? (ar() ? 'شغّل من درايف' : 'Play from Drive')
-      : v.playlist ? (ar() ? 'شغّل الألبوم' : 'Play the album')
-      : (ar() ? 'شغّل في الروم' : 'Play in the room');
-    /* a Drive file that is not shared with anyone who has the link shows
-       Google's own request-access page inside the frame, and no page can look
-       inside that frame to say so. The card says it before it is pressed. */
-    var hint = v.provider === 'drive'
-      ? '<span class="yt-hint">' + (ar() ? 'لازم الملف يكون متشير: أي حد عنده اللينك' : 'The file must be shared with anyone who has the link') + '</span>'
-      : '';
-    var cover = entryThumb(v);
-    return '<div class="yt-card">' +
-      '<div class="yt-face">' +
-        (cover ? '<img class="yt-cover" src="' + esc(cover) + '" alt="" loading="lazy">'
-               : '<span class="yt-cover noimg" aria-hidden="true">' + (v.playlist ? '♫' : '▶') + '</span>') +
-        '<div class="yt-meta">' +
-          '<span class="yt-name" data-title-for="' + esc(v.src) + '">' + esc(v.playlist ? (ar() ? 'ألبوم' : 'Album') : '') + '</span>' +
-          '<button type="button" class="yt-play" data-video="' + esc(v.src) + '" data-kind="' + esc(v.kind) + '"' +
-            ' data-provider="' + esc(v.provider) + '" data-id="' + esc(v.id) + '" aria-label="' + esc(label) + '">' +
-            '<span class="yt-tri" aria-hidden="true">▶</span><span>' + esc(label) + '</span>' +
-          '</button>' +
-        '</div>' +
-      '</div>' +
-      '<a class="yt-open" href="' + esc(v.src) + '" target="_blank" rel="noopener">' + esc(providerLabel(v.provider)) + '</a>' + hint +
-    '</div>';
+    return '<div class="yt-card"><a class="yt-open" href="' + esc(v.src) + '" target="_blank" rel="noopener">' +
+      (ar() ? 'افتح الرابط' : 'Open the link') + '</a></div>';
   }
 
   /* the old name, so nothing that still calls it breaks */
@@ -4451,9 +4431,13 @@
     if (watchState.key !== key) { stopWatch(); watchState.key = key; }
     var src = 'https://www.youtube-nocookie.com/embed/' + videoId;
     var doc = {
-      src: src, id: videoId, at: 0, playing: true, albumId: String(albumId || ''),
+      src: src, id: videoId, at: 0, playing: true,
       by: state.me && state.me.uid, byName: state.me && state.me.name
     };
+    /* an album's track names its album. With no album the field is left out
+       rather than sent empty: an empty albumId is a field that is there and
+       says nothing, and the rules refused it outright. */
+    if (albumId) doc.albumId = String(albumId).slice(0, 40);
     watchState.joined = true;
     watchBar().hidden = false;
     var wrote = writeWatch(doc);
