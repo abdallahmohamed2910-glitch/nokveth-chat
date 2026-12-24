@@ -3267,8 +3267,12 @@
       var v = snap.data() || {};
       turn = v.turn || 0;
       if (v.open !== true) {
-        /* the owner has not opened it for another message */
-        throw new Error('Your request has been sent already.');
+        /* their own box, closed by their own last message. They open it again
+           themselves and the turn moves on in the same write, so the next
+           message gets its own document id and the one before it can never be
+           written twice. A closed request used to silence them for good. */
+        turn = turn + 1;
+        return fs.updateDoc(docRef, { open: true, turn: turn, updatedAt: Date.now() });
       }
       return null;
     }).then(function () {

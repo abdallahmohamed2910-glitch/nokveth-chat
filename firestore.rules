@@ -1444,6 +1444,17 @@ service cloud.firestore {
           && request.resource.data.open == false
           && request.resource.data.status == resource.data.status
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'updatedAt']))
+        // and the person opens their own box again to write once more. The
+        // turn moves on in the same write, because a message id is fixed per
+        // turn: without it the next message lands on an id that already
+        // exists and is refused, which is exactly the single-use bug this
+        // fixes. Their own document only; delete stays the owner's.
+        || (request.auth.uid == who
+          && resource.data.open == false
+          && request.resource.data.open == true
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.turn == resource.data.get('turn', 0) + 1
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'updatedAt', 'turn']))
         // the owner opens it again, or closes the request
         || (isOwner()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'open', 'turn']))
