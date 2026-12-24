@@ -4618,7 +4618,6 @@
 
         var whisperLine = '';
         if (msg.whisper) {
-          var toMeW = !!(state.me && !same(msg.author, state.me.name));
           var mineW = !!(state.me && same(msg.author, state.me.name));
           /* only the two people in a whisper ever read a name here: the person
              it was written for, and the person who wrote it. Everybody else
@@ -4627,8 +4626,10 @@
              whoever the secret under it is named after, and only the two of
              them ever see more than the word "Whisper" */
           /* the words came back for me: either I wrote it (and the message is
-             under my name) or I am the one it was written for */
-          var forName = (whisperContent(msg) && !mineW) ? 'you' : '';
+             under my name) or I am the one it was written for. An empty answer
+             is not an answer - a refused read is cached as missing, and a
+             missing secret must never tell somebody the whisper was theirs. */
+          var forName = whisperForMe(msg) && !mineW;
           whisperLine = '<div class="whisper-line">' +
             (mineW ? 'Whisper'
                    : (forName ? 'Whisper for you from <strong>' + esc(msg.author) + '</strong>' : 'Whisper')) +
