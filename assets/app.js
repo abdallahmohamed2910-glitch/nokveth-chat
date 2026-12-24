@@ -3166,6 +3166,7 @@
     /* somebody who pressed ✕ to leave is not pulled back in by the next beat;
        everybody else joins what the room is already playing */
     left: false,
+    anchorAt: 0, anchorLocal: 0,
     watchdog: 0, probe: null, retry: 0, actuallyPlaying: false,
     muted: false, native: null
   };
@@ -4331,6 +4332,10 @@
     }
     watchState.mine = !!(state.me && doc.by === state.me.uid);
     watchState.receivedAt = Date.now();
+    /* the anchor every correction is measured against: the document's second
+       and the moment it landed here, both read with the local clock only */
+    watchState.anchorAt = Number(doc.at) || 0;
+    watchState.anchorLocal = watchState.receivedAt;
     if (!watchState.mine) watchNotice(prev, doc);
     if (watchState.titleFor !== doc.src) {
       watchState.titleFor = doc.src;
@@ -4429,6 +4434,27 @@
     return at + elapsed;
   }
 
+  /* The position the room is expected to be at, measured only with the local
+     clock: the document's own second, plus how long it has been sitting on
+     this screen. No comparison of two machines' clocks, which is what a
+     correction must never depend on - a device whose clock is a few seconds
+     off would otherwise seek on every beat and stutter the sound. */
+  function roomExpectedNow(doc) {
+    doc = doc || watchState.doc || {};
+    var at = Number(doc.at) || 0;
+    if (!doc.playing) return at;
+    var base = watchState.anchorAt;
+    if (typeof base !== 'number' || !isFinite(base)) base = at;
+    var elapsed = (Date.now() - (watchState.anchorLocal || Date.now())) / 1000;
+    if (!(elapsed > 0)) elapsed = 0;
+    if (elapsed > ROOM_STALE_MAX) elapsed = ROOM_STALE_MAX;
+    return base + elapsed;
+  }
+
+  function anchorAge() {
+    return (Date.now() - (watchState.anchorLocal || 0)) / 1000;
+  }
+
   function localPosition() {
     if (watchState.native) {
       var n = watchState.native.currentTime;
@@ -4451,7 +4477,11 @@
     if (!force && !watchState.actuallyPlaying) return;
     var here = localPosition();
     if (here == null) return;
-    var there = roomPositionNow(doc);
+    var there = roomExpectedNow(doc);
+    /* a beat that stopped arriving for a while says where the room was, not
+       where it is: it may pull a screen forward, but it must never throw a
+       screen backwards by the length of the gap */
+    if (here > there && !force && anchorAge() > ROOM_STALE_MAX) return;
     if (force || Math.abs(here - there) > DRIFT_TOLERANCE) seekWatchTo(there);
   }
 
