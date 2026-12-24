@@ -235,6 +235,30 @@
     }).catch(function () { return null; });
   };
 
+  /* The room's document is the room's state, so a change is decided against it
+     rather than against a copy the client is holding: read, decide, write, in
+     one transaction. `decide(current)` returns the document to write, or null
+     to leave the room exactly as it is. Whoever calls this cannot overwrite a
+     song the room has already moved on from. */
+  FirebaseBackend.prototype.watchTx = function (key, decide) {
+    var fs = this._fs;
+    var self = this;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    var ref = fs.doc(this.db, 'watch', String(key));
+    return fs.runTransaction(this.db, function (tx) {
+      return tx.get(ref).then(function (snap) {
+        var cur = snap && snap.exists() ? snap.data() : null;
+        var next = decide(cur);
+        if (!next) return 'skipped';
+        next.by = self.session.uid;
+        next.byName = self.session.name;
+        next.updatedAt = fs.serverTimestamp();
+        tx.set(ref, next);
+        return 'written';
+      });
+    });
+  };
+
   FirebaseBackend.prototype.clearWatch = function (key) {
     var fs = this._fs;
     if (!fs || !this.db) return Promise.resolve();

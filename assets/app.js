@@ -830,6 +830,10 @@
     $('#meRole').textContent = state.me.admin ? 'Owner · admin' : (guest ? 'Guest' : 'Member');
     try { state.welcomed = localStorage.getItem('nokveth.welcomed.' + state.me.uid) === '1'; } catch (e) { state.welcomed = false; }
     paintPerms();
+    /* one listener for the whole session: whether this browser has been touched
+       is what decides if sound may start without a press */
+    document.addEventListener('pointerdown', function () { state.touched = true; }, true);
+    document.addEventListener('keydown', function () { state.touched = true; }, true);
     $('#adminBtn').hidden = !state.me.admin;
     /* the owner never sees the delete button at all */
     $('#deleteAccountBtn').hidden = !!state.me.admin;
@@ -3636,13 +3640,23 @@
 
   function clearStage() {
     clearWatchdog();
-    var host = document.getElementById('watchPlayer');
-    if (!host) return;
     if (watchState.player && watchState.player.destroy) { try { watchState.player.destroy(); } catch (e) {} }
     watchState.player = null;
     if (watchState.native) { try { watchState.native.pause(); } catch (e) {} }
     watchState.native = null;
-    host.innerHTML = '';
+    /* The YouTube API replaces the host div with its own iframe, and an iframe
+       cannot be emptied with innerHTML. A frame left behind after its instance
+       was lost is how one screen ends up with two players: the next mount found
+       no host, made one, and the old frame kept playing beside it. So every
+       element carrying the id is removed, and a clean host is made here - the
+       one place a host is ever made. */
+    Array.prototype.slice.call(document.querySelectorAll('#watchPlayer')).forEach(function (el) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    });
+    var stage = document.querySelector('#watchBar .watch-stage') || document.getElementById('watchBar') || document.body;
+    var host = document.createElement('div');
+    host.id = 'watchPlayer';
+    stage.insertBefore(host, stage.firstChild);
   }
 
   /* three kinds of surface: YouTube's API, a plain file in a <video>, and the
@@ -3664,6 +3678,10 @@
 
   function mountPlayer(entry, startAt, playing, force) {
     var bar = watchBar();
+    /* only the newest mount may build a player: two mounts can be in flight at
+       once (a snapshot and a press), and the loser must not leave a second
+       player behind when its promise resolves */
+    var token = (watchState.mountToken = (watchState.mountToken || 0) + 1);
     /* the picture is up whenever the player is open, whatever the link was:
        an album, a single video and a bare playlist all behave the same way.
        Closing it is what makes the bar thin, and the sound carries on there. */
@@ -3673,10 +3691,9 @@
     var closeBtn = $('#watchClose');
     if (closeBtn) { closeBtn.hidden = false; closeBtn.textContent = '✕'; }
     var host = document.getElementById('watchPlayer');
-    if (!host) return Promise.resolve();
     /* only skip when the same picture is really up: a remembered entry with an
        empty stage is a mount that failed, not a mount that happened */
-    if (!force && watchState.entry && watchState.entry.src === entry.src && host.firstElementChild) return Promise.resolve();
+    if (!force && watchState.entry && watchState.entry.src === entry.src && host && host.firstElementChild) return Promise.resolve();
     /* an advance in the queue is not a new player. The instance we already have
        was started by a real press, and a player built outside a gesture is
        refused by the browser's autoplay policy: it loads and sits at -1, which
@@ -3698,6 +3715,8 @@
       } catch (e) { /* fall through to a fresh mount */ }
     }
     clearStage();
+    host = document.getElementById('watchPlayer');
+    if (!host) return Promise.resolve();
     watchState.entry = entry;
 
     if (entry.kind === 'video') {
@@ -3731,6 +3750,7 @@
     if (ytList) {
       armWatchdog(entry);
       return loadYouTubeApi().then(function () {
+        if (token !== watchState.mountToken) return;
         var opts = { playerVars: {
             list: ytList.list,
             listType: 'playlist',
@@ -3742,6 +3762,9 @@
             onReady: function () {
               watchState.ready = true;
               clearWatchdog();
+              /* no gesture yet means no sound: start it muted rather than
+                 leaving the room on a track that never begins */
+              if (playing && !autoplayAllowed()) startMutedUntilTouched();
               if (playing) watchState.player.playVideo();
               if (watchState.muted) watchState.player.mute();
             },
@@ -3769,6 +3792,7 @@
         /^[A-Za-z0-9_-]{11}$/.test(String(entry.id || ''))) {
       armWatchdog(entry);
       return loadYouTubeApi().then(function () {
+        if (token !== watchState.mountToken) return;
         watchState.player = new window.YT.Player('watchPlayer', {
           videoId: entry.id,
           playerVars: {
@@ -3781,6 +3805,9 @@
             onReady: function () {
               watchState.ready = true;
               clearWatchdog();
+              /* no gesture yet means no sound: start it muted rather than
+                 leaving the room on a track that never begins */
+              if (playing && !autoplayAllowed()) startMutedUntilTouched();
               if (playing) watchState.player.playVideo();
               if (watchState.muted) watchState.player.mute();
             },
@@ -3942,49 +3969,30 @@
        removed mid-play is simply gone. The watch document's own queue is not
        used for an album at all, so the two queues can never disagree. */
     if (doc.albumId && window.NokvethAlbum && window.NokvethAlbum.nextAfter) {
-      var endedAlbum = String(doc.albumId);
-      var endedSong = String(doc.id || '');
-      var song = window.NokvethAlbum.nextAfter(endedSong);
-      var watchKeyNow = watchState.key || watchKey();
-      /* The room may have moved on while this song was finishing here: a video
-         can have taken the slot, or somebody else can have changed the album.
-         An advance belongs to its album only while the room's document still
-         holds that album, that song, and is playing - so read it first. Without
-         this, a song reaching its end on a second device wrote itself over
-         whatever the room was actually playing, which is a video dying on its
-         own from the other side of the screen. */
-      var advanceIfStillOurs = function (nextDoc) {
-        var b = state.backend;
-        var run = function (mine) {
-          if (!mine) return;
-          if (!nextDoc) { writeWatch({ playing: false, at: 0 }); return; }
-          writeWatch(nextDoc);
-          /* the screen whose song ended moves on at once: waiting for the write
-             to come back would put a gap of silence between two songs. The
-             player itself is not rebuilt - mountPlayer loads the next video into
-             the instance that is already running, which is what keeps the press
-             that started the music working. */
-          if (watchState.mine) {
-            watchState.doc = nextDoc;
-            watchState.receivedAt = Date.now();
-            applyWatch(nextDoc);
-          }
-        };
-        if (!b || !b.getWatch) { run(true); return; }
-        b.getWatch(watchKeyNow).then(function (cur) {
-          run(!!cur && cur.albumId === endedAlbum && cur.id === endedSong && cur.playing === true);
-        }).catch(function () { run(false); });
-      };
+      var song = window.NokvethAlbum.nextAfter(doc.id);
+      /* The end of a track is the room's business, not this screen's: the write
+         below is decided against the room's document inside a transaction, so a
+         song finishing on a second device cannot take over a room that has
+         moved on to something else. If the room is still playing this album and
+         this song, the next one is written; if not, nothing happens at all. */
       if (song && /^[A-Za-z0-9_-]{11}$/.test(String(song.videoId || ''))) {
-        advanceIfStillOurs({
+        var nextDoc = {
           src: 'https://www.youtube-nocookie.com/embed/' + song.videoId,
           kind: 'iframe', provider: 'youtube', id: song.videoId,
-          at: 0, playing: true, queue: [], audioOnly: true, albumId: doc.albumId,
-          by: state.me && state.me.uid, byName: state.me && state.me.name
+          at: 0, playing: true, queue: [], audioOnly: true, albumId: doc.albumId
+        };
+        writeWatch(nextDoc, { sameSong: true }).then(function (ok) {
+          if (!ok || !watchState.mine) return;
+          /* this screen moves on at once rather than waiting for the snapshot:
+             the player is the same instance, loaded with the next video, so
+             the press that started the album still counts */
+          watchState.doc = nextDoc;
+          watchState.receivedAt = Date.now();
+          applyWatch(nextDoc);
         });
-      } else {
-        advanceIfStillOurs(null);
+        return;
       }
+      writeWatch({ playing: false, at: 0 }, { sameSong: true });
       return;
     }
     var queue = (doc.queue || []).slice();
@@ -4076,6 +4084,41 @@
     });
   }
 
+  /* A browser that will not start sound without a gesture is not a failure.
+     The reference implementation for this feature plays muted in that case and
+     lets one click unmute, so the room is never left with a stalled track and
+     the person is never told to go and change a setting. */
+  function autoplayAllowed() {
+    try {
+      if (navigator && typeof navigator.getAutoplayPolicy === 'function') {
+        return navigator.getAutoplayPolicy('mediaelement') === 'allowed';
+      }
+    } catch (e) {}
+    return !!state.touched;
+  }
+
+  function startMutedUntilTouched() {
+    if (watchState.muted) return;
+    watchState.muted = true;
+    var btn = $('#watchMute');
+    if (btn) btn.textContent = '🔇';
+    if (watchState.player && watchState.player.mute) { try { watchState.player.mute(); } catch (e) {} }
+    if (watchState.native) { try { watchState.native.muted = true; } catch (e) {} }
+    var once = function () {
+      document.removeEventListener('pointerdown', once, true);
+      document.removeEventListener('keydown', once, true);
+      state.touched = true;
+      if (!watchState.muted) return;
+      watchState.muted = false;
+      var b = $('#watchMute');
+      if (b) b.textContent = '🔊';
+      if (watchState.player && watchState.player.unMute) { try { watchState.player.unMute(); watchState.player.setVolume(100); } catch (e) {} }
+      if (watchState.native) { try { watchState.native.muted = false; } catch (e) {} }
+    };
+    document.addEventListener('pointerdown', once, true);
+    document.addEventListener('keydown', once, true);
+  }
+
   function toggleWatchMute() {
     watchState.muted = !watchState.muted;
     if (watchState.native) watchState.native.muted = watchState.muted;
@@ -4157,7 +4200,7 @@
     paintWatchStrip();
   }
 
-  function writeWatch(patch) {
+  function writeWatch(patch, opts) {
     var doc = watchState.doc || {};
     var next = {
       src: patch.src !== undefined ? patch.src : (doc.src || ''),
@@ -4173,8 +4216,25 @@
       audioOnly: patch.audioOnly !== undefined ? !!patch.audioOnly : !!doc.audioOnly,
       albumId: patch.albumId !== undefined ? String(patch.albumId || '') : String(doc.albumId || '')
     };
-    return state.backend.setWatch(watchState.key || watchKey(), next).then(function () {
-      return true;
+    var key = watchState.key || watchKey();
+    var sameSong = !!(opts && opts.sameSong);
+    var wantId = String(doc.id || '');
+    var wantAlbum = String(doc.albumId || '');
+    /* the room's document is the state, so the decision is made against it and
+       not against this client's copy: a heartbeat or an advance that arrives
+       after the room moved on writes nothing at all */
+    var decide = function (cur) {
+      if (!sameSong) return next;
+      if (!cur) return null;
+      if (String(cur.id || '') !== wantId) return null;
+      if (String(cur.albumId || '') !== wantAlbum) return null;
+      return next;
+    };
+    var run = (state.backend.watchTx)
+      ? state.backend.watchTx(key, decide)
+      : state.backend.setWatch(key, next).then(function () { return 'written'; });
+    return run.then(function (r) {
+      return r === 'written';
     }).catch(function (err) {
       /* a refused write is the room saying no, and it has to say so in words
          the person can act on. The caller gets `false` back so it can take
@@ -4294,7 +4354,7 @@
       if (watchState.native) at = watchState.native.currentTime || 0;
       else if (watchState.player && watchState.player.getCurrentTime) at = watchState.player.getCurrentTime() || 0;
       if (at == null || at < 0.5) return;
-      writeWatch({ at: at, playing: true });
+      writeWatch({ at: at, playing: true }, { sameSong: true });
     }, 3000);
   }
 
