@@ -501,7 +501,14 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
    here, so it sits in the row instead of floating over what is left. app.js
    puts rec-on on the composer for exactly as long as the recording lasts. */
 .composer.rec-on > *:not(#sendBtn):not(#recording){display:none}
-.composer.rec-on #recording{position:static;inset:auto;flex:1 1 auto;min-width:0;height:44px;margin:0;z-index:auto}
+/* the red button keeps the edge it has when the box is empty. In the row it
+   is the last visible child, so it sits at the end of the line; the moment
+   everything else is hidden the bar is the other visible child and the two
+   swap ends under RTL, which threw the button across the screen as soon as a
+   recording started. Order pins it, in both directions: bar first, button
+   last, which is where the empty box already has it. */
+.composer.rec-on #recording{position:static;inset:auto;flex:1 1 auto;min-width:0;height:44px;margin:0;z-index:auto;order:1}
+.composer.rec-on #sendBtn{order:2}
 .composer.rec-on #recStop{display:none}
 /* a private chat and a user room carry their own bar, and their composer goes
    the same way: the bar is the row, with its own cancel and send */

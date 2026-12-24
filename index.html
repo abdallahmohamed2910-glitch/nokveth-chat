@@ -292,7 +292,13 @@
         </div>
       </div>
 
-      <button type="button" class="icon-btn mic-btn" id="voiceBtn" title="Record a voice note" aria-label="Record voice note" data-i18n-title="ui.voiceNote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+      <!-- one microphone, not two. The record control is the send button: with the
+           box empty it draws a microphone, hold records, tap turns it into the
+           camera. This one did the same job with a plain click, so it is out of the
+           bar - but not out of the page: the long-press modes menu records by
+           clicking it, and the recorder puts a .live class on it, so deleting the
+           element would take that path with it. -->
+      <button type="button" class="icon-btn mic-btn" id="voiceBtn" hidden title="Record a voice note" aria-label="Record voice note" data-i18n-title="ui.voiceNote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
       <!-- the bar keeps two buttons: the album and the emoji. Whisper, burning and
            send-later live in the long press on Send; the poll moved to the paperclip.
            They stay in the DOM inside this hidden row: app.js and composer.js still
