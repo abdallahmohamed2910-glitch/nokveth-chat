@@ -268,3 +268,45 @@ body.pfb-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
   .gate-btn .ic{width:13px;height:13px}
   .dm-gate-note{padding:12px 14px calc(14px + env(safe-area-inset-bottom));font-size:12px}
 }
+
+/* ---- the dashboard's state class is also a button class ----
+   dash.js puts `dash-open` on <body> to lock scrolling while the dashboard is
+   open, and the dashboard's own buttons carry the same class. So the button
+   block landed on <body> the moment the dashboard opened: 12px of padding on
+   each side, a 1px border, a 9px radius and a 12.5px base font. The whole app
+   behind the dashboard jumped 13px sideways and 8px down, shrank 26px, and
+   snapped back on close. This says what <body> is in that state - a page, not
+   a button - and pins the dashboard's own base font so removing the button
+   block from the page does not resize the dashboard's text. The tidy fix is
+   to give the state class a name of its own in dash.js; that is a JS change,
+   and this file is the only one this patch may touch. */
+body.dash-open{padding:0;border:0;border-radius:0;background:var(--bg)}
+.dash{font-size:12.5px}
+
+/* ---- a panel that scrolls may not jump when its own scrollbar arrives ----
+   a classic scrollbar takes 10px of layout, so every panel whose content grew
+   past its height shoved its own content 10px sideways the moment the bar
+   appeared, and shoved it back when the bar left: on the dashboard that was
+   every section switch, on a modal every taller step, on the sidebar every
+   click that added a row. a phone paints its scrollbar over the content,
+   which is why this only ever showed on a computer.
+   scrollbar-gutter reserves that space only where the platform's scrollbar
+   really takes it, so a machine with overlay scrollbars gets no strip at all.
+   both-edges keeps a centred screen centred instead of 5px off. */
+.modal{scrollbar-gutter:stable}
+.plans-modal,.plans-modal .modal-body{scrollbar-gutter:stable}
+.dash-body{scrollbar-gutter:stable}
+.sidebar{scrollbar-gutter:stable}
+.side-section.side-grow{scrollbar-gutter:stable}
+.search-panel{scrollbar-gutter:stable}
+.mention-menu{scrollbar-gutter:stable}
+.sticker-grid{scrollbar-gutter:stable}
+.palette-list{scrollbar-gutter:stable}
+.plan-feats{scrollbar-gutter:stable}
+.req-thread{scrollbar-gutter:stable}
+.watch-queue{scrollbar-gutter:stable}
+.wq-list{scrollbar-gutter:stable}
+.al-body{scrollbar-gutter:stable}
+.g-body{scrollbar-gutter:stable}
+.auth-screen{scrollbar-gutter:stable both-edges}
+.hero-screen{scrollbar-gutter:stable both-edges}
