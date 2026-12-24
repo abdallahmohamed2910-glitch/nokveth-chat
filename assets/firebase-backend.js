@@ -2519,16 +2519,55 @@
   };
 
   /* every sticker change reaches every open app without a reload */
+  /* The sticker stream. It used to be one listener over the whole collection:
+     every document in `stickers`, delivered to every signed-in client, most of
+     them other people's personal stickers that the callback then threw away
+     after the read had already been paid for. Two scoped queries carry exactly
+     what the app keeps - the shared library, and his own - and nothing else.
+     One load therefore costs |shared| + |mine| reads instead of every document
+     in the collection. Both are live, so a new shared sticker still reaches
+     everybody the moment it is made, and nothing stops updating.
+     No orderBy here on purpose: `where` plus `orderBy` on a different field
+     needs a composite index, and the list is sorted once, below, where it is
+     free. */
   FirebaseBackend.prototype.onStickers = function (cb) {
     var self = this;
     var fs = this._fs;
-    var unsub = fs.onSnapshot(fs.query(fs.collection(this.db, 'stickers'), fs.orderBy('createdAt')), function (snap) {
-      var list = snap.docs.map(function (d) {
-        var v = d.data();
-        return { id: d.id, name: v.name, url: v.url, shared: !!v.shared, owner: v.owner, uid: v.uid, createdAt: toMillis(v.createdAt) };
+    var uid = (this.session && this.session.uid) || '';
+    var groups = { shared: [], mine: [] };
+
+    function shape(d) {
+      var v = d.data();
+      return { id: d.id, name: v.name, url: v.url, shared: !!v.shared, owner: v.owner, uid: v.uid, createdAt: toMillis(v.createdAt) };
+    }
+    function emit() {
+      var seen = {}, out = [];
+      groups.shared.concat(groups.mine).forEach(function (s) {
+        if (!s || seen[s.id]) return;
+        seen[s.id] = 1;
+        out.push(s);
       });
-      try { cb(list); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] sticker stream', err); });
+      out.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+      try { cb(out); } catch (e) { console.error(e); }
+    }
+
+    var unsubs = [];
+    unsubs.push(fs.onSnapshot(
+      fs.query(fs.collection(this.db, 'stickers'), fs.where('shared', '==', true)),
+      function (snap) { groups.shared = snap.docs.map(shape); emit(); },
+      function (err) { console.warn('[nokveth] sticker stream (shared)', err); }
+    ));
+    if (uid) {
+      unsubs.push(fs.onSnapshot(
+        fs.query(fs.collection(this.db, 'stickers'), fs.where('uid', '==', uid)),
+        function (snap) { groups.mine = snap.docs.map(shape); emit(); },
+        function (err) { console.warn('[nokveth] sticker stream (mine)', err); }
+      ));
+    }
+
+    var unsub = function () {
+      unsubs.forEach(function (u) { try { u(); } catch (e) {} });
+    };
     this._unsubs.push(unsub);
     return unsub;
   };

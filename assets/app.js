@@ -7840,6 +7840,12 @@
         renderStickerPanel();
       }
     }
+    /* one path, not two. The stream above already carries the shared library
+       and his own stickers, and it carries them the moment it attaches - the
+       getDocs that used to run here asked the identical question a second time
+       and paid for every document again. It stays only as a fallback for a
+       backend that has no stream at all. */
+    if (state.backend.onStickers) return Promise.resolve();
     return state.backend.listStickers().then(function (list) {
       state.stickers = builtinStickers().concat((list || []).filter(function (s) {
         return s.shared || !s.owner || mineSticker(s) || (state.me && state.me.admin);
