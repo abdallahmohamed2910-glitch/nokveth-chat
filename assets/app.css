@@ -490,3 +490,19 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .song-add-btn{padding:9px 14px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;font-size:13px;border:0}
 .song-empty{margin:0;color:var(--text-3);font-size:12.5px}
 #songStage{position:fixed;left:-9999px;top:0;width:2px;height:2px;overflow:hidden}
+
+/* while a recording runs the composer is not there at all: the bar takes the
+   row and the red button beside it is the send. The bar stops being an overlay
+   here, so it sits in the row instead of floating over what is left. app.js
+   puts rec-on on the composer for exactly as long as the recording lasts. */
+.composer.rec-on > *:not(#sendBtn):not(#recording){display:none}
+.composer.rec-on #recording{position:static;inset:auto;flex:1 1 auto;min-width:0;height:44px;margin:0;z-index:auto}
+.composer.rec-on #recStop{display:none}
+/* a private chat and a user room carry their own bar, and their composer goes
+   the same way: the bar is the row, with its own cancel and send */
+.dm-view > .composer.rec-on{display:none}
+.dm-view > #dmRecBar:not([hidden]),
+.dm-view > #roomRecBar:not([hidden]){position:static;inset:auto;flex:0 0 auto;margin:0 auto 10px;width:calc(100% - 32px);max-width:calc(var(--col) + 40px);height:48px}
+/* the send on those two bars was red on red: the video recorder's own rule for
+   its round stop button reaches it. White on the red button, as it should be. */
+.dm-view .rec-stop{color:#fff}

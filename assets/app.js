@@ -8403,6 +8403,20 @@
   var recorder = null, recChunks = [], recTimer = null, recStart = 0, recStream = null, recStopTimer = null;
   /* a recording that is locked keeps going with the finger off the screen */
   var recLocked = false;
+
+  /* while this is true the composer is off the screen and the red button is the
+     send: the bar is the row */
+  function recRunning() {
+    return !!(recorder && recorder.state !== 'inactive');
+  }
+
+  /* the composer leaves the row for as long as a recording runs, in whichever
+     of the three it is: the stylesheet hides everything in it but the bar and
+     the send button */
+  function recComposer(on, form) {
+    var f = form || $('#composer');
+    if (f && f.classList) f.classList.toggle('rec-on', !!on);
+  }
   var recAudio = null, recAnalyser = null, recRaf = null, recCap = null;
   var recSpeech = null, recTranscript = '';
   var REC_MAX = 300;      /* five minutes */
@@ -8475,6 +8489,10 @@
       }, REC_MAX * 1000);
       $('#recording').hidden = false;
       $('#voiceBtn').classList.add('live');
+      /* the bar is the row now: the composer is hidden by the stylesheet and
+         this button is the send for the note being recorded */
+      recComposer(true);
+      paintSendMode();
     /* a new recording is the person deciding to say it again: the old failed
        note goes, and the strip belongs to the new one */
     if (failedSend) { failedSend = null; stopFailedAudio(); }
@@ -8647,8 +8665,11 @@
     /* the lock ends with the recording: the bar goes and the button goes back
        to meaning "record" */
     recLocked = false;
+    recComposer(false);
+    recComposer(false, $('#dmComposer'));
+    recComposer(false, $('#roomComposer'));
     var lockBar = $('#recording');
-    if (lockBar) { lockBar.classList.remove('locked'); lockBar.setAttribute('data-away', 'no'); }
+    if (lockBar) { lockBar.classList.remove('rec-locked'); lockBar.setAttribute('data-away', 'no'); }
     var lockHint = $('#recHint');
     if (lockHint) {
       lockHint.hidden = true;
@@ -11391,8 +11412,8 @@
   }
 
   function sendModeNow() {
-    /* a locked recording is sent by this button, whatever the box holds */
-    if (recLocked) return 'send';
+    /* a running recording is sent by this button, whatever the box holds */
+    if (recLocked || recRunning()) return 'send';
     if (sendHasContent()) { sendVideoMode = false; return 'send'; }
     return sendVideoMode ? 'cam' : 'mic';
   }
@@ -11401,8 +11422,9 @@
     var btn = $('#sendBtn');
     if (!btn) return;
     var mode = sendModeNow();
-    /* a finger that is already down keeps the meaning it started with */
-    if (sendPress) mode = sendPress.mode;
+    /* a finger that is already down keeps the meaning it started with - unless
+       the microphone has opened since it went down, and the button is the send */
+    if (sendPress && !recRunning()) mode = sendPress.mode;
     /* composer.js rewrites this button's HTML when it loads, so the check is on
        what is drawn, not only on what was drawn last time */
     if (btn.__nkMode === mode && btn.querySelector('svg[data-nk-mode="' + mode + '"]')) return;
@@ -11437,7 +11459,8 @@
     recLocked = true;
     if (press) { press.locked = true; press.away = false; }
     var bar = $('#recording');
-    if (bar) { bar.classList.add('locked'); bar.setAttribute('data-away', 'no'); }
+    /* not the app's own 'locked', which draws the plan padlock in the corner */
+    if (bar) { bar.classList.add('rec-locked'); bar.setAttribute('data-away', 'no'); }
     var hint = $('#recHint');
     if (hint) {
       hint.setAttribute('data-i18n', 'rec.locked');
@@ -11566,9 +11589,9 @@
 
   $('#composer').addEventListener('submit', function (e) {
     e.preventDefault();
-    /* a locked voice note is sent by this button: it is the send for the
-       recording that is still running, not for an empty box */
-    if (recLocked) { stopRecording(true); return; }
+    /* a voice note that is still running is sent by this button: it is the
+       send for the recording, not for an empty box */
+    if (recRunning()) { stopRecording(true); return; }
     sendMessage();
   });
   guardSendMode();
@@ -12074,6 +12097,7 @@
       var bar = $('#dmRecBar');
       if (bar) {
         bar.hidden = false;
+        recComposer(true, $('#dmComposer'));
         $('#dmRecTime').textContent = '0:00';
         var tick = setInterval(function () {
           var el = $('#dmRecTime');
@@ -13098,6 +13122,7 @@
       var bar = $('#roomRecBar');
       if (bar) {
         bar.hidden = false;
+        recComposer(true, $('#roomComposer'));
         $('#roomRecTime').textContent = '0:00';
         var tick = setInterval(function () {
           var el = $('#roomRecTime');
