@@ -67,3 +67,21 @@ Editing `firestore.rules` in the repo changes nothing until the file is pasted
 into Firebase console → Firestore → Rules → Publish. Do it with the build, not
 hours later: a client that writes a field the published rules do not list yet is
 refused, and `hasOnly` means one missing field refuses the whole write.
+
+## Hiding an emoji without moving the sprite
+
+`assets/emoji-data.js` is a 48 x 40 grid of tiles, and both the picker and the
+renderer find a tile by the entry's position in `window.NOK_EMOJI`, never by an
+id in the entry. Deleting an entry in the middle moves every later entry one
+tile, and every emoji after it draws its neighbour's picture. The grid has 1920
+slots and the array has 1900 entries, so there is no room at the tail either.
+
+So an emoji is hidden, not deleted: the entry keeps its place and carries
+`x:1`, and the two consumers skip marked entries (`assets/emoji.js` for the
+picker, `assets/emoji-inline.js` for the renderer). The artwork stays in the
+sprite and nothing moves. `x:1` means hidden; terser keeps the key and drops
+comments, which is why the meaning lives here and not in the data file.
+
+The flags live in the array. Whatever regenerates `assets/emoji-data.js` drops
+them, and a regeneration has to re-apply them, or the hidden set comes back
+into the picker.
