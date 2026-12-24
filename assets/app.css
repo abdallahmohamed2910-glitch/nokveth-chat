@@ -436,6 +436,9 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .sys-line-row strong{font-size:12.5px}
 .sys-when{font-size:11px;color:var(--text-2,var(--text))}
 .sys-line-row .sys-line{margin-top:3px;font-size:13.5px}
+.nk-ann-card{display:flex;justify-content:center;padding:6px 10px}
+.nk-ann-card .owner-intro,.nk-ann-card article{margin:0;max-width:min(620px,94%)}
+/* the save-time warning card's body: it says the exception did not resolve,
+   and names nobody */
 .sys-fixed{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:12px;color:var(--text-2,var(--text))}
 .sys-fixed b{font-size:12.8px;font-weight:700;color:var(--text)}
-.sys-fixed.bad{border-color:var(--accent-line);background:var(--accent-soft)}

@@ -6231,6 +6231,10 @@
   }
   function nkMyUid() { return (state.me && state.me.uid) || ''; }
   function nkExempt(doc) {
+    /* the rule exempts the owner for who he is, not for an entry on a list, so
+       the page does the same: a card that reaches him is a card the rules
+       would never have refused him */
+    if (isOwnerAccount()) return true;
     var me = nkMyUid();
     return !!(doc && me && (doc.exempt || []).indexOf(me) >= 0);
   }
@@ -6388,7 +6392,7 @@
     var doc = {
       freezeOn: true, text: words, minutes: minutes, prayers: p.prayers || {},
       freezeExempt: (ex.ok ? ex.uids : (p.exempt || [])),
-      freezeNames: ex.names.join('، '),
+      freezeNames: null,
       until: new Date(Date.now() + minutes * 60000), at: new Date()
     };
     h.fs.setDoc(nkShutRef(), doc, { merge: true }).catch(function () {});
@@ -6397,38 +6401,93 @@
     }
   }
 
-  /* the prayer announcement is one row in announcements, which the room draws
-     as its own card. A private chat has no card of its own, so the words are
-     put at the top of the thread while the pause is running - and taken away
-     when it ends. The owner and the people on the exempt list never see it,
-     the same people the pause never touched. */
+  /* ---- what the site is saying, in one place -----------------------------
+     The pause's words while it runs, the lock's closing words while it is
+     shut, and the lock's opening words for half an hour after it reopens. The
+     room gets each of them as an announcements row, which it already draws as
+     the site's card. A private chat has no room flow to carry one, so the same
+     card is drawn at the top of the open thread for as long as its words are
+     true, with the same builder the room uses - the site's mark, the label,
+     and his words. */
+  function nkAnnounceNow() {
+    var now = Date.now();
+    var f = SHUT.freeze, l = SHUT.lock;
+    if (f && f.on === true && String(f.text || '').trim() && nkMs(f.until) > now && !nkExempt(f)) {
+      return { text: String(f.text).trim(), kind: 'prayer' };
+    }
+    if (l && l.on === true && !nkExempt(l)) {
+      var from = nkMs(l.from), to = nkMs(l.to);
+      if (from && to && now >= from && now < to && String(l.closeText || '').trim()) {
+        return { text: String(l.closeText).trim(), kind: 'lock-close' };
+      }
+      if (to && now >= to && now - to < 30 * 60000 && String(l.openText || '').trim()) {
+        return { text: String(l.openText).trim(), kind: 'lock-open' };
+      }
+    }
+    return null;
+  }
+
+  function nkAnnounceCardHtml(words) {
+    return announcementHtml({ id: 'nk-ann', annId: 'nk-ann', text: words });
+  }
+
   function nkDmAnnounceCard() {
     var host = document.getElementById('dmMessages');
     if (!host) return;
     var old = document.getElementById('nkDmAnnounce');
-    var f = SHUT.freeze;
-    var words = String((f && f.text) || '').trim();
-    var live = !!(f && f.on === true && words && nkMs(f.until) > Date.now() && !nkExempt(f));
-    if (!live) {
+    var said = nkAnnounceNow();
+    var words = said ? said.text : '';
+    if (!words) {
       if (old && old.parentNode) old.parentNode.removeChild(old);
       return;
     }
     if (old) {
-      if (old.textContent !== words) old.textContent = words;
+      if (old.__nkWords !== words) {
+        old.__nkWords = words;
+        old.innerHTML = nkAnnounceCardHtml(words);
+      }
       return;
     }
     var el = document.createElement('div');
     el.id = 'nkDmAnnounce';
-    el.className = 'shut-strip';
-    el.textContent = words;
+    el.className = 'nk-ann-card';
+    el.__nkWords = words;
+    el.innerHTML = nkAnnounceCardHtml(words);
     host.insertBefore(el, host.firstChild);
+  }
+
+  /* the lock's two announcements, once each: the closing words when the window
+     opens, the opening words when it ends. One page posts them, and that page
+     is the owner's, the same page that posts the prayer. */
+  function nkLockAnnounce() {
+    var l = SHUT.lock;
+    if (!l || l.on !== true) return;
+    if (!isOwnerAccount()) return;
+    if (!state.backend.sendAnnouncement) return;
+    var now = Date.now();
+    var from = nkMs(l.from), to = nkMs(l.to);
+    var post = function (key, words) {
+      if (!String(words || '').trim()) return;
+      try {
+        if (localStorage.getItem(key)) return;
+        localStorage.setItem(key, '1');
+      } catch (e) { return; }
+      Promise.resolve(state.backend.sendAnnouncement(String(words).trim())).catch(function () {});
+    };
+    if (from && to && now >= from && now < to) {
+      post('nokveth.lock.closed.' + from, l.closeText);
+      return;
+    }
+    if (to && now >= to && now - to < 30 * 60000) {
+      post('nokveth.lock.opened.' + to, l.openText);
+    }
   }
 
   function nkShutStart() {
     nkShutWatch();
     if (SHUT.timer) return;
-    SHUT.timer = setInterval(function () { nkPrayerTick(); nkDmAnnounceCard(); }, 20000);
-    setTimeout(function () { nkPrayerTick(); nkDmAnnounceCard(); }, 4000);
+    SHUT.timer = setInterval(function () { nkPrayerTick(); nkLockAnnounce(); nkDmAnnounceCard(); }, 20000);
+    setTimeout(function () { nkPrayerTick(); nkLockAnnounce(); nkDmAnnounceCard(); }, 4000);
   }
 
   /* ---- the exception, resolved by name once, stored as uids ------------
@@ -6456,19 +6515,6 @@
       }
     });
     return { uids: uids, names: names, ok: uids.length > 0 };
-  }
-
-  /* the read-only line both screens carry: who the exception is, and whether
-     the account behind it was found */
-  function nkExceptLine() {
-    var ex = nkExceptLookup();
-    if (ex.ok) {
-      return '<div class="sys-fixed"><span>' + esc(T('مش بيتوقفش عليهم', 'Never paused for')) + '</span>' +
-        '<b>' + esc(ex.names.join('، ') + ' · ' + T('وحسابك', 'and your account')) + '</b></div>';
-    }
-    return '<div class="sys-fixed bad"><span>' + esc(T('مش بيتوقفش عليهم', 'Never paused for')) + '</span>' +
-      '<b>' + esc(T('مالقيتش حساب باسم Roka ولا روكا — الاستثناء مش شغال دلوقتي',
-        'No account named Roka or روكا was found — the exception is not in force just now')) + '</b></div>';
   }
 
   /* ---- the prayer screen ---- */
@@ -6506,7 +6552,6 @@
       '<label class="sys-field"><span>' + esc(T('مدة الوقفة بالدقايق', 'Minutes the site pauses')) + '</span>' +
         '<input id="pMin" type="number" min="1" max="180" value="' + esc(String(d.minutes)) + '"></label>' +
       '<div class="sys-field"><span>' + esc(T('بتوقف على', 'Fires on')) + '</span><div class="sys-chips">' + chips + '</div></div>' +
-      nkExceptLine() +
       '<div class="sys-note">' + esc(T('الوقفة نفسها القواعد بتطبّقها: السيرفر بيرفض الكتابة لحد ما الميعاد يخلص، فمفيش حاجة تفضل مقفولة. لكن الإعلان بيتنشر من صفحتك وهي مفتوحة: لو الصفحة كانت مقفولة في ميعاد الصلاة، الصلاة دي بتفوت من غير إعلان. المواعيد من aladhan، مرة كل يوم.',
         'The pause itself is enforced on the server: the rules refuse writes until the time runs out, so nothing stays shut. The announcement is posted from your page while it is open: if the page is closed at the prayer time, that prayer passes without an announcement. Times come from aladhan, once a day.')) + '</div>' +
       '</div>' +
@@ -6539,27 +6584,27 @@
       minutes: nkNum(d.minutes, 10),
       prayers: d.prayers || {},
       freezeExempt: ex.uids,
-      freezeNames: ex.names.join('، '),
+      freezeNames: null,
       until: (SHUT.freeze && SHUT.freeze.until) || null,
       at: new Date()
     };
     h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
       sysCloseScreen();
       if (!ex.ok && d.on === true) {
-        /* saved, but the exception it depends on is not there: say so in
-           words he can act on instead of leaving him to find out */
+        /* saved, but the exception it depends on did not resolve: say so
+           rather than report a clean save, because the difference is whether
+           he is shut out of his own site. It names nobody. */
         sysPush(sysCard({
           label: T('اتحفظ، بس الاستثناء مش شغال', 'Saved, but the exception is not in force'),
-          text: T('مالقيتش حساب باسم Roka ولا روكا، فالوقفة هتيجي على كل الحسابات ما عدا حسابك. لو حسابها باسم تاني، قولّي الاسم الصح وأنا أظبطه.',
-            'No account named Roka or روكا was found, so the pause will reach every account but yours. If her account is spelled another way, tell me the spelling and I will fix it.'),
+          text: T('اتحفظ، بس الاستثناء مش شغال دلوقتي. قولّي وأنا أظبطه.',
+            'Saved, but the exception is not in force right now. Tell me and I will sort it.'),
           warn: true
         }));
         return;
       }
       sysPush(sysCard({
         label: T('اتحفظ', 'Saved'),
-        text: d.on ? T('الصلاة شغالة: ' + doc.minutes + ' دقايق وقفة، ومش بيتوقفش عليهم ' + (ex.names.join('، ') || 'حد') + ' وحسابك.',
-          'Prayer is on: a ' + doc.minutes + ' minute pause, and never paused for ' + (ex.names.join(', ') || 'nobody') + ' and your account.')
+        text: d.on ? T('الصلاة شغالة: ' + doc.minutes + ' دقايق وقفة.', 'Prayer is on: a ' + doc.minutes + ' minute pause.')
           : T('الصلاة مقفولة.', 'Prayer is off.')
       }));
     }).catch(function (err) {
@@ -6606,7 +6651,6 @@
         '<textarea id="lClose" rows="2" dir="auto">' + esc(d.closeText) + '</textarea></label>' +
       '<label class="sys-field"><span>' + esc(T('رسالة الفتح', 'The message when it reopens')) + '</span>' +
         '<textarea id="lOpen" rows="2" dir="auto">' + esc(d.openText) + '</textarea></label>' +
-      nkExceptLine() +
       '<div class="sys-note">' + esc(T('القفل بيفتح لوحده في الميعاد: نافذة وقت على السيرفر، مش سويتش.',
         'The lock opens by itself at the time: a window on the server, not a switch.')) + '</div>' +
       '</div>' +
@@ -6652,7 +6696,7 @@
       reason: null,
       openText: String(d.openText || '').trim(),
       lockExempt: ex.uids,
-      lockNames: ex.names.join('، '),
+      lockNames: null,
       at: new Date()
     };
     h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
@@ -6660,8 +6704,8 @@
       if (!ex.ok && d.on === true) {
         sysPush(sysCard({
           label: T('اتحفظ، بس الاستثناء مش شغال', 'Saved, but the exception is not in force'),
-          text: T('مالقيتش حساب باسم Roka ولا روكا، فالقفل هيجي على كل الحسابات ما عدا حسابك. لو حسابها باسم تاني، قولّي الاسم الصح وأنا أظبطه.',
-            'No account named Roka or روكا was found, so the lock will reach every account but yours. If her account is spelled another way, tell me the spelling and I will fix it.'),
+          text: T('اتحفظ، بس الاستثناء مش شغال دلوقتي. قولّي وأنا أظبطه.',
+            'Saved, but the exception is not in force right now. Tell me and I will sort it.'),
           warn: true
         }));
         return;
