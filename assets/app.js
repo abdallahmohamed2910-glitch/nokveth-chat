@@ -3474,7 +3474,16 @@
       : document.querySelector('.messages-wrap');
     if (!anchor || !anchor.parentNode) anchor = document.getElementById('composer');
     if (!anchor || !anchor.parentNode) { if (!bar.parentNode) document.body.appendChild(bar); return; }
-    if (bar.nextSibling !== anchor) anchor.parentNode.insertBefore(bar, anchor);
+    if (bar.nextSibling === anchor) { bar.classList.add('pinned'); return; }
+    /* moving this node reloads the player inside it: the iframe is torn down
+       and built again, and the video starts over from zero. So a bar that is
+       already in the right parent is left exactly where it is while a player
+       is mounted. The strip above it is what gets moved instead. */
+    if ((watchState.player || watchState.native) && bar.parentNode === anchor.parentNode) {
+      bar.classList.add('pinned');
+      return;
+    }
+    anchor.parentNode.insertBefore(bar, anchor);
     bar.classList.add('pinned');
   }
 
@@ -3485,7 +3494,14 @@
     /* above the picture, not under it: the strip is the first thing at the top
        of the conversation, and the player sits directly beneath it */
     var bar = document.getElementById('watchBar');
-    var anchor = (inRoom && bar && bar.parentNode)
+    /* The strip always sits immediately above the picture when there is a
+       picture, and above the conversation when there is none. It used to look
+       for the bar only in a room, and in the public room both placement calls
+       aimed at the same anchor, so each one moved the other on every snapshot:
+       bar, strip, bar, strip, several times a second. Every one of those moves
+       reloaded the player inside the bar, which is what restarted every video
+       and every song at the first two seconds. */
+    var anchor = (bar && bar.parentNode && !bar.hidden)
       ? bar
       : (inRoom ? document.getElementById('roomMsgs') : document.querySelector('.messages-wrap'));
     if (!anchor || !anchor.parentNode) return;
