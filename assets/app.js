@@ -934,6 +934,10 @@
     document.addEventListener('keydown', function () { state.touched = true; }, true);
     /* the owner never sees the delete button at all */
     $('#deleteAccountBtn').hidden = !!state.me.admin;
+    /* and he has nobody above him to write to: the door to the owner is not
+       drawn on the owner's own screen. It stays for everybody else. */
+    var ownerDoor = $('#ownerContactBtn');
+    if (ownerDoor) ownerDoor.hidden = isOwnerIdentity();
     /* the owner account is above the plans, and a guest has no plan of his own */
     var upBtn = $('#upgradeBtn');
     if (upBtn) upBtn.hidden = !!state.me.admin || !!state.me.guest;
@@ -5405,6 +5409,7 @@
     ['الرومات', 'كل روم: الاسم، صاحب الروم، الأعضاء، والحالة. قراءة بس'],
     ['الأرقام', 'الحسابات، الأونلاين، رسايل الروم'],
     ['الأغنية', 'أغنية الموقع: تشغيل ووقف للكل، والقايمة اللي بتتغير'],
+    ['ملخص', 'ملخص آخر اللي اتقال في الروم، هنا في الشات'],
     ['التسجيلات', 'تسجيلات المكالمات'],
     ['باك اب', 'كل حاجة في أربع ملفات'],
     ['الأوامر', 'القايمة دي']
@@ -6933,6 +6938,40 @@
     });
   }
 
+  /* the summary, here instead of in the sidebar: the same request the member
+     makes, answered in this chat, and the words stay in the log */
+  function sysSummary() {
+    var be = state.backend;
+    if (!be || !be.summarize) { sysPush(sysSay(summaryErrorText('no_summary_endpoint'))); return; }
+    if (state.summaryBusy) { sysPush(sysSay(T('في ملخص شغال…', 'A summary is already running…'))); return; }
+    state.summaryBusy = true;
+    sysPush(sysSay(T('بقرا آخر اللي اتقال…', 'Reading what was said since your last visit…')));
+    be.summarize({
+      since: summarySince(),
+      conv: '',
+      name: '',
+      lang: (window.NokvethI18n && window.NokvethI18n.lang() === 'en') ? 'en' : 'ar'
+    }).then(function (res) {
+      state.summaryBusy = false;
+      if (!res || res.empty) {
+        sysPush(sysSay(T('مفيش حاجة جديدة من آخر زيارة.', 'Nothing new since your last visit.')));
+        return;
+      }
+      var lines = String(res.text || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+      sysPush(sysCard({
+        label: T('ملخص', 'Summary'),
+        text: '',
+        body: '<div class="sys-sum">' + lines.map(function (l) {
+          var bullet = /^[•\-*]\s*/.test(l);
+          return '<p class="sum-line' + (bullet ? ' b' : '') + '">' + esc(l.replace(/^[•\-*]\s*/, '')) + '</p>';
+        }).join('') + '</div>'
+      }));
+    }).catch(function (err) {
+      state.summaryBusy = false;
+      sysPush(sysSay(summaryErrorText((err && (err.code || err.message)) || '')));
+    });
+  }
+
   function sysHandle(raw) {
     var text = String(raw == null ? '' : raw).trim();
     if (!text) return;
@@ -6956,6 +6995,7 @@
       else sysPush(sysSay(T('الصفحة مش محمّلة بالكامل.', 'The page is not fully loaded.')));
       return;
     }
+    if (sysHas(f, 'ملخص') || sysHas(f, 'ملخصات')) { sysSummary(); return; }
     if (sysHas(f, 'التسجيلات') || sysHas(f, 'تسجيلات')) { sysRecordingsScreen(); return; }
     if (sysHas(f, 'باك اب') || sysHas(f, 'باكاب') || sysHas(f, 'نسخه احتياطيه')) { sysBackup(); return; }
     sysPush(sysSay(T('مش فاهم الأمر ده. اكتب «الأوامر» وهتلاقي القايمة كلها.',
@@ -9748,7 +9788,9 @@
   function paintSummarySide() {
     var section = ensureSummarySection();
     if (!section) return;
-    var show = !!(state.me && !state.me.guest);
+    /* the owner asked for this one to go from his own sidebar: he reads the
+       summary in the System chat instead. A member keeps it. */
+    var show = !!(state.me && !state.me.guest && !isOwnerIdentity());
     section.hidden = !show;
     if (!show) return;
     var list = state.summaries || [];
