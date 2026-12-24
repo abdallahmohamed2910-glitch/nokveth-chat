@@ -229,3 +229,8 @@ body.pfb-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
    a message - no sender, no time, no actions */
 .ann-card{margin:12px auto 14px}
 .ann-card .ann-card-label{margin-bottom:6px;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--accent)}
+
+/* the name is fixed once the account exists, so the sign-up form says it under
+   the field it belongs to: one quiet line, tight to the input, small enough
+   that it never wraps on a phone and never reads like an error */
+.auth-panel .name-note{margin:6px 2px 0;font-size:12px;line-height:1.45;color:var(--text-3)}

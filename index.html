@@ -79,7 +79,8 @@
 
       <form id="signupForm" hidden autocomplete="on">
         <label for="upName">الاسم</label>
-        <input id="upName" type="text" autocomplete="username" spellcheck="false" placeholder="اختار اسم">
+        <input id="upName" type="text" autocomplete="username" spellcheck="false" placeholder="اختار اسم" aria-describedby="upNameNote">
+        <p class="name-note" id="upNameNote">اختار اسمك كويس، مش هتقدر تغيّره تاني.</p>
         <label for="upPass">الباسورد</label>
         <input id="upPass" type="password" autocomplete="new-password" placeholder="6 حروف على الأقل">
         <label for="upPass2">أكد الباسورد</label>
