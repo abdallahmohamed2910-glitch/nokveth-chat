@@ -484,7 +484,7 @@
             ? '<div class="al-add">' +
                 '<input type="url" id="alLink" inputmode="url" autocomplete="off" placeholder="' +
                   esc(T('حط لينك أغنية من يوتيوب', 'Paste a YouTube song link')) + '">' +
-                '<button type="button" class="al-btn primary" id="alAdd">' + esc(T('أضف', 'Add')) + '</button>' +
+                '<button type="button" class="al-btn primary" id="alAdd">' + esc(T('ضيف', 'Add')) + '</button>' +
               '</div>'
             : '<div class="al-add"><input type="text" id="alNewName" maxlength="60" placeholder="' +
                 esc(T('اسم الألبوم', 'Album name')) + '"><button type="button" class="al-btn primary" id="alCreate">' +

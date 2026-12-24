@@ -14,6 +14,20 @@
 
   var SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
+  /* the name the site speaks under. Not the owner's account name on purpose:
+     a welcome must never read as a message he typed himself. */
+  var GREETING_AUTHOR = 'Nokveth Chat';
+
+  /* The owner's welcome in the room, word for word, with the placeholder his
+     text carries. The page puts the new member's name where [الاسم] is; the
+     stored message keeps the placeholder so the rules can pin the words. */
+  var GREETING_DEFAULT = '❤️🎉 حد جديد دخل 👋❤️\n\nأهلاً بيك [الاسم] في نوكڤيث ✨💖🥰\n\n💬 الروم العام مفتوح للجميع، اكتب فيه زي تحب 😍\n📩 ولو حصلت مشكلة أو عندك اقتراح، تواصل مع المالك مباشرة 🙏❤️\n\n👀 يلا عرّفنا بنفسك 💕❤️‍🔥';
+
+  /* The owner's card in his own chat, shown once to a member the first time
+     they open it. Same document, its own field, so he edits both in one
+     place and the two can never drift apart. */
+  var OWNER_CHAT_DEFAULT = '👋 أهلاً بيك\n\nانت في محادثة المالك. اكتب رسالتك وهتوصله على طول 💬\n\n⚠️ عندك رسالة واحدة بس — بعد ما تبعتها مش هتقدر تبعت تاني، فاكتب كل حاجة في رسالة واحدة.\n\n💡 لو عندك مشكلة، قولي إيه اللي حصل وفي أي روم — كده أحلها أسرع\n📩 ولو عندك اقتراح، اكتبه من غير مقدمات، بنقرأ كل حاجة\n\n🙏 استنى ردّي هنا، ومتبعتش نفس الرسالة في الروم العام.';
+
   function FirebaseBackend(config) {
     this.config = config || {};
     this.mode = 'firebase';
@@ -40,7 +54,16 @@
     chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
     reply: true, reactions: true, calls: false, private: false, whisper: false,
     /* every account can write to the owner from the first minute */
-    burn: false, contactOwner: true, pro: false
+    burn: false, contactOwner: true, pro: false,
+    /* V58 — the rest of the features the plans board can place. Every one of
+       them gets a switch on the accounts screen, and a switch set by hand is a
+       real override of the plan for that one account, so the list has to cover
+       the whole board and not just the original thirteen. These defaults are
+       the table the site ships with, and they only answer while no table has
+       been read. */
+    palette: false, schedule: false, summary: true, emojiCustom: true,
+    cutout: true, emoji: true, gif: true, mentions: true, bigReaction: true,
+    polls: true, watch: true, themes: false, profile: false, games: false
   };
   var PERM_NAMES = Object.keys(PERM_DEFAULTS);
 
@@ -60,33 +83,27 @@
     var c = (typeof window !== 'undefined') ? window.NOKVETH_PLANS_CFG : null;
     return (c && c.flags && typeof c.flags === 'object') ? c.flags : null;
   }
-  function permsForTier(tier) {
+  /* What a feature is for one account, worked out now rather than stored:
+     a switch the owner set by hand on that one account, and otherwise the
+     plans table as it stands this minute. Nothing is copied onto the account,
+     so editing the table changes what every member gets the moment it is
+     saved - including somebody he upgrades to Pro afterwards, who gets the
+     plan as it is now and not as it was when they joined.
+
+     V58 - the order is: a marked switch, then the plan, then the value left on
+     the account, then the shipped default. A guest is not a limited member: he
+     is a person with one door, so every switch is open for him. */
+  function permsOf(raw, isOwner, guest, tier, overrides) {
     var t = tierOf(tier);
     var flags = planFlags();
-    var out = {};
-    if (flags) {
-      PERM_NAMES.forEach(function (k) {
-        var row = flags[k];
-        out[k] = !!(row && row[t]);
-      });
-      return out;
-    }
-    out = {
-      chat: true, voiceNotes: true, stickers: true, images: true, videos: true,
-      reply: true, reactions: true, contactOwner: true, 'private': true,
-      calls: false, whisper: false, burn: false, pro: false
-    };
-    if (t === 'pro' || t === 'max') { out.pro = true; out.whisper = true; out.burn = true; }
-    if (t === 'max') out.calls = true;
-    return out;
-  }
-  /* A guest is not a limited member: he is a person with one door. Inside
-     that door he may send anything, so every switch is open for him. What he
-     cannot reach is decided by the guest flag, not by the switches. */
-  function permsOf(raw, isOwner, guest) {
+    var over = (overrides && typeof overrides === 'object') ? overrides : {};
     var out = {};
     PERM_NAMES.forEach(function (k) {
-      out[k] = (isOwner || guest) ? true : (raw && typeof raw[k] === 'boolean' ? raw[k] : PERM_DEFAULTS[k]);
+      if (isOwner || guest) { out[k] = true; return; }
+      if (over[k] === true && raw && typeof raw[k] === 'boolean') { out[k] = raw[k]; return; }
+      var row = flags && flags[k];
+      if (row) { out[k] = !!row[t]; return; }
+      out[k] = (raw && typeof raw[k] === 'boolean') ? raw[k] : PERM_DEFAULTS[k];
     });
     return out;
   }
@@ -586,15 +603,16 @@
   function memberRow(d, ownerName, ownerUid) {
     var v = d.data() || {};
     var admin = ownerUid ? d.id === ownerUid : nameKey(v.name || d.id) === nameKey(ownerName);
+    var p = permsOf(null, admin, false, v.tier, null);
     return { name: v.name || d.id, admin: admin, uid: d.id, guest: !!v.guest,
       tier: tierOf(v.tier), photoURL: v.photoURL || '', colour: v.colour || '',
       /* the directory carries a name and a colour, not the switches: a member
          is not allowed to read somebody else's profile */
       permsKnown: false,
-      perms: permsOf(null, admin),
-      callsEnabled: permsOf(null, admin).calls,
-      dmEnabled: permsOf(null, admin)['private'],
-      whisperEnabled: permsOf(null, admin).whisper,
+      perms: p,
+      callsEnabled: p.calls,
+      dmEnabled: p['private'],
+      whisperEnabled: p.whisper,
       createdAt: v.createdAt || 0 };
   }
 
@@ -605,12 +623,17 @@
     var admin = ownerUid
       ? (v.uid || d.id) === ownerUid
       : nameKey(v.name || d.id) === nameKey(ownerName);
+    var p = permsOf(v.perms, admin, !!v.guest, v.tier, v.permOverrides);
     return { name: v.name || d.id, admin: admin, uid: v.uid || d.id, guest: !!v.guest,
       tier: tierOf(v.tier), photoURL: v.photoURL || '', colour: v.colour || '', permsKnown: true,
-      perms: permsOf(v.perms, admin, !!v.guest),
-      callsEnabled: permsOf(v.perms, admin).calls,
-      dmEnabled: permsOf(v.perms, admin)['private'],
-      whisperEnabled: permsOf(v.perms, admin).whisper,
+      perms: p,
+      /* what is stored on the account, and which of those the owner set by
+         hand: everything else is the plan's answer and is never written down */
+      permsStored: (v.perms && typeof v.perms === 'object') ? v.perms : {},
+      permOverrides: (v.permOverrides && typeof v.permOverrides === 'object') ? v.permOverrides : {},
+      callsEnabled: p.calls,
+      dmEnabled: p['private'],
+      whisperEnabled: p.whisper,
       createdAt: v.createdAt || 0 };
   }
 
@@ -695,13 +718,14 @@
     });
   };
 
-  FirebaseBackend.prototype._afterAuth = function (user, name, admin, colour, perms, photoURL, guest, tier) {
+  FirebaseBackend.prototype._afterAuth = function (user, name, admin, colour, perms, photoURL, guest, tier, overrides) {
     var isGuest = !!guest;
     /* V23 — the owner is the account whose id matches, full stop. The flag the
        caller passes is a name-based guess in one path (restore), and a stale or
        missing one must never be able to lock the owner out of his own plan,
        his calls or his dashboard. */
     if (this.ownerUid && user && user.uid === this.ownerUid) admin = true;
+    var sessionPerms = permsOf(perms, !!admin, isGuest, (admin || isGuest) ? 'max' : tier, overrides);
     this.session = {
       name: name,
       admin: !!admin,
@@ -709,12 +733,13 @@
       /* the owner account is above the plans, and so is a guest: his door is
          the guest flag, not a price. Everything is open for both. */
       tier: (admin || isGuest) ? 'max' : tierOf(tier),
-      /* the owner and a guest always may do everything; everybody else by
-         permission */
-      perms: permsOf(perms, !!admin, isGuest),
-      callsEnabled: permsOf(perms, !!admin, isGuest).calls,
-      dmEnabled: permsOf(perms, !!admin, isGuest)['private'],
-      whisperEnabled: permsOf(perms, !!admin, isGuest).whisper,
+      /* the owner and a guest always may do everything; everybody else by the
+         plan, unless the owner set a switch for this one account by hand */
+      perms: sessionPerms.perms,
+      permOverrides: (overrides && typeof overrides === 'object') ? overrides : {},
+      callsEnabled: sessionPerms.calls,
+      dmEnabled: sessionPerms['private'],
+      whisperEnabled: sessionPerms.whisper,
       colour: colour || '',
       uid: user.uid,
       token: user.uid,
@@ -825,7 +850,8 @@
         /* chat, voice notes, stickers, pictures, video, reply and reactions
            are on; calls, private chats and whispers wait for the owner */
         tier: isOwner ? 'max' : 'free',
-        perms: permsOf(null, !!isOwner),
+        /* V58 - no switches are written at sign-up: what a member may do is
+           their plan's column, read at the moment it is asked */
         callsEnabled: !!isOwner,
         dmEnabled: !!isOwner,
         whisperEnabled: !!isOwner,
@@ -852,7 +878,18 @@
         at: Date.now()
       }).catch(function () { return null; });
     }).then(function () {
-      return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null, '', false, 'max');
+      return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null, '', false, 'max', null);
+    }).then(function (done) {
+      /* the room's welcome, as a real message: the last step of a sign-up and
+         never a reason for one to fail. Anything thrown here would reach the
+         rollback below and delete the account that was just made, so it is
+         caught twice: in writeGreeting and here as well. */
+      if (isOwner) return done;
+      try {
+        return self.writeGreeting().then(function () { return done; }, function () { return done; });
+      } catch (e) {
+        return done;
+      }
     }).catch(function (err) {
       if (cred) {
         /* the rollback of a half-made account. Each reference is asked for
@@ -892,7 +929,7 @@
           }
           var data = profile.data();
           var real = data.name || clean;
-          return self._afterAuth(cred.user, real, self.isOwnerName(real, cred.user.uid), data.colour, data.perms, data.photoURL || '', !!data.guest, data.tier);
+          return self._afterAuth(cred.user, real, self.isOwnerName(real, cred.user.uid), data.colour, data.perms, data.photoURL || '', !!data.guest, data.tier, data.permOverrides);
         });
       });
   };
@@ -906,7 +943,7 @@
         self._accountRef(user.uid).then(function (ref) { return self._fs.getDoc(ref); }).then(function (snap) {
           if (!snap.exists()) return resolve(null);
           var v = snap.data();
-          resolve(self._afterAuth(user, v.name, self.isOwnerName(v.name), v.colour, v.perms, v.photoURL || '', !!v.guest, v.tier));
+          resolve(self._afterAuth(user, v.name, self.isOwnerName(v.name), v.colour, v.perms, v.photoURL || '', !!v.guest, v.tier, v.permOverrides));
         }).catch(function () { resolve(null); });
       });
     });
@@ -952,8 +989,9 @@
 
   FirebaseBackend.prototype.permissionNames = function () { return PERM_NAMES.slice(); };
 
-  /* One click sets the plan and all thirteen switches in a single write. The
-     switches stay editable one by one afterwards; the plan keeps its name. */
+  /* One click sets the plan. V58 - and nothing else: the switches are not
+     copied onto the account, so the member gets whatever the table says at the
+     moment they ask, including changes the owner makes after this click. */
   FirebaseBackend.prototype.setTier = function (uid, tier) {
     var fs = this._fs;
     if (!this.session || !this.session.admin) {
@@ -961,7 +999,7 @@
     }
     if (!uid) return Promise.reject(new Error('No account was given.'));
     var t = tierOf(tier);
-    return fs.updateDoc(fs.doc(this.db, 'accounts', uid), { tier: t, perms: permsForTier(t) });
+    return fs.updateDoc(fs.doc(this.db, 'accounts', uid), { tier: t });
   };
 
   FirebaseBackend.prototype.tierNames = function () { return ['free', 'pro', 'max']; };
@@ -978,12 +1016,10 @@
     }
     if (!uid) return Promise.reject(new Error('No account was given.'));
     var flag = !!on;
-    /* The switches are written with the flag, because the rules read the
-       account document, not the session: a guest needs private = true for the
-       thread with the owner to be allowed at all. Turning the flag off puts
-       the account back on the normal defaults, which the owner can then
-       adjust as usual. */
-    var patch = { guest: flag, perms: permsOf(null, false, flag) };
+    /* V58 - only the flag is written. The rules read the guest flag itself
+       (isGuest()), so a guest needs no copy of the switches, and turning the
+       flag off puts the account straight back on its plan. */
+    var patch = { guest: flag };
     return fs.updateDoc(fs.doc(this.db, 'accounts', uid), patch).then(function () {
       if (flag) {
         return Promise.all([
@@ -1022,7 +1058,11 @@
       /* the two fields a backup used to lose */
       whisper: v.whisper || null,
       burn: !!v.burn,
-      burnedBy: v.burnedBy || {}
+      burnedBy: v.burnedBy || {},
+      /* the site's welcome: a real message in the room, marked as one so the
+         page draws it as a line from the site and not as a person speaking */
+      kind: v.kind || '',
+      greeted: v.greeted || ''
     };
   };
 
@@ -1828,14 +1868,12 @@
     return out;
   }
 
-  FirebaseBackend.prototype.savePlans = function (data) {
-    var fs = this._fs;
-    if (!this.session || !this.isOwnerName(this.session.name)) {
-      return Promise.reject(new Error('Only the owner can change the plans.'));
-    }
+  /* V58 — one shape for the settings/plans document, whether it is written
+     alone or in a batch with the accounts it moves. */
+  function plansDoc(self, data) {
     var rows = Array.isArray(data && data.rows) ? data.rows.slice(0, 400) : [];
     function cut(v, n) { return String(v == null ? '' : v).slice(0, n); }
-    return fs.setDoc(fs.doc(this.db, 'settings', 'plans'), {
+    return {
       rows: rows.map(function (r) {
         return {
           id: cut(r.id, 40), g: cut(r.g, 80), gAr: cut(r.gAr, 80),
@@ -1854,8 +1892,42 @@
       },
       showOnUpgrade: !!(data && data.showOnUpgrade),
       updatedAt: Date.now(),
-      by: this.session.name
+      by: self.session ? self.session.name : ''
+    };
+  }
+
+  FirebaseBackend.prototype.savePlans = function (data) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can change the plans.'));
+    }
+    return fs.setDoc(fs.doc(this.db, 'settings', 'plans'), plansDoc(this, data));
+  };
+
+  /* V58 — the table and every account it moves, in one commit. A save that
+     half-applies is worse than no save: if the commit is refused, nothing is
+     written and the owner's table is exactly what it was before he pressed the
+     button. Each write in the batch is checked by the rules on its own, so the
+     owner's own limits still apply to every document in it. */
+  FirebaseBackend.prototype.savePlansBundle = function (data, patches) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can change the plans.'));
+    }
+    if (!fs || !this.db || typeof fs.writeBatch !== 'function') {
+      return Promise.reject(new Error('Not ready.'));
+    }
+    var db = this.db;
+    var batch = fs.writeBatch(db);
+    batch.set(fs.doc(db, 'settings', 'plans'), plansDoc(this, data));
+    var list = Array.isArray(patches) ? patches.slice(0, 400) : [];
+    var written = 0;
+    list.forEach(function (p) {
+      if (!p || !p.uid || !p.perms) return;
+      batch.update(fs.doc(db, 'accounts', String(p.uid)), { perms: p.perms });
+      written++;
     });
+    return batch.commit().then(function () { return { accounts: written }; });
   };
 
   /* V46 — put one account on the table: its own plan's column for every key
@@ -2534,6 +2606,106 @@
     return fs.deleteDoc(fs.doc(this.db, 'settings', 'welcome')).catch(function () {});
   };
 
+  /* ---------------- the owner's two welcomes, one document ----------------
+   * settings/greeting holds both of his approved texts:
+   *   text       the welcome that lands in the room when an account is made
+   *   ownerChat  the card a member sees the first time they open his chat
+   * One document, one panel, so the two can never drift apart and he edits
+   * either of them in the same place. An empty field means that welcome is
+   * off; neither is ever written on its own.
+   */
+  FirebaseBackend.prototype.greetingDefault = function () {
+    return GREETING_DEFAULT;
+  };
+
+  FirebaseBackend.prototype.ownerChatDefault = function () {
+    return OWNER_CHAT_DEFAULT;
+  };
+
+  FirebaseBackend.prototype.getGreeting = function () {
+    var fs = this._fs;
+    return fs.getDoc(fs.doc(this.db, 'settings', 'greeting')).then(function (snap) {
+      return snap.exists() ? (snap.data().text || '') : '';
+    }).catch(function () { return ''; });
+  };
+
+  FirebaseBackend.prototype.getOwnerChat = function () {
+    var fs = this._fs;
+    return fs.getDoc(fs.doc(this.db, 'settings', 'greeting')).then(function (snap) {
+      return snap.exists() ? (snap.data().ownerChat || '') : '';
+    }).catch(function () { return ''; });
+  };
+
+  /* every save merges: the two fields share a document, so writing one must
+     never take the other with it */
+  FirebaseBackend.prototype.setGreeting = function (text) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can change this.'));
+    }
+    var clean = String(text || '').trim();
+    if (clean.length > 400) return Promise.reject(new Error('Keep it under 400 characters.'));
+    return fs.setDoc(fs.doc(this.db, 'settings', 'greeting'), {
+      text: clean, at: Date.now(), by: this.session.name
+    }, { merge: true });
+  };
+
+  FirebaseBackend.prototype.setOwnerChat = function (text) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can change this.'));
+    }
+    var clean = String(text || '').trim();
+    if (clean.length > 600) return Promise.reject(new Error('Keep it under 600 characters.'));
+    return fs.setDoc(fs.doc(this.db, 'settings', 'greeting'), {
+      ownerChat: clean, at: Date.now(), by: this.session.name
+    }, { merge: true });
+  };
+
+  /* turning one off empties its field, not the document: the other welcome
+     lives in the same place and must survive */
+  FirebaseBackend.prototype.clearGreeting = function () {
+    return this.setGreeting('');
+  };
+
+  FirebaseBackend.prototype.clearOwnerChat = function () {
+    return this.setOwnerChat('');
+  };
+
+  /* one write, once, at the end of a sign-up, and never at a sign-in: this is
+     only ever called from _register. A refusal - the rules not published yet,
+     the quota gone, the template empty - is not an error the person signing up
+     should ever see: it resolves false and the account is made either way. */
+  FirebaseBackend.prototype.writeGreeting = function () {
+    var self = this, fs = this._fs;
+    if (!this.session) return Promise.resolve(false);
+    var uid = this.session.uid;
+    var name = this.session.name;
+    return this.getGreeting().then(function (text) {
+      var line = String(text || '').trim();
+      if (!line) return false;
+      if (line.length > 400) line = line.slice(0, 400);
+      /* One welcome per account, and the document id is how: the same person
+         signing up twice finds their own row and writes nothing. Different
+         people get one each, because the words greet the person by name. */
+      var ref = fs.doc(self.db, 'messages', 'greet-' + uid);
+      return fs.getDoc(ref).then(function (snap) {
+        if (snap.exists()) return false;
+        return fs.setDoc(ref, {
+          author: GREETING_AUTHOR,
+          uid: uid,
+          greeted: name,
+          text: line,
+          createdAt: fs.serverTimestamp(),
+          kind: 'greeting',
+          reactions: {},
+          deleted: false
+        }).then(function () { return true; });
+      });
+    }).catch(function () { return false; });
+  };
+
+
   /* ---------------- talking to the owner ----------------
    * One request per account, kept at requests/<uid>. What the person writes
    * goes in its own subcollection, the owner's answers in another, so the
@@ -3041,16 +3213,32 @@
     });
   };
 
-  FirebaseBackend.prototype.onAnnouncement = function (cb) {
+  /* every announcement, oldest first: each one is a card in the room at the
+     moment it was sent, so the stream carries the list and not only the last
+     one. The window is the newest ANNOUNCEMENTS_KEPT, the same size as a page
+     of the room, so an announcement only drops out of the flow when it is
+     older than the history anybody keeps on screen. */
+  var ANNOUNCEMENTS_KEPT = 30;
+
+  FirebaseBackend.prototype.onAnnouncements = function (cb) {
     var fs = this._fs;
     var unsub = fs.onSnapshot(fs.query(fs.collection(this.db, 'announcements'),
-      fs.orderBy('at', 'desc'), fs.limit(1)), function (snap) {
-      var doc = snap.docs[0];
-      var v = doc ? doc.data() : null;
-      try { cb(v ? { id: doc.id, text: v.text || '', at: v.at || 0, by: v.by || '' } : null); } catch (e) { console.error(e); }
-    }, function (err) { console.warn('[nokveth] announcement', err); });
+      fs.orderBy('at', 'desc'), fs.limit(ANNOUNCEMENTS_KEPT)), function (snap) {
+      var list = snap.docs.map(function (doc) {
+        var v = doc.data() || {};
+        return { id: doc.id, text: v.text || '', at: v.at || 0, by: v.by || '' };
+      }).reverse();
+      try { cb(list); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] announcements', err); });
     this._unsubs.push(unsub);
     return unsub;
+  };
+
+  /* the newest one, for the dashboard's own line: one stream, not two */
+  FirebaseBackend.prototype.onAnnouncement = function (cb) {
+    return this.onAnnouncements(function (list) {
+      cb(list && list.length ? list[list.length - 1] : null);
+    });
   };
 
   /* everything, for the backup button: the room and every private thread */

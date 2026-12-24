@@ -306,7 +306,7 @@ function previewOf(doc, lang) {
   const media = (doc && doc.media) || null;
   const kind = media && media.kind ? String(media.kind) : '';
   const word = MEDIA_WORDS[kind] || (ar ? 'رسالة' : 'Message');
-  return ar ? 'أرسل ' + word : 'Sent ' + word;
+  return ar ? 'بعت ' + word : 'Sent ' + word;
 }
 
 function nameOf(doc) {
@@ -426,8 +426,8 @@ async function planFor(env, kind, body, uid, token) {
     const who = String((call.data.names && call.data.names[0]) || '').trim() || (ar ? 'حد' : 'Someone');
     return {
       to,
-      title: ar ? 'مكالمة في الغرفة' : 'Room call',
-      body: ar ? who + ' فتح مكالمة في الغرفة' : who + ' started a room call',
+      title: ar ? 'مكالمة في الروم' : 'Room call',
+      body: ar ? who + ' فتح مكالمة في الروم' : who + ' started a room call',
       data: { call: body.callId, from: uid, name: who, mode: call.data.mode || 'audio' },
       urgency: 'high',
       topic: 'roomcall-' + body.callId

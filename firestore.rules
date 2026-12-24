@@ -1,6 +1,21 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules (v18)
+// Nokveth Chat — Firestore security rules (V58)
+//   V58  a member's features come from the plans table as it stands, never from
+//        a copy kept on the account. permOf() answers from a switch the owner
+//        set by hand on that one account and otherwise from the plan, read in
+//        the request itself, so his save is live for enforcement at once and
+//        nobody keeps the plan they joined with. The two call conditions that
+//        read the account's own copy of the switches now go through permOf().
+//        See permOf below, and the create and update rules under calls/.
+//        The same version carries the site's welcome in the room: the one
+//        message written under the site's own name, 'Nokveth Chat', whose
+//        words must equal settings/greeting.text verbatim and whose `greeted`
+//        must be the writer's own name, so a member can neither put words in
+//        the site's mouth nor greet anybody but themselves. It carries no
+//        reply, no media, no whisper and no burn, and the create rule allows
+//        it the two keys `kind` and `greeted`. See the messages create rule
+//        below.
 //   v45  a guest account is a full chat with the owner and nothing else: he
 //        calls (voice and video), and sends stickers, pictures, video, files
 //        and voice notes inside that door, on the same rules as a member in
@@ -282,13 +297,18 @@ service cloud.firestore {
       return planOnFor(request.auth.uid, name);
     }
 
-    /* A switch the owner set by hand on one account wins over the table; when
-       there is none, the plan decides. That is what makes the table real
-       without wiping the one-off changes he made in Accounts. */
+    /* V58 — a switch the owner set by hand on one account wins over the table,
+       and it is the only thing an account stores about a feature. Anything
+       else comes from the plans table as it stands for this request, so the
+       owner's save is live for enforcement at once and nobody keeps a copy of
+       the plan from the day they joined or were upgraded. */
     function permOf(uid, name) {
-      return (isOwner() || isGuest())
-        ? true
-        : acct(uid).get('perms', {}).get(name, planDefault(uid, name)) == true;
+      if (isOwner() || isGuest()) return true;
+      let a = acct(uid);
+      if (a.get('permOverrides', {}).get(name, false) == true) {
+        return a.get('perms', {}).get(name, false) == true;
+      }
+      return planDefault(uid, name);
     }
     function permOn(name) {
       return signedIn() && !isGuest() && permOf(request.auth.uid, name);
@@ -623,9 +643,28 @@ service cloud.firestore {
         && (permOn('chat') || isOwner())
         && request.resource.data.keys().hasOnly(['uid', 'author', 'authorId', 'text', 'createdAt',
              'replyTo', 'media', 'forwardedFrom', 'reactions', 'deleted', 'whisper',
-             'burn', 'burnReaders', 'burnedBy', 'seen'])
+             'burn', 'burnReaders', 'burnedBy', 'seen', 'kind', 'greeted'])
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.author == myName()
+        /* V58 - the welcome in the room is the one message not written under
+           the writer's own name: it comes from the site, at sign-up, and
+           there is no server to write it. The name is a constant, the words
+           must be the owner's template verbatim, the name inside `greeted`
+           must be the writer's own, and it carries nothing else - no reply,
+           no media, no whisper, no burn. A member cannot put words in the
+           site's mouth, and cannot greet anybody but themselves. */
+        && (request.resource.data.author == myName()
+            || (request.resource.data.get('kind', '') == 'greeting'
+                && request.resource.data.author == 'Nokveth Chat'))
+        && (!('kind' in request.resource.data)
+            || (exists(/databases/$(database)/documents/settings/greeting)
+                && request.resource.data.kind == 'greeting'
+                && request.resource.data.get('greeted', '') == myName()
+                && request.resource.data.text == get(/databases/$(database)/documents/settings/greeting).data.text
+                && request.resource.data.get('replyTo', null) == null
+                && request.resource.data.get('media', null) == null
+                && request.resource.data.get('forwardedFrom', null) == null
+                && !('whisper' in request.resource.data)
+                && !('burn' in request.resource.data)))
         /* V17 — four fields a client must not choose for itself:
            the id under the name (a label the page draws), the time (a future
            timestamp would pin a message to the top of the room for ever), and
@@ -1065,7 +1104,7 @@ service cloud.firestore {
               /* V13 — the owner is called like anybody else now. His own
                  switches never limit him, so the check is skipped for him. */
               && (request.resource.data.members[1] == ownerUid()
-                  || acct(request.resource.data.members[1]).get('perms', {}).get('calls', false) == true))
+                  || permOf(request.resource.data.members[1], 'calls'))
           || (!isGuest()
               && request.resource.data.room == 'general'
               && request.resource.data.members.size() == 1
@@ -1099,7 +1138,7 @@ service cloud.firestore {
              limit him. */
           && exists(/databases/$(database)/documents/accounts/$(addedUid()))
           && (addedUid() == ownerUid()
-              || acct(addedUid()).get('perms', {}).get('calls', false) == true)
+              || permOf(addedUid(), 'calls'))
           /* the name appended is that person's own name, from their profile */
           && request.resource.data.names is list
           && request.resource.data.names.size() == request.resource.data.members.size()

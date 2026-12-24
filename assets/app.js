@@ -107,6 +107,9 @@
     seenIds: {},
     titleUnread: 0,
     pinned: null,
+    /* every announcement, oldest first: each one is a card in the room at
+       the moment it was sent, so the list is kept and not only the last */
+    announcements: [], annSig: '',
     mediaCache: {},
     searchTimer: null,
     whisperTo: null,
@@ -369,7 +372,16 @@
     tip.className = 'hint-tip';
     tip.textContent = text;
     document.body.appendChild(tip);
-    var rect = target ? target.getBoundingClientRect() : { top: 120, left: 24, width: 0, bottom: 140 };
+    var rect = target ? target.getBoundingClientRect() : null;
+    /* a control that left the bar for the long-press menu has no box of its own:
+       the hint points at the Send button that opened the menu, not at the corner
+       of the screen */
+    if (rect && !rect.width && !rect.height) {
+      var host = el.closest ? el.closest('form.composer') : null;
+      var anchor = host ? host.querySelector('.send-btn') : null;
+      if (anchor) rect = anchor.getBoundingClientRect();
+    }
+    if (!rect) rect = { top: 120, left: 24, width: 0, bottom: 140 };
     var top = rect.top - tip.offsetHeight - 8;
     if (top < 8) top = rect.bottom + 8;
     tip.style.top = top + 'px';
@@ -1072,10 +1084,23 @@
     return !!(state.me && ownerUid && state.me.uid === ownerUid);
   }
 
+  /* V58 - the order is the owner's own switch for this account, then the plans
+     table as it stands right now, then whatever is left on the account. The
+     table is read live, so a feature he moves reaches every member the moment
+     he saves, without anybody signing in again. */
+  function planAnswer(name) {
+    if (!window.NokvethPlans || !window.NokvethPlans.allows) return null;
+    try { return window.NokvethPlans.allows(name, myTier()); } catch (e) { return null; }
+  }
+
   function can(name) {
     if (!state.me) return false;
     if (state.me.admin || isOwnerIdentity()) return true;
     var p = state.me.perms || {};
+    var o = state.me.permOverrides || {};
+    if (o[name] === true && typeof p[name] === 'boolean') return p[name];
+    var plan = planAnswer(name);
+    if (plan != null) return plan;
     return typeof p[name] === 'boolean' ? p[name] : !!PERM_DEFAULTS[name];
   }
 
@@ -1126,10 +1151,21 @@
   window.NOKVETH_MARK_PLAN_LOCK = markPlanLock;
 
   function planAllows(key, fallbackTier) {
-    var answer = (window.NokvethPlans && window.NokvethPlans.allows)
-      ? window.NokvethPlans.allows(key, myTier())
-      : null;
-    return answer == null ? tierAtLeast(fallbackTier) : answer;
+    /* the owner is never limited by the table: a feature he has put in no plan
+       still works for him, exactly as it did before the table existed */
+    if (state.me && (state.me.admin || isOwnerIdentity())) return true;
+    /* V58 — only a switch he set by hand on this account beats the plan, and it
+       has to be marked as his: everything else on the account is a leftover
+       copy of some older table and must never win over the one in force now.
+       The same order is written into the server rules, so both sides answer
+       the same thing for the same person. */
+    var mine = state.me && state.me.perms;
+    var marked = state.me && state.me.permOverrides;
+    if (marked && marked[key] === true && mine && typeof mine[key] === 'boolean') return mine[key];
+    var answer = planAnswer(key);
+    if (answer != null) return answer;
+    if (mine && typeof mine[key] === 'boolean') return mine[key];
+    return tierAtLeast(fallbackTier);
   }
 
   /* a locked thing opens the plans, so the way forward is one tap away */
@@ -1371,7 +1407,7 @@
       var arWait = (window.NokvethI18n ? window.NokvethI18n.lang() : 'ar') === 'ar';
       root.innerHTML =
         '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal v2">' +
-        '<div class="modal-head"><h3>' + (arWait ? 'ترقية الخطة' : 'Upgrade your plan') + '</h3>' +
+        '<div class="modal-head"><h3>' + (arWait ? 'رقّي خطتك' : 'Upgrade your plan') + '</h3>' +
         '<button class="icon-btn" id="upClose" aria-label="Close">\u2715</button></div>' +
         '<div class="modal-body"><p class="plans-lead plans-wait">' +
         (arWait ? 'بيحمّل الخطط…' : 'Loading the plans…') + '</p></div></div></div>';
@@ -1419,7 +1455,7 @@
         (current
           ? '<button type="button" class="pcard-btn ghost" disabled>' + L('Your current plan', 'خطتك الحالية') + '</button>'
           : '<button type="button" class="pcard-btn' + (p.best ? ' primary' : '') + '" data-plan="' + p.id + '">' +
-            L('Subscribe now', 'اشترك الآن') + '</button>') +
+            L('Subscribe now', 'اشترك دلوقتي') + '</button>') +
         '<ul class="pcard-feats">' + feats.map(function (f) {
           var label = typeof f === 'string' ? f : f[0];
           return '<li><span class="pcard-ic" aria-hidden="true">' + ICON.check + '</span>' + esc(label) + '</li>';
@@ -1429,7 +1465,7 @@
 
     root.innerHTML =
       '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal v2">' +
-      '<div class="modal-head"><h3>' + L('Upgrade your plan', 'ترقية الخطة') + '</h3>' +
+      '<div class="modal-head"><h3>' + L('Upgrade your plan', 'رقّي خطتك') + '</h3>' +
       '<button class="icon-btn" id="upClose" aria-label="Close">\u2715</button></div>' +
       '<div class="modal-body">' +
       '<p class="plans-lead">' + L('Pick the plan that fits. The owner turns it on for your account; nothing is paid here.',
@@ -1480,7 +1516,7 @@
       toast(ar ? 'طلبك وصل للمالك ✓' : T('طلبك وصل للمالك.', 'Your request reached the owner.'));
       closeModal();
     }).catch(function (err) {
-      if (btn) { btn.disabled = false; btn.textContent = ar ? 'اشترك الآن' : 'Subscribe now'; }
+      if (btn) { btn.disabled = false; btn.textContent = ar ? 'اشترك دلوقتي' : 'Subscribe now'; }
       var m = (err && err.message) || '';
       if (/already/i.test(m)) {
         toast(ar ? 'عندك طلب مفتوح بالفعل — المالك هيرد عليك في الخاص.' : T('عندك طلب مفتوح بالفعل. المالك هيرد عليك.', 'You already have a request open. The owner will answer you.'));
@@ -1668,6 +1704,13 @@
        from the public directory carries no switches at all, so it cannot say
        no: the attempt is made and the rules answer. */
     if (acc.permsKnown === true) {
+      /* V58 — the plan in force now, unless the owner set this one switch by
+         hand on that account. The row's copy of the plan is never the answer. */
+      var over = acc.permOverrides || {};
+      if (over.calls === true && acc.perms && typeof acc.perms.calls === 'boolean') return acc.perms.calls;
+      var plan = (window.NokvethPlans && window.NokvethPlans.allows)
+        ? window.NokvethPlans.allows('calls', acc.tier) : null;
+      if (plan != null) return plan;
       if (acc.perms && typeof acc.perms.calls === 'boolean') return acc.perms.calls;
       return acc.callsEnabled === true;
     }
@@ -1775,10 +1818,22 @@
         if (!state.welcomed) renderMessages({ keepScroll: true });
       });
     }
-    if (state.backend.onAnnouncement) {
-      state.backend.onAnnouncement(function (a) {
-        state.announcement = a;
-        paintAnnouncement();
+    /* the announcements are not messages: each one is a card the site drops
+       into the room at the moment it was sent, so the stream carries all of
+       them and every card keeps its own place in the conversation. */
+    forgetAnnounceBar();
+    if (state.backend.onAnnouncements) {
+      state.backend.onAnnouncements(function (list) {
+        var sig = (list || []).map(function (a) {
+          return a.id + ':' + (a.at || 0) + ':' + (a.text || '').length;
+        }).join('|');
+        if (sig === state.annSig) return;
+        state.annSig = sig;
+        state.announcements = list || [];
+        var follow = state.atBottom || nearBottom($('#messages'));
+        renderMessages({ keepScroll: !follow }).then(function () {
+          if (follow) scrollToBottom();
+        });
       });
     }
     if (state.backend.onPinned) {
@@ -2233,6 +2288,15 @@
     state.burnRoom = !!on;
     var btn = $('#burnBtn');
     if (btn) btn.classList.toggle('on', state.burnRoom);
+    /* the flame is off the bar now, so the only sign that the next message will
+       burn is this chip. Without it a person arms burning from the menu, sees
+       nothing, and sends a message they thought was ordinary. */
+    var chip = $('#burnChip');
+    if (chip) {
+      var label = $('#burnLabel');
+      if (label) label.textContent = T('الرسالة الجاية هتحترق', 'The next message burns');
+      chip.hidden = !state.burnRoom;
+    }
   }
 
   function setBurnDm(on) {
@@ -2424,6 +2488,46 @@
     return html;
   }
   function emojiHtml(text) { return emojiMarkup(esc(text)); }
+
+  /* Our own emoji are private-use characters that no font draws, and the pass
+     that turns them into pictures lives in emoji-inline.js: it sweeps a bubble
+     when the bubble is added, and again on an 800ms timer. The timer is what a
+     message redrawn by a snapshot was waiting for - the bubble showed the bare
+     character, which is an empty box, for up to a second, and then the artwork
+     came back. The conversion here is the same one, run in the same task that
+     writes the list, so there is no frame in which the character is bare.
+
+     Text nodes only. The markup the renderer writes carries the same character
+     in alt="", and a plain replace over the html would put an <img> inside an
+     attribute and break the bubble. */
+  var OWN_EMOJI = /[\u{E000}-\u{F8FF}]/u;
+  var OWN_EMOJI_SKIP = { CODE: 1, PRE: 1, TEXTAREA: 1, SCRIPT: 1, STYLE: 1 };
+  function ownEmojiNow(root) {
+    if (!root || !root.querySelectorAll || !window.NOK_EMOJIFY) return 0;
+    var done = 0;
+    Array.prototype.forEach.call(root.querySelectorAll('.msg-text'), function (el) {
+      var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+      var nodes = [], node;
+      while ((node = walker.nextNode())) {
+        var par = node.parentNode;
+        if (!par || par.nodeType !== 1) continue;
+        if (OWN_EMOJI_SKIP[par.tagName]) continue;
+        if (par.classList && (par.classList.contains('nkemo') || par.classList.contains('nke'))) continue;
+        if (OWN_EMOJI.test(node.nodeValue || '')) nodes.push(node);
+      }
+      nodes.forEach(function (n) {
+        var html = window.NOK_EMOJIFY(n.nodeValue);
+        if (!html || html === n.nodeValue) return;
+        var box = document.createElement('span');
+        box.innerHTML = html;
+        var frag = document.createDocumentFragment();
+        while (box.firstChild) frag.appendChild(box.firstChild);
+        n.parentNode.replaceChild(frag, n);
+        done++;
+      });
+    });
+    return done;
+  }
 
   /* A notification is a line of the operating system's own text: no artwork
      there, and no font with our characters, so an own emoji travels as its
@@ -4531,6 +4635,41 @@
     if (attachPoll) attachPoll.hidden = !planAllows('polls', 'free');
   }
 
+  /* An announcement is not a message: it is the card the site drops into the
+     conversation at the moment it was sent. Only the ones inside the window of
+     messages that is loaded take part, so a card from last month does not jump
+     to the top of a room whose older messages are not on screen yet - it
+     arrives when they do. */
+  function inFlowAnnouncements(list, messages) {
+    if (!list || !list.length) return [];
+    var floor = (messages && messages.length) ? (messages[0].createdAt || 0) : 0;
+    return list.filter(function (a) {
+      if (!a || !a.id || !a.text) return false;
+      if (floor && (a.at || 0) < floor) return false;
+      return true;
+    }).map(function (a) {
+      return {
+        id: 'ann-' + a.id, annId: a.id, announcement: true, text: a.text,
+        at: a.at || 0, createdAt: a.at || 0, author: '',
+        reactions: {}, deleted: false
+      };
+    });
+  }
+
+  /* the same card a member sees at the top of the owner chat, in the flow:
+     the site's mark, the owner's words, signed Nokveth Chat. No sender, no
+     time, no actions, nothing to reply to or react to, and it is not counted
+     as a message from anybody. */
+  function announcementHtml(a) {
+    return '<article class="owner-intro ann-card" data-id="' + esc(a.id) + '" data-ann="' + esc(a.annId) + '">' +
+      '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
+      '<div class="owner-intro-body">' +
+      '<div class="ann-card-label">' + esc(T('إعلان', 'Announcement')) + '</div>' +
+      '<div class="msg-text" dir="auto">' + highlightMentions(a.text) + '</div>' +
+      '<div class="owner-intro-who">Nokveth Chat</div>' +
+      '</div></article>';
+  }
+
   function renderMessages(opts) {
     watchReactions(state.messages);
     opts = opts || {};
@@ -4540,7 +4679,8 @@
     var beforeTop = scroller.scrollTop;
 
     /* what is due from the schedule joins the room in its own place in time */
-    var visible = mergedFeed(state.messages, dueAsMessages(state.sched.mainDue));
+    var visible = mergedFeed(mergedFeed(state.messages, dueAsMessages(state.sched.mainDue)),
+      inFlowAnnouncements(state.announcements, state.messages));
     var welcome = state.welcome && !state.welcomed ? state.welcome : '';
     var jobs = visible.map(function (msg) {
       return fetchWhisper(msg).then(function () {
@@ -4563,6 +4703,10 @@
           divider = '<div class="day-divider"><span>' + esc(day) + '</span></div>';
           lastDay = day;
         }
+
+        /* an announcement has no sender and no time of its own to show: it
+           is the card the site drops into the flow at the moment it was sent */
+        if (msg.announcement) return divider + announcementHtml(msg);
 
         /* one avatar per run: a message from the same person, within five
            minutes of the one above it and under the same day, is part of that
@@ -4597,6 +4741,23 @@
            deleted. The reply that pointed at it keeps its words and loses
            only the quote. */
         if (msg.deleted) return '';
+
+        /* the site's welcome, written into the room when an account is made:
+           a real message in its own place in the list, and nothing like a
+           person's message - no avatar, no name, no actions on it. The words
+           are the owner's, verbatim; only the placeholder is filled in, from
+           the name the row already carries. */
+        if (msg.kind === 'greeting') {
+          var greetLine = String(msg.text || '');
+          if (msg.greeted) greetLine = greetLine.split('[الاسم]').join(msg.greeted);
+          return divider + '<article class="msg greeting" data-id="' + esc(msg.id) + '">' +
+            '<span class="greeting-mark" aria-hidden="true">\u25c6</span>' +
+            '<div class="msg-body"><div class="bubble greeting-bubble">' +
+            '<div class="msg-text" dir="auto">' + highlightMentions(greetLine) + '</div>' +
+            '</div>' +
+            '<div class="greeting-who">' + esc(formatTime(msg.createdAt)) + '</div>' +
+            '</div></article>';
+        }
 
         if (msg.whisper && !whisperContent(msg)) {
           /* the message no longer says who it was for, so the words are asked
@@ -4682,7 +4843,7 @@
           '<button type="button" data-act="copy" data-id="' + esc(msg.id) + '" title="Copy" aria-label="نسخ الرسالة">' +
             '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>' +
           ((state.me && (state.me.admin || same(msg.author, state.me.name)))
-            ? '<button type="button" data-act="delete" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'احذف الرسالة' : 'Delete message') + '" aria-label="' + (ar() ? 'احذف الرسالة' : 'Delete message') + '">' + ICON.trash + '</button>' : '') +
+            ? '<button type="button" data-act="delete" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'امسح الرسالة' : 'Delete message') + '" aria-label="' + (ar() ? 'امسح الرسالة' : 'Delete message') + '">' + ICON.trash + '</button>' : '') +
           '</div>';
 
         return divider + '<article class="msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '') + mediaOnly(msg) + '" data-id="' + esc(msg.id) + '" data-author="' + esc(msg.author) + '" style="' + colourVars(msg.author) + '">' +
@@ -4727,6 +4888,7 @@
               ? 'بنجيب الرسايل…'
               : 'Loading the messages…') + '</div>'
           : '<div class="empty-room">No messages yet. Say something.</div>');
+      ownEmojiNow(listEl);
       fillCardTitles(listEl);
       /* an invite carries the game's own address, so the message gets one
          button that opens that game instead of a code to copy by hand */
@@ -4773,7 +4935,7 @@
     if (!state.backend.markSeen || !state.me) return;
     var pending = items.filter(function (item) {
       var m = item.msg;
-      if (!m || same(m.author, state.me.name) || isOwnerName(state.me.name)) return false;
+      if (!m || m.announcement || same(m.author, state.me.name) || isOwnerName(state.me.name)) return false;
       if (state.seenIds[m.id]) return false;
       var seen = m.seen || {};
       return !seen[state.me.uid];
@@ -5077,13 +5239,26 @@
 
   function sendSticker(sticker) {
     if (!can('stickers')) return permRefused('Stickers');
+    var media = { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' };
+    toggleStickerPanel(false);
+    /* one function served both composers, and it always used the room's door: a
+       sticker picked while a private chat was open went through sendMessage,
+       which carries no conversation id, so it landed in whichever room was open -
+       the public room, in front of everybody. A private chat is the view that is
+       open, the same test handleFile uses, and then the sticker belongs to that
+       conversation. The private-chat view already draws media.kind 'sticker'. */
+    if (!state.room.open && state.dm.open && state.dm.convId) {
+      return state.backend.sendDirect(state.dm.convId, state.dm.uid, { text: '', media: media })
+        .catch(function (err) {
+          toast(esc(friendlyError(err) || T('مش قادر أبعت الستيكر.', 'Could not send the sticker.')));
+        });
+    }
     var reply = state.replyTo ? {
       id: state.replyTo.id, author: state.replyTo.author, text: snippet(state.replyTo.text, 120)
     } : null;
-    toggleStickerPanel(false);
     state.backend.sendMessage({
       text: '',
-      media: { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' },
+      media: media,
       replyTo: reply
     }).then(function () {
       clearReply();
@@ -5298,7 +5473,7 @@
   function sendMessage() {
     if (!can('chat')) return permRefused('Chat');
     if (navigator.onLine === false) {
-      toast(T('مفيش نت. ابعتها تاني لما الشبكة ترجع.', 'No connection. Send it again when the network is back.'));
+      toast(T('مفيش نت. ابعتها تاني لما النت يرجع.', 'No connection. Send it again when the network is back.'));
       return;
     }
     var input = $('#input');
@@ -5355,15 +5530,6 @@
   /* the strip above the composer carries the three numbers that matter while
      a big file goes up: how far, how fast, how long is left. Cancelling stops
      the request itself, not just the drawing. */
-  /* the compression switch, remembered per device */
-  function autoCompress() {
-    var v = localStorage.getItem('nokveth.autoCompress');
-    return v === null ? true : v === '1';
-  }
-  function setAutoCompress(on) {
-    localStorage.setItem('nokveth.autoCompress', on ? '1' : '0');
-  }
-
   /* one strip per view - the public room, a user room and a private chat -
      and `where` says which one an upload or a failure belongs to. Without it
      a failure in a private chat was drawn above the room's composer, which is
@@ -5509,7 +5675,7 @@
 
   function clearPendingMedia(where) {
     var w = stripWhere(where);
-    if (w === 'main') state.pendingMedia = null;
+    if (w === 'main') { state.pendingMedia = null; paintSendMode(); }
     var strip = stripEl(w);
     if (strip) { strip.hidden = true; strip.innerHTML = ''; }
     /* a note that failed is not the pending attachment: it stays until it is
@@ -5543,6 +5709,7 @@
             toast(ar() ? 'اتعلق برسالة الروم.' : T('اتربط برسالة الروم.', 'Attached to the room message.'));
           } else {
             state.pendingMedia = media;
+            paintSendMode();
             showUploadStrip(media.name + ' · ' + formatBytes(media.size), 1, true, null, where);
           }
           $('#input').focus();
@@ -5576,10 +5743,11 @@
             : 'That video is ' + M.videoSecondsText(info.duration) +
               '. The limit is ' + M.videoSecondsText(M.LIMITS.videoSeconds) + '.'));
         }
-        /* a big clip is re-recorded at 720p first, but only when the switch is
-           on and the file is worth the wait: below the threshold it goes up
-           untouched */
-        var wantsShrink = autoCompress() && M.compressVideo && M.canCompressVideo &&
+        /* a big clip is re-recorded at 720p first: below the threshold it goes up
+           untouched. There is no switch any more - a video over the threshold is
+           always shrunk, which is what the switch already did for anyone who
+           never turned it off. */
+        var wantsShrink = M.compressVideo && M.canCompressVideo &&
           (file.size / (1024 * 1024)) > M.LIMITS.compressVideoOverMB;
         if (!wantsShrink) return upload(file);
         showUploadStrip(ar() ? 'بيضغط الفيديو…' : 'Compressing the video…', 0.02, false, null, where);
@@ -5647,6 +5815,7 @@
       toast(T('اتربط برسالة الروم.', 'Attached to the room message.'));
     } else {
       state.pendingMedia = media;
+      paintSendMode();
       showUploadStrip((media.name || 'GIF') + ' · GIF', 1, true);
     }
     if (ta && ta.focus) ta.focus();
@@ -6061,7 +6230,7 @@
     strip.hidden = false;
     strip.innerHTML =
       '<div class="up-top"><span class="up-name"><strong>' + esc(name) + '</strong></span>' +
-        '<span class="up-pct up-fail">' + (ar() ? 'مش اتبعت' : 'not sent') + '</span></div>' +
+        '<span class="up-pct up-fail">' + (ar() ? 'ماتبعتش' : 'not sent') + '</span></div>' +
       '<span class="up-meta">' + esc(failedSend.why) + '</span>' +
       '<div class="up-note-row">' +
         (audio ? '<button type="button" class="up-note-btn" id="noteHear" aria-label="' + (ar() ? 'اسمع التسجيل' : 'Play the recording') + '">▶</button>' : '') +
@@ -6261,6 +6430,55 @@
       '</div></article>';
   }
 
+
+  /* The owner's card in his own chat: his words from settings/greeting, once,
+     the first time a member opens the thread. Not a message - nothing is
+     written, so it is never unread for him and no phone rings. It stops
+     showing for good once the member has written here, and the device
+     remembers that it was seen. While it shows it is the empty state too. */
+  function loadOwnerChatText() {
+    if (state.ownerChat !== undefined) return;
+    var be = state.backend;
+    if (!be || !be.getOwnerChat) { state.ownerChat = ''; return; }
+    state.ownerChat = null;                      /* loading */
+    be.getOwnerChat().then(function (text) {
+      state.ownerChat = String(text || '');
+      if (state.dm && state.dm.open) renderDM();
+    }, function () { state.ownerChat = ''; });
+  }
+
+  function ownerIntroHtml() {
+    if (!state.me || !state.dm || state.dm.readOnly) return '';
+    var ownerUid = (state.backend && state.backend.ownerUid) || '';
+    if (!ownerUid || state.dm.uid !== ownerUid) return '';
+    /* never for the owner himself, whatever the account flags say */
+    if (state.me.uid === ownerUid || state.me.admin) return '';
+    /* wait for the thread to arrive: an empty list before the first snapshot
+       would look like a member who has never written */
+    if (!state.dm.loaded) return '';
+    if (state.ownerChat === undefined || state.ownerChat === null) {
+      loadOwnerChatText();
+      return '';
+    }
+    /* no words, no card: the text is the owner's and it is not invented here */
+    if (!state.ownerChat) return '';
+    var wrote = (state.dm.messages || []).some(function (m) {
+      return !m.deleted && same(m.author, state.me.name);
+    });
+    if (wrote) return '';
+    var key = 'nokveth.ownerIntro.' + (state.dm.uid || '');
+    try { if (localStorage.getItem(key)) return ''; } catch (e) {}
+    try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+    var line = String(state.ownerChat);
+    if (state.me.name) line = line.split('[الاسم]').join(state.me.name);
+    return '<article class="owner-intro" data-id="owner-intro">' +
+      '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
+      '<div class="owner-intro-body">' +
+      '<div class="msg-text" dir="auto">' + highlightMentions(line) + '</div>' +
+      '<div class="owner-intro-who">Nokveth Chat</div>' +
+      '</div></article>';
+  }
+
   function renderDM() {
     /* the summary thread is not a conversation: it has its own renderer and
        nothing in it can be answered */
@@ -6276,11 +6494,13 @@
     if (blockedUid(state.dm.uid)) {
       rows += '<div class="dm-empty dm-blocked-note">You blocked this person. Their private messages cannot reach you; what they say in the room still shows, and so does yours.</div>';
     }
-    box.innerHTML = rows || (state.dm.readFailed
+    var dmIntro = ownerIntroHtml();
+    box.innerHTML = dmIntro + (rows || (state.dm.readFailed
       ? '<div class="dm-empty">' + (ar()
           ? 'الشات الخاص مقدرش يتقرا دلوقتي. ده مش معناه إنه فاضي — اقفل الشات وافتحه تاني.'
           : 'This private chat could not be read just now. That is not an empty chat. Close it and open it again.') + '</div>'
-      : '<div class="dm-empty">No private messages yet. Say hello.</div>');
+      : (dmIntro ? '' : '<div class="dm-empty">No private messages yet. Say hello.</div>')));
+    ownEmojiNow(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideDmJump(); }
       else scroller.scrollTop = keep;
@@ -6345,6 +6565,7 @@
         var before = (state.dm.messages || []).length;
         var follow = state.dmAtBottom !== false && nearBottom($('#dmMessages'));
         state.dm.readFailed = false;
+        state.dm.loaded = true;
         state.dm.messages = list || [];
         renderDM();
         var added = Math.max(0, (list || []).length - before);
@@ -6374,6 +6595,7 @@
         var before = (state.dm.messages || []).length;
         var follow = state.dmAtBottom !== false && nearBottom($('#dmMessages'));
         state.dm.readFailed = false;
+        state.dm.loaded = true;
         state.dm.messages = list || [];
         renderDM();
         var added = Math.max(0, (list || []).length - before);
@@ -7273,16 +7495,13 @@
     });
   }
 
-  function paintAnnouncement() {
-    var bar = $('#announceBar');
-    if (!bar) return;
-    var a = state.announcement;
-    if (!a || !a.text) { bar.hidden = true; return; }
-    var seen = '';
-    try { seen = localStorage.getItem('nokveth.announce.seen') || ''; } catch (e) {}
-    if (seen === a.id) { bar.hidden = true; return; }
-    $('#announceText').textContent = a.text;
-    bar.hidden = false;
+  /* The bar that used to sit above the room is gone: an announcement is a
+     card in the flow now, drawn by renderMessages at the time it was sent.
+     The device flag that hid the old bar is cleared once, so a member who
+     dismissed an announcement under the old behaviour does not carry a
+     dismissal that would hide the new card. Nothing else reads it. */
+  function forgetAnnounceBar() {
+    try { localStorage.removeItem('nokveth.announce.seen'); } catch (e) {}
   }
 
   function renderPinned() {
@@ -7423,7 +7642,7 @@
       btn.textContent = 'Clearing…';
       state.backend.clearRoom().then(function (count) {
         closeModal();
-        toast(ar() ? 'الروم اتفضّى — ' + count + ' رسالة اتحذفت.'
+        toast(ar() ? 'الروم اتفضّى — ' + count + ' رسالة اتمسحت.'
           : 'Room cleared — ' + count + ' messages deleted.');
       }).catch(function (err) {
         btn.disabled = false;
@@ -7539,7 +7758,7 @@
       '<input id="newPass" type="password" placeholder="' + T('الباسورد الجديد (٦ حروف على الأقل)', 'New password (6+ characters)') + '" autocomplete="new-password" style="margin-top:8px">' +
       '<button type="button" class="btn ghost" id="changePass" style="width:auto;padding:0 14px;height:36px;margin-top:8px">' + T('حدّث الباسورد', 'Update password') + '</button></div>' +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn primary" id="profDone">' + T('تم', 'Done') + '</button></div>' +
+      '<div class="modal-foot"><button type="button" class="btn primary" id="profDone">' + T('تمام', 'Done') + '</button></div>' +
       '</div></div>';
 
     function close() { $('#modalRoot').innerHTML = ''; }
@@ -7649,12 +7868,12 @@
   function openDeleteAccount() {
     if (!state.me) return;
     /* the owner account is the site: no modal, no password prompt, nothing */
-    if (state.me.admin) { toast(T('حساب المالك ميتحذفش من التطبيق.', 'The owner account cannot be deleted from the app.')); return; }
+    if (state.me.admin) { toast(T('حساب المالك ميتمسحش من التطبيق.', 'The owner account cannot be deleted from the app.')); return; }
     if (state.me.guest) { toast(T('حساب الضيف بيقفله المالك، مش من هنا.', 'A guest account is closed by the owner, not from here.')); return; }
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="delScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>' + T('احذف حسابي', 'Delete my account') + '</h3><button class="icon-btn" id="delClose" aria-label="' + T('اقفل', 'Close') + '">✕</button></div>' +
+      '<div class="modal-head"><h3>' + T('امسح حسابي', 'Delete my account') + '</h3><button class="icon-btn" id="delClose" aria-label="' + T('اقفل', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">' + T('ده بيمسح <strong>' + esc(state.me.name) + '</strong> خالص: رسايلك في الروم، والستيكرات بتاعتك، والاسم نفسه، واللي ممكن حد تاني ياخده. ومش هينفع ترجعها.',
         'This removes <strong>' + esc(state.me.name) + '</strong> for good: your messages in the room, your stickers, and the name itself, which becomes free for someone else to take. It cannot be undone.') + '</p>' +
@@ -7946,11 +8165,6 @@
     $('#pinJump').addEventListener('click', function () {
       if (state.pinned && state.pinned.messageId) scrollToMessage(state.pinned.messageId);
     });
-    $('#announceClose').addEventListener('click', function () {
-      var a = state.announcement;
-      if (a && a.id) { try { localStorage.setItem('nokveth.announce.seen', a.id); } catch (e) {} }
-      $('#announceBar').hidden = true;
-    });
     $('#pinUnpin').addEventListener('click', function () {
       state.backend.setPinned(null).then(loadPinned).catch(function (err) { toast(esc(friendlyError(err))); });
     });
@@ -7965,6 +8179,7 @@
       openWhisperPicker();
     });
     $('#whisperClear').addEventListener('click', clearWhisper);
+    $('#burnClear').addEventListener('click', function () { setBurnRoom(false); });
     $('#burnBtn').addEventListener('click', function (ev) {
       if (!can('burn')) return permRefused('Burning messages');
       hintOnce('burn', window.NokvethI18n.t('hint.burn'), ev.currentTarget);
@@ -8278,37 +8493,203 @@
     if (window.NokvethGames) window.NokvethGames.open();
   });
 
-  /* one switch for shrinking big files before they go up */
-  (function compressionSwitch() {
-    var menu = $('#attachMenu');
-    if (!menu) return;
-    var row = document.createElement('button');
-    row.type = 'button';
-    row.id = 'compressToggle';
-    row.setAttribute('role', 'switch');
-    var paint = function () {
-      var on = autoCompress();
-      row.setAttribute('aria-checked', on ? 'true' : 'false');
-      /* the words are chosen here, because this switch redraws itself after
-         the dictionary has already painted the page */
-      var arabic = window.NokvethI18n.lang() === 'ar';
-      row.innerHTML = '<span class="ic" aria-hidden="true">' + (on ? '✓' : '○') + '</span> ' +
-        (arabic ? 'ضغط الملفات الكبيرة' : 'Shrink big files') +
-        (on ? '' : ' · ' + (arabic ? 'مقفول' : 'off'));
-    };
-    paint();
-    row.addEventListener('click', function (ev) {
-      ev.stopPropagation();
-      setAutoCompress(!autoCompress());
+  /* the shrink-big-files switch used to be built here and put in the attach
+     menu. It is gone with the menu entry: compression is automatic, so there is
+     nothing left to set. */
+
+  /* ---------------- one button that changes meaning ---------------- */
+  /* Empty box: the send button records - hold it and it records a voice note, tap
+     it and it becomes the camera. Box with text or an attachment: it sends, and a
+     hold opens the modes menu. The box decides, and a press keeps the meaning it
+     started with, so nothing changes under a finger that is already down. */
+  var sendVideoMode = false;
+  var sendPress = null;   /* the press in progress */
+  var sendLast = null;    /* the press that just ended, until its click arrives */
+
+  var SEND_ICON_SEND = '<svg data-nk-mode="send" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M3 3.4 20.4 12 3 20.6 7.9 12z M7.9 12 3.6 11.4 3.6 12.6z"/></svg>';
+  var SEND_ICON_MIC = '<svg data-nk-mode="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:none"><rect x="9" y="3" width="6" height="11" rx="3" fill="none"/><path d="M5 11a7 7 0 0 0 14 0" fill="none"/><path d="M12 18v3" fill="none"/></svg>';
+  /* the stylesheet mirrors every svg inside the send button for RTL, because the
+     send arrow has to point the other way. A microphone and a camera are not
+     arrows: both say transform:none, which replaces that rule, and stay as drawn */
+  var SEND_ICON_CAM = '<svg data-nk-mode="cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:none"><rect x="2.5" y="6" width="13" height="12" rx="2.5" fill="none"/><path d="M15.5 11l6-3.5v9L15.5 13z" fill="none"/></svg>';
+
+  function sendHasContent() {
+    var input = $('#input');
+    return !!((input && input.value.trim()) || state.pendingMedia);
+  }
+
+  function sendModeNow() {
+    if (sendHasContent()) { sendVideoMode = false; return 'send'; }
+    return sendVideoMode ? 'cam' : 'mic';
+  }
+
+  function paintSendMode() {
+    var btn = $('#sendBtn');
+    if (!btn) return;
+    var mode = sendModeNow();
+    /* a finger that is already down keeps the meaning it started with */
+    if (sendPress) mode = sendPress.mode;
+    /* composer.js rewrites this button's HTML when it loads, so the check is on
+       what is drawn, not only on what was drawn last time */
+    if (btn.__nkMode === mode && btn.querySelector('svg[data-nk-mode="' + mode + '"]')) return;
+    btn.__nkMode = mode;
+    btn.innerHTML = mode === 'send' ? SEND_ICON_SEND : (mode === 'cam' ? SEND_ICON_CAM : SEND_ICON_MIC);
+    var label = mode === 'send'
+      ? T('إرسال', 'Send')
+      : (mode === 'cam'
+        ? T('دوس للكاميرا · دوس مطول وسجّل', 'Tap for the camera, hold to record')
+        : T('دوس للصوت · دوس مطول وسجّل', 'Tap for voice, hold to record'));
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  }
+
+  function sendPressBegin(ev) {
+    if (ev.button !== undefined && ev.button > 0) return;
+    sendPress = { mode: sendModeNow(), x: ev.clientX, y: ev.clientY, away: false, held: false, live: false, up: false };
+    window.addEventListener('pointermove', sendPressMove, true);
+    window.addEventListener('pointerup', sendPressEnd, true);
+    window.addEventListener('pointercancel', sendPressEnd, true);
+  }
+
+  /* dragging away throws the note away, at the same 90px the recorder's own bar
+     uses, with the same hint, so it looks like the thing people already know */
+  function sendPressMove(ev) {
+    var press = sendPress;
+    if (!press || !press.live) return;
+    var dx = Math.abs(ev.clientX - press.x);
+    if (dx > 90) press.away = true;
+    var bar = $('#recording');
+    var hint = $('#recHint');
+    if (bar) {
+      bar.classList.toggle('dragging', dx > 40);
+      bar.setAttribute('data-away', press.away ? 'yes' : 'no');
+    }
+    if (hint) hint.hidden = dx <= 40;
+  }
+
+  function sendPressEnd(ev) {
+    var press = sendPress;
+    window.removeEventListener('pointermove', sendPressMove, true);
+    window.removeEventListener('pointerup', sendPressEnd, true);
+    window.removeEventListener('pointercancel', sendPressEnd, true);
+    if (!press) return;
+    press.up = true;
+    if (press.live) {
+      stopRecording(ev.type !== 'pointercancel' && !press.away);
+      var bar = $('#recording');
+      if (bar) { bar.classList.remove('dragging'); bar.setAttribute('data-away', 'no'); }
+      var hint = $('#recHint');
+      if (hint) hint.hidden = true;
+    }
+    sendLast = { mode: press.mode, held: press.held };
+    sendPress = null;
+    paintSendMode();
+  }
+
+  function startHoldVoice(press) {
+    if (!can('voiceNotes')) return permRefused('Voice notes');
+    if (recorder && recorder.state !== 'inactive') return;
+    startRecording();
+    /* asking for the microphone can take a moment: if the finger is already up
+       when the recorder lands, stop at once instead of recording with nobody
+       holding the button */
+    var tries = 0;
+    var wait = setInterval(function () {
+      tries += 1;
+      var bar = $('#recording');
+      if (bar && !bar.hidden) {
+        clearInterval(wait);
+        press.live = true;
+        if (press.up) stopRecording(!press.away);
+      } else if (tries > 60) {
+        clearInterval(wait);
+      }
+    }, 100);
+  }
+
+  /* composer.js asks this before it opens the modes menu: in record mode the same
+     long press records, and the menu must not open as well */
+  window.NOK_SEND_HOLD = function (form) {
+    if (!form || form.id !== 'composer') return false;
+    var press = sendPress;
+    if (!press || press.mode === 'send') return false;
+    press.held = true;
+    if (press.mode === 'cam') {
+      sendVideoMode = false;   /* the camera is open: the next press is voice again */
+      openRecorder();
+    } else {
+      startHoldVoice(press);
+    }
+    return true;
+  };
+
+  /* whisper, burning and send-later are behind a long press on Send and nowhere
+     else now, so the button says so twice: a small mark that is always there, and
+     one tip on the first visit that does not come back. The mark is a child of the
+     button and composer.js rewrites that button's HTML when it loads, so it is put
+     back if it disappears - the same guard composer.js uses on its own arrow. */
+  function markSendHold() {
+    $$('.send-btn').forEach(function (btn) {
+      if (btn.__nkDot) return;
+      btn.__nkDot = 1;
+      var paint = function () {
+        /* a rewrite by composer.js takes the icon with it: put the mode back */
+        if (btn.id === 'sendBtn' && !btn.querySelector('svg[data-nk-mode]')) {
+          btn.__nkMode = null;
+          paintSendMode();
+        }
+        if (btn.querySelector('.hold-dot')) return;
+        try { if (window.getComputedStyle(btn).position === 'static') btn.style.position = 'relative'; } catch (e) {}
+        var dot = document.createElement('span');
+        dot.className = 'hold-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        dot.style.cssText = 'position:absolute;top:5px;inset-inline-start:6px;width:4px;height:4px;' +
+          'border-radius:99px;background:currentColor;opacity:.6;pointer-events:none';
+        btn.appendChild(dot);
+      };
       paint();
-      toast(window.NokvethI18n.lang() === 'ar'
-        ? (autoCompress() ? 'الملفات الكبيرة هتتضغط قبل الرفع.' : 'الملفات هترتفع زي ما هي.')
-        : (autoCompress() ? 'Big files will be shrunk first.' : 'Files go up as they are.'));
+      if (window.MutationObserver) new MutationObserver(paint).observe(btn, { childList: true });
     });
-    menu.appendChild(row);
-  })();
+  }
+
+  function holdTipOnce() {
+    var done = false;
+    try { done = localStorage.getItem('nokveth.holdHint') === '1'; } catch (e) {}
+    if (done) return;
+    var btn = document.querySelector('#composer .send-btn') || document.querySelector('.send-btn');
+    if (!btn) return;
+    /* remembered per device; if the browser refuses storage the tip still shows
+       once a visit rather than never */
+    try { localStorage.setItem('nokveth.holdHint', '1'); } catch (e) {}
+    hintOnce('hold', T('اضغط مطول على زرار الإرسال للهمسة والحرق والتأجيل',
+      'Press and hold Send for whisper, burning and send later'), btn);
+  }
 
   $('#composer').addEventListener('submit', function (e) { e.preventDefault(); sendMessage(); });
+  markSendHold();
+  var composerForm = $('#composer');
+  if (composerForm) {
+    composerForm.addEventListener('focusin', holdTipOnce, { once: true });
+    /* the press is read on the way down, before composer.js sees it, so the mode
+       is decided once and both gestures agree on what this press means */
+    composerForm.addEventListener('pointerdown', function (ev) {
+      if (!ev.target.closest || !ev.target.closest('#sendBtn')) return;
+      sendPressBegin(ev);
+    }, true);
+    /* and the click that follows is the tap: it flips the record button, and it
+       is not a send. After a hold composer.js has already swallowed it. */
+    composerForm.addEventListener('click', function (ev) {
+      if (!ev.target.closest || !ev.target.closest('#sendBtn')) return;
+      var last = sendLast;
+      sendLast = null;
+      if (!last || last.mode === 'send') return;
+      ev.preventDefault();
+      if (!last.held) { sendVideoMode = !sendVideoMode; paintSendMode(); }
+    }, true);
+  }
+  var mainInput = $('#input');
+  if (mainInput) mainInput.addEventListener('input', paintSendMode);
+  paintSendMode();
 
     var input = $('#input');
     input.addEventListener('input', function () {
@@ -8737,7 +9118,7 @@
         try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
         var blocked = err && String(err.code || '') === 'permission-denied';
         toast(esc(ar()
-          ? (blocked ? 'مش قادر يوصله: ممكن يكون عاملك بلوك.' : 'الرسالة مش اتبعتت. النص لسه في الخانة، جرّب تاني.')
+          ? (blocked ? 'مش قادر يوصله: ممكن يكون عاملك بلوك.' : 'الرسالة ماتبعتتش. النص لسه في الخانة، جرّب تاني.')
           : (blocked ? 'This person has blocked you, so the message was not delivered.' : 'Could not send that message. Your text is back in the box.')));
       });
     });
@@ -9092,6 +9473,7 @@
             ? 'الروم دي مقدرتش تتقرا دلوقتي. ده مش معناه إنها اتمسحت — جرّب تفتحها تاني.'
             : 'This room could not be read just now. That does not mean it was deleted. Open it again.') + '</div>'
         : '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>');
+    ownEmojiNow(box);
     fillCardTitles(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideRoomJump(); }
@@ -9300,7 +9682,7 @@
       '</div>' +
       '<div class="modal-foot">' +
       (sup ? '<button type="button" class="btn primary" id="rmAddGo">' + T('ضيف', 'Add') + '</button>' : '') +
-      '<button type="button" class="btn ghost" id="rmDone">' + T('تم', 'Done') + '</button></div></div></div>';
+      '<button type="button" class="btn ghost" id="rmDone">' + T('تمام', 'Done') + '</button></div></div></div>';
 
     function close() { root.innerHTML = ''; }
     $('#rmClose').addEventListener('click', close);
@@ -9383,7 +9765,7 @@
       '<div class="modal-head"><h3>' + window.NokvethI18n.t('side.members') + '</h3>' +
       '<button class="icon-btn" id="ppClose" aria-label="Close">✕</button></div>' +
       '<div class="modal-body"><div class="room-members">' + (rows || '<p class="hint">' + window.NokvethI18n.t('side.noMembers') + '</p>') + '</div></div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" id="ppDone">' + T('تم', 'Done') + '</button></div></div></div>';
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="ppDone">' + T('تمام', 'Done') + '</button></div></div></div>';
     function close() { root.innerHTML = ''; }
     $('#ppClose').addEventListener('click', close);
     $('#ppDone').addEventListener('click', close);
