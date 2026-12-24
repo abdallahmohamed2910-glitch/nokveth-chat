@@ -3783,6 +3783,10 @@
               if (playing && !autoplayAllowed()) startMutedUntilTouched();
               if (playing) watchState.player.playVideo();
               if (watchState.muted) watchState.player.mute();
+              /* the player took a second or two to come up and the room kept
+                 playing: land on the room, which is what makes every screen
+                 open the same film at the same second */
+              if (playing) setTimeout(function () { matchRoomPosition(watchState.doc, true); }, 700);
             },
             onStateChange: function (ev) {
               setPlayingNow(ev.data === 1);
@@ -3826,6 +3830,10 @@
               if (playing && !autoplayAllowed()) startMutedUntilTouched();
               if (playing) watchState.player.playVideo();
               if (watchState.muted) watchState.player.mute();
+              /* the player took a second or two to come up and the room kept
+                 playing: land on the room, which is what makes every screen
+                 open the same film at the same second */
+              if (playing) setTimeout(function () { matchRoomPosition(watchState.doc, true); }, 700);
             },
             onStateChange: function (ev) {
               setPlayingNow(ev.data === 1);
@@ -4346,8 +4354,10 @@
       watchState.joined = true;
     }
     watchBar().hidden = false;
-    var target = Number(doc.at) || 0;
-    if (doc.playing) target += Math.max(0, (Date.now() - watchState.receivedAt) / 1000);
+    /* the room's position now, not the one it had when the beat was written:
+       this is what puts a screen that joins late at the same second as
+       everybody else instead of at the second the last beat carried */
+    var target = roomPositionNow(doc);
     var entry = { src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '', id: doc.id || '' };
     /* A snapshot is not an instruction. The room's document beats every few
        seconds while anything plays, and two people in the room beat at the
@@ -4370,6 +4380,11 @@
       playWatchTo(!!doc.playing);
     } else if (!!doc.playing !== !!watchState.actuallyPlaying) {
       playWatchTo(!!doc.playing);
+    } else if (doc.playing) {
+      /* both screens are running and the document says where the room is: a
+         screen that has slipped more than the tolerance is put back rather
+         than left to keep slipping */
+      matchRoomPosition(doc);
     }
     paintNowLabel();
     startHeartbeat();
@@ -4381,6 +4396,65 @@
   }
 
   /* the two verbs a snapshot is allowed to use once the song is already up */
+  /* ---- where the room actually is ----
+     The document carries the position its driver had when he last wrote it,
+     and the server's stamp for when that was. A screen that joins, returns or
+     has drifted asks this and gets the position the room is at now, not the
+     one it was at when the beat was written. Without it a joiner is put at a
+     stale second - and the screen that left is put back exactly where it was
+     when it left, which is the complaint that started this. */
+  var DRIFT_TOLERANCE = 1.5;   /* seconds: under this a seek costs more than it fixes */
+  var ROOM_STALE_MAX = 4.5;    /* seconds: a wrong clock must not throw the picture */
+
+  function roomPositionNow(doc) {
+    doc = doc || watchState.doc || {};
+    var at = Number(doc.at) || 0;
+    if (!doc.playing) return at;
+    var wroteAt = 0;
+    var stamp = doc.updatedAt;
+    if (stamp && typeof stamp.toMillis === 'function') {
+      try { wroteAt = stamp.toMillis(); } catch (e) { wroteAt = 0; }
+    } else if (stamp && typeof stamp.seconds === 'number') {
+      wroteAt = stamp.seconds * 1000 + Math.round((stamp.nanoseconds || 0) / 1e6);
+    } else if (typeof stamp === 'number') {
+      wroteAt = stamp;
+    }
+    /* his own beat is still in flight and carries no server stamp yet: the
+       moment it landed here is the only clock there is, and it is the right
+       one, because the position was true when it landed */
+    if (!wroteAt) wroteAt = watchState.receivedAt || Date.now();
+    var elapsed = (Date.now() - wroteAt) / 1000;
+    if (!(elapsed > 0)) elapsed = 0;
+    if (elapsed > ROOM_STALE_MAX) elapsed = ROOM_STALE_MAX;
+    return at + elapsed;
+  }
+
+  function localPosition() {
+    if (watchState.native) {
+      var n = watchState.native.currentTime;
+      return (typeof n === 'number' && n >= 0) ? n : null;
+    }
+    if (watchState.player && watchState.player.getCurrentTime) {
+      var c = watchState.player.getCurrentTime();
+      return (typeof c === 'number' && c >= 0) ? c : null;
+    }
+    return null;
+  }
+
+  /* One correction, shared by the screen that has just joined and the screen
+     that has drifted. The room is the authority; a difference under the
+     tolerance is left alone, because a seek every beat stutters the sound and
+     is worse than a small gap. */
+  function matchRoomPosition(doc, force) {
+    doc = doc || watchState.doc;
+    if (!doc || !doc.playing) return;
+    if (!force && !watchState.actuallyPlaying) return;
+    var here = localPosition();
+    if (here == null) return;
+    var there = roomPositionNow(doc);
+    if (force || Math.abs(here - there) > DRIFT_TOLERANCE) seekWatchTo(there);
+  }
+
   function seekWatchTo(target) {
     var to = Math.max(0, Number(target) || 0);
     if (watchState.native) { try { watchState.native.currentTime = to; } catch (e) {} return; }
