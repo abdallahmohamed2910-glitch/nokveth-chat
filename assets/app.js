@@ -7773,14 +7773,66 @@
     });
   }
 
+  /* The stickers he made are emoji in every message he sends, and the map that
+     draws them is rebuilt from this list. That map must survive a failed read:
+     his Firestore reads can be refused for a whole day once the quota is gone,
+     and a refused read used to empty the list, which blanked every custom emoji
+     in the composer and in the next bubble. So a failure keeps what is already
+     known, and the device keeps a copy so even a cold start draws them. */
+  var STICKER_CACHE = 'nok_stickers_v1';
+
+  function cachedStickers() {
+    try {
+      var raw = localStorage.getItem(STICKER_CACHE);
+      if (!raw) return [];
+      var list = JSON.parse(raw);
+      return Array.isArray(list) ? list.filter(function (s) { return s && s.url && typeof s.code === 'number'; }) : [];
+    } catch (e) { return []; }
+  }
+
+  function rememberStickers(list) {
+    try {
+      var keep = (list || []).filter(function (s) {
+        return s && s.url && typeof s.code === 'number';
+      }).map(function (s) {
+        return { id: s.id, code: s.code, url: s.url, name: s.name, uid: s.uid, createdAt: s.createdAt };
+      });
+      localStorage.setItem(STICKER_CACHE, JSON.stringify(keep.slice(0, 400)));
+    } catch (e) {}
+  }
+
+  /* his own stickers are his by account, not by the name they were saved under:
+     a display name that changed used to drop every emoji made before it, with
+     nothing anywhere to say why */
+  function mineSticker(s) {
+    if (!state.me) return false;
+    if (s.uid && state.me.uid && s.uid === state.me.uid) return true;
+    return same(s.owner, state.me.name);
+  }
+
   function loadStickers() {
+    /* what the device already knows draws first, so a slow or refused read is
+       not a blank shelf */
+    if (!state.stickers || !state.stickers.length) {
+      var known = cachedStickers();
+      if (known.length) {
+        state.stickers = builtinStickers().concat(known);
+        renderStickerPanel();
+      }
+    }
     return state.backend.listStickers().then(function (list) {
       state.stickers = builtinStickers().concat((list || []).filter(function (s) {
-        return s.shared || !s.owner || (state.me && same(s.owner, state.me.name)) || (state.me && state.me.admin);
+        return s.shared || !s.owner || mineSticker(s) || (state.me && state.me.admin);
       }));
+      rememberStickers(state.stickers);
       renderStickerPanel();
     }).catch(function () {
-      state.stickers = builtinStickers();
+      /* keep the last good list. Only an empty shelf falls back to the built-ins,
+         and even then the device copy is tried first. */
+      if (!state.stickers || !state.stickers.length) {
+        var kept = cachedStickers();
+        state.stickers = builtinStickers().concat(kept);
+      }
       renderStickerPanel();
     });
   }
