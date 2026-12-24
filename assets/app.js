@@ -5648,12 +5648,14 @@
       return sysBtn(sysTierLabel(t), 'draft-tier', { tier: t }, 'small' + (d.tier === t ? ' primary' : ''));
     }).join('');
     sysScreen('<section class="sys-screen">' +
+      /* the plan sits in the header, beside the name, because that is where he
+         looks for it: three buttons, the one he is on marked, the others one
+         tap away, and still nothing written until «احفظ» */
       '<header class="sys-screen-head"><strong>' + esc(acc.name) + '</strong>' +
-      '<span class="sys-count">' + esc(T('لسه متحفظش', 'not saved yet')) + '</span></header>' +
+      '<span class="sys-plan-pick">' + tiers + '</span></header>' +
       '<p class="sys-note">' + esc(T('كل سويتش هنا بيغلب الخطة للحساب ده لوحده. غيّر اللي تحبه، وبعدين «احفظ» بينفّذ كله مرة واحدة.',
         'Each switch overrides the plan for this one account. Change what you like, then «احفظ» applies it all at once.')) + '</p>' +
       '<div class="sys-rows">' + rows + '</div>' +
-      '<div class="sys-plan-pick">' + tiers + '</div>' +
       '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'person-save', null, 'primary') +
       sysBtn(T('رجوع', 'Back'), 'mem-list') + '</div>' +
       '</section>', {
@@ -5809,11 +5811,15 @@
       return '<div class="sys-textcard' + (off ? ' off' : '') + '">' +
         '<div class="sys-textcard-head"><strong>' + esc(sysTierLabel(tier)) + '</strong>' +
         sysBtn(off ? T('اظهر', 'Show') : T('اخفي', 'Hide'), 'plan-hide', { tier: tier }, 'small') + '</div>' +
+        /* the box carries what the plan is called now, so an empty field can
+           never read as "this plan has no name": the stored name is the value,
+           and the name the site falls back to is the placeholder */
         '<label class="sys-field"><span>' + esc(T('الاسم', 'Name')) + '</span>' +
-        '<input class="sys-text" data-plan-name="' + esc(tier) + '" type="text" maxlength="24" value="' + esc(names[tier] || '') + '"></label>' +
+        '<input class="sys-text" data-plan-name="' + esc(tier) + '" type="text" maxlength="24" value="' +
+        esc(names[tier] || '') + '" placeholder="' + esc(sysPlanName(tier)) + '"></label>' +
         '<label class="sys-field"><span>' + esc(T('السعر', 'Price')) + '</span>' +
         '<input class="sys-text" data-plan-price="' + esc(tier) + '" type="text" inputmode="decimal" maxlength="9" value="' +
-        esc(prices[tier] == null ? '' : prices[tier]) + '"></label>' +
+        esc(prices[tier] == null ? '' : prices[tier]) + '" placeholder="' + esc(sysPlanPrice(tier) === '—' ? '0' : sysPlanPrice(tier)) + '"></label>' +
         '</div>';
     }).join('');
     sysScreen('<section class="sys-screen">' +
@@ -5841,8 +5847,10 @@
     ['free', 'pro', 'max'].forEach(function (tier) {
       var n = document.querySelector('[data-plan-name="' + tier + '"]');
       var p = document.querySelector('[data-plan-price="' + tier + '"]');
-      names[tier] = n ? String(n.value || '').trim().slice(0, 24) : '';
-      prices[tier] = p ? String(p.value || '').replace(/[^\d.]/g, '').slice(0, 9) : '';
+      var typed = n ? String(n.value || '').trim().slice(0, 24) : '';
+      names[tier] = typed || (((SYS.plans || {}).names || {})[tier] || '');
+      var amount = p ? String(p.value || '').replace(/[^\d.]/g, '').slice(0, 9) : '';
+      prices[tier] = amount || (((SYS.plans || {}).prices || {})[tier] == null ? '' : String(((SYS.plans || {}).prices || {})[tier]));
     });
     var current = (SYS.plans && SYS.plans.prices) || {};
     var patch = {
