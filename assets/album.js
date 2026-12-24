@@ -282,6 +282,9 @@
     if (!albumId || !b || !b.onAlbumItems) return;
     state.unsubFollowing = b.onAlbumItems(albumId, function (list) {
       state.followingItems = clean(list);
+      /* the room's strip names the song from this list, and it was drawn
+         before the list arrived: tell it the names are here */
+      if (bridge && bridge.albumTitles) { try { bridge.albumTitles(); } catch (e) {} }
     });
   };
 

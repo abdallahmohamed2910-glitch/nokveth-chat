@@ -67,6 +67,14 @@
   };
   var PERM_NAMES = Object.keys(PERM_DEFAULTS);
 
+  /* One screen of a private thread, and one screen of a room. The window used
+     to be two hundred documents each, so opening a conversation read two
+     hundred documents before it could draw anything - the largest single cost
+     of using the app, paid again on every open. Forty is what a phone shows
+     without scrolling, and "load older" fetches the rest a page at a time. */
+  var DM_PAGE = 40;
+  var ROOM_PAGE = 40;
+
   /* Three plans, and the plan is what fills the switches. The switches are
      still stored one by one, so the owner can change a single one afterwards
      without touching the plan: the plan is a starting point, not a cage. */
@@ -1100,6 +1108,43 @@
       });
   };
 
+  /* One page of a thread or a room, older than a message the caller already
+     has. Same shape as loadMessages, so the room, a user's room and a private
+     conversation all page the same way and a screen can ask for the next page
+     without reading the history above it again. */
+  FirebaseBackend.prototype._olderPage = function (colPath, beforeId, limit) {
+    var self = this;
+    var fs = this._fs;
+    if (!fs || !colPath || !colPath.length) return Promise.resolve({ messages: [], hasMore: false });
+    limit = Number(limit) > 0 ? Number(limit) : DM_PAGE;
+    var col = fs.collection.apply(fs, [this.db].concat(colPath));
+    var start = beforeId
+      ? fs.getDoc(fs.doc.apply(fs, [this.db].concat(colPath, [String(beforeId)])))
+      : Promise.resolve(null);
+    return start.then(function (snap) {
+      var anchor = (snap && typeof snap.exists === 'function' && snap.exists()) ? snap : null;
+      var q = anchor
+        ? fs.query(col, fs.orderBy('createdAt'), fs.endBefore(anchor), fs.limitToLast(limit))
+        : fs.query(col, fs.orderBy('createdAt'), fs.limitToLast(limit));
+      return fs.getDocs(q);
+    }).then(function (snap) {
+      return {
+        messages: snap.docs.map(function (d) { return self._toMessage(d); }),
+        hasMore: snap.docs.length === limit
+      };
+    });
+  };
+
+  FirebaseBackend.prototype.loadDirectPage = function (convId, beforeId, limit) {
+    if (!convId) return Promise.resolve({ messages: [], hasMore: false });
+    return this._olderPage(['conversations', String(convId), 'messages'], beforeId, limit);
+  };
+
+  FirebaseBackend.prototype.loadRoomPage = function (roomId, beforeId, limit) {
+    if (!roomId) return Promise.resolve({ messages: [], hasMore: false });
+    return this._olderPage(['rooms', String(roomId), 'messages'], beforeId, limit);
+  };
+
   FirebaseBackend.prototype.subscribeMessages = function (cb, onError) {
     var self = this;
     var fs = this._fs;
@@ -1547,47 +1592,50 @@
     });
   };
 
-  /* One search over everything this account can read: the room (the newest
-     500 messages) and every private thread it belongs to (newest 300 each,
-     up to 20 threads). Nothing is indexed on the server — the folding and the
-     matching happen on the device, so a search costs no writes and works on
-     Arabic as typed, with or without hamza, tashkeel or kashida. */
-  FirebaseBackend.prototype.searchMessages = function (query) {
+  /* ---------------- search ----------------
+   * Nothing is indexed on the server: the folding and the matching happen on
+   * the device, so a search costs no writes and works on Arabic as typed,
+   * with or without hamza, tashkeel or kashida.
+   *
+   * Keyword search read the newest five hundred room messages and three
+   * hundred from every private thread - up to six and a half thousand
+   * documents - and it ran on a 180ms typing debounce, so typing one word
+   * could spend a day's quota in a few seconds. That is what the quota was
+   * going on.
+   *
+   * The documents are now fetched once for the session by searchIndex() and
+   * every press after that is a filter over what is already in memory by
+   * matchIndex(). Same results, same list, one read burst per session instead
+   * of one per letter. The depth is unchanged for the room; private chats are
+   * read one page deep each instead of three hundred messages each, because
+   * twenty threads times three hundred was the whole cost of the feature.
+   */
+  FirebaseBackend.prototype.searchIndex = function (opts) {
     var self = this;
     var fs = this._fs;
-    var q = normalizeSearch(query);
-    if (!q || !this.session) return Promise.resolve([]);
+    opts = opts || {};
+    var roomLimit = Number(opts.room) > 0 ? Number(opts.room) : 500;
+    var maxThreads = Number(opts.threads) > 0 ? Number(opts.threads) : 10;
+    var perThread = Number(opts.perThread) > 0 ? Number(opts.perThread) : 100;
+    if (!fs || !this.session) return Promise.resolve([]);
     var me = this.session.uid;
-
-    /* one bad document must not empty the whole result list. The filter used to
-       call normalizeSearch on the author as well as the text, and a single
-       document whose author was not a plain string threw inside the .then, the
-       catch below turned that into "no results", and search looked broken for
-       every query - which is exactly what it did. */
-    function hit(m) {
-      if (!m || m.deleted) return false;
-      try {
-        return normalizeSearch(m.text).indexOf(q) !== -1 ||
-          normalizeSearch(m.author).indexOf(q) !== -1;
-      } catch (e) { return false; }
-    }
-
-    /* a read that FAILED is not a read that found nothing. Every catch here
-       used to answer [] , so a refused or broken read reached the page as
-       "no messages match" - the same sentence a real empty result gets. */
     var failed = false;
+    var out = [];
+
     var room = fs.getDocs(fs.query(fs.collection(this.db, 'messages'),
-      fs.orderBy('createdAt'), fs.limitToLast(500)))
+      fs.orderBy('createdAt'), fs.limitToLast(roomLimit)))
       .then(function (snap) {
-        return snap.docs.map(function (d) { return self._toMessage(d); })
-          .filter(hit)
-          .map(function (m) { m.place = 'room'; return m; });
-      }).catch(function (err) { console.warn('[nokveth] search: room', err); failed = true; return []; });
+        snap.docs.forEach(function (d) {
+          var m = self._toMessage(d);
+          m.place = 'room';
+          out.push(m);
+        });
+      }).catch(function (err) { console.warn('[nokveth] search: room', err); failed = true; });
 
     var dms = fs.getDocs(fs.query(fs.collection(this.db, 'conversations'),
       fs.where('members', 'array-contains', me)))
       .then(function (snap) {
-        var threads = snap.docs.slice(0, 20).map(function (d) {
+        var threads = snap.docs.slice(0, maxThreads).map(function (d) {
           var v = d.data() || {};
           var members = v.members || [];
           var other = members.filter(function (u) { return u !== me; })[0];
@@ -1596,42 +1644,54 @@
         });
         return Promise.all(threads.map(function (t) {
           return fs.getDocs(fs.query(fs.collection(self.db, 'conversations', t.id, 'messages'),
-            fs.orderBy('createdAt'), fs.limitToLast(300))).then(function (ms) {
-              return ms.docs.map(function (d) { return self._toMessage(d); })
-                .filter(hit)
-                .map(function (m) {
-                  m.place = 'dm';
-                  m.conv = t.id;
-                  m.otherUid = t.uid;
-                  m.otherName = t.name;
-                  return m;
-                });
-            }).catch(function () { failed = true; return []; });
+            fs.orderBy('createdAt'), fs.limitToLast(perThread))).then(function (ms) {
+            ms.docs.forEach(function (d) {
+              var m = self._toMessage(d);
+              m.place = 'dm';
+              m.conv = t.id;
+              m.otherUid = t.uid;
+              m.otherName = t.name;
+              out.push(m);
+            });
+          }).catch(function () { failed = true; });
         }));
-      }).catch(function () { failed = true; return []; });
+      }).catch(function () { failed = true; });
 
-    return Promise.all([room, dms]).then(function (both) {
-      /* this was both[0].concat.apply([], both[1]) - concat ran with an empty
-         array as `this`, so the room's hits were thrown away and only private
-         chats could ever survive. With no DM threads the list was [] and the
-         page said "no messages match" about a room it had just read. */
-      var all = both[0].slice();
-      (both[1] || []).forEach(function (arr) { all = all.concat(arr || []); });
-      all.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-      var out = all.slice(0, 40);
-      if (failed) {
-        /* nothing found AND a read failed: say which one it was. Hits found
-           with a failed read: keep them, but marked, so the page can say the
-           list may be short. */
-        if (!out.length) {
-          var err = new Error('search_read_failed');
-          err.code = 'search_read_failed';
-          throw err;
-        }
-        out.partial = true;
-      }
+    return Promise.all([room, dms]).then(function () {
+      if (failed) out.partial = true;
       return out;
     });
+  };
+
+  /* the same matching rule the feature always had, applied to documents that
+     are already here. Nothing in this function touches the network. */
+  FirebaseBackend.prototype.matchIndex = function (docs, query) {
+    var q = normalizeSearch(query);
+    if (!q) return [];
+    function hit(m) {
+      if (!m || m.deleted) return false;
+      try {
+        return normalizeSearch(m.text).indexOf(q) !== -1 ||
+          normalizeSearch(m.author).indexOf(q) !== -1;
+      } catch (e) { return false; }
+    }
+    var all = (docs || []).filter(hit);
+    all.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    var out = all.slice(0, 40);
+    /* a read that FAILED is not a read that found nothing: an empty answer
+       built on a failed read says so instead of claiming there is no match */
+    if (!out.length && docs && docs.partial) {
+      var err = new Error('search_read_failed');
+      err.code = 'search_read_failed';
+      throw err;
+    }
+    if (docs && docs.partial) out.partial = true;
+    return out;
+  };
+
+  FirebaseBackend.prototype.searchMessages = function (query) {
+    var self = this;
+    return this.searchIndex({}).then(function (docs) { return self.matchIndex(docs, query); });
   };
 
   /* ---------------- presence + typing ---------------- */
@@ -1647,15 +1707,25 @@
   };
 
   /* "online" means the app is open in front of the person, and nothing else.
-   * Three things keep it honest:
+   * Four things keep it honest:
    *   1. a beat every PRESENCE_BEAT ms, only while the page is visible;
    *   2. the document is deleted the moment the page is hidden, the tab is
    *      closed or the app goes to the background — so the dot goes out at
    *      once, on the other side, without a reload;
    *   3. anything older than PRESENCE_TTL is ignored even if a delete never
-   *      arrived (a killed app cannot send one). */
-  FirebaseBackend.PRESENCE_BEAT = 12000;
-  FirebaseBackend.PRESENCE_TTL = 20000;
+   *      arrived (a killed app cannot send one);
+   *   4. the age is re-checked on its own timer, so a row whose beat stopped
+   *      drops off without waiting for somebody else's snapshot to arrive.
+   *
+   * The beat used to be twelve seconds, which is seven thousand writes a day
+   * for one tab left open — a fifth of the free tier's daily writes for a
+   * timestamp nobody reads at that resolution. A minute is the same fact. The
+   * TTL is deliberately longer than the beat so that a member never blinks out
+   * of the list between two beats, and the re-check only reports a change when
+   * the list really changed, so the dot does not repaint for nothing. */
+  FirebaseBackend.PRESENCE_BEAT = 60000;
+  FirebaseBackend.PRESENCE_TTL = 90000;
+  FirebaseBackend.PRESENCE_SWEEP = 30000;
 
   /* the document this device keeps alive, or null when this account must not
      appear at all (the owner, and a guest). It answers with a promise, because
@@ -1718,23 +1788,44 @@
 
     this._live = true;
     var ttl = FirebaseBackend.PRESENCE_TTL;
-    var unsub = fs.onSnapshot(fs.collection(this.db, 'presence'), function (snap) {
+    var rows = [];
+    var lastList = null;
+    /* who is here, from the rows last seen: the age is measured every time it
+       is asked, not only when a snapshot arrives */
+    function publish() {
       var now = Date.now(), names = [];
-      snap.docs.forEach(function (d) {
-        var v = d.data();
+      rows.forEach(function (d) {
+        var v = d.v || {};
         if (!v.name) return;
         if (self.ownerUid ? d.id === self.ownerUid : self.isOwnerName(v.name)) return;
         if (v.ts && now - v.ts < ttl) names.push(v.name);
       });
       var list = Array.from(new Set(names));
+      /* the same people are not a change: reporting them again would repaint
+         the row every sweep for nothing */
+      if (lastList && list.length === lastList.length &&
+          list.every(function (n, i) { return n === lastList[i]; })) return;
+      lastList = list;
       self._presenceListeners.forEach(function (fn) { try { fn(list); } catch (e) {} });
+    }
+    var unsub = fs.onSnapshot(fs.collection(this.db, 'presence'), function (snap) {
+      rows = snap.docs.map(function (d) { return { id: d.id, v: d.data() || {} }; });
+      publish();
     });
-    this._unsubs.push(unsub);
+    clearInterval(this._presenceSweep);
+    this._presenceSweep = setInterval(publish, FirebaseBackend.PRESENCE_SWEEP);
+    this._unsubs.push(function () {
+      clearInterval(self._presenceSweep);
+      self._presenceSweep = null;
+      try { unsub(); } catch (e) {}
+    });
   };
 
   FirebaseBackend.prototype.stopPresence = function () {
     clearInterval(this._heartbeat);
     clearInterval(this._typingTimer);
+    clearInterval(this._presenceSweep);
+    this._presenceSweep = null;
     this._typingRaw = [];
     this._presenceClear();
   };
@@ -2092,7 +2183,7 @@
     var self = this;
     var fs = this._fs;
     var q = fs.query(fs.collection(this.db, 'conversations', convId, 'messages'),
-      fs.orderBy('createdAt'), fs.limitToLast(200));
+      fs.orderBy('createdAt'), fs.limitToLast(DM_PAGE));
     var unsub = fs.onSnapshot(q, function (snap) {
       cb(snap.docs.map(function (d) { return self._toMessage(d); }));
     }, function (err) {
@@ -3856,7 +3947,7 @@
     var self = this;
     var fs = this._fs;
     var q = fs.query(fs.collection(this.db, 'rooms', roomId, 'messages'),
-      fs.orderBy('createdAt'), fs.limitToLast(200));
+      fs.orderBy('createdAt'), fs.limitToLast(ROOM_PAGE));
     var unsub = fs.onSnapshot(q, function (snap) {
       cb(snap.docs.map(function (d) { return self._toMessage(d); }));
     }, function (err) {
@@ -4142,7 +4233,10 @@
     var path = schedPath(target);
     var col = fs.collection.apply(fs, [this.db].concat(path));
     var me = this.session.uid;
-    var stop = fs.onSnapshot(fs.query(col), function (snap) {
+    /* the database answers with my own rows: the whole collection was read
+       and thrown away down to a handful, twice per screen that schedules
+       anything */
+    var stop = fs.onSnapshot(fs.query(col, fs.where('fromUid', '==', me)), function (snap) {
       var mine = snap.docs.map(function (d) {
         var v = d.data() || {};
         return { id: d.id, at: v.at || 0, fromUid: v.fromUid || '', fromName: v.fromName || '', kind: v.kind || '' };

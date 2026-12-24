@@ -310,3 +310,13 @@ body.dash-open{padding:0;border:0;border-radius:0;background:var(--bg)}
 .g-body{scrollbar-gutter:stable}
 .auth-screen{scrollbar-gutter:stable both-edges}
 .hero-screen{scrollbar-gutter:stable both-edges}
+
+/* ---- a read that failed: the retry under the honest line --------------- */
+/* the press is disabled while its own read is out, and it has to look it: the
+   label already changes, but a button that looks pressable and is not is the
+   same small lie the sentence above it exists to avoid */
+.load-older button:disabled{opacity:.55;cursor:default}
+
+/* ---- the search runs on a press, so the press has to look like one ------ */
+.search-go{padding:5px 12px;border-radius:99px;border:1px solid var(--accent-line);background:transparent;color:var(--accent);font-size:12.5px;font-weight:600;flex:none}
+.search-go:disabled{opacity:.55;cursor:default}

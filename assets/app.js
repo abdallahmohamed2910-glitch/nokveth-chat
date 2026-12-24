@@ -25,6 +25,11 @@
   var ROOM = (cfg.room && cfg.room.name) || 'general';
   var OWNER = (cfg.room && cfg.room.ownerName) || 'Nokveth';
   var PAGE = (cfg.room && cfg.room.pageSize) || 30;
+  /* how many messages a private thread or a user's room holds live. The rest
+     is one page at a time behind "load older". */
+  var THREAD_PAGE = 40;
+  /* how many search results a press shows, and how many "show more" adds */
+  var SEARCH_PAGE = 5;
   var EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 
   /* a line with a number or a name inside it cannot go through the literal
@@ -74,6 +79,14 @@
        empty. Saying "no messages" while the answer is still on its way is the
        one lie that makes a room look broken. */
     messagesLoaded: false,
+    /* the first page was given a deadline and did not answer it: the list says
+       the room could not be read instead of loading for ever. It is cleared by
+       any real answer - the late read, a retry, or a stream that carries a
+       message. */
+    messagesGaveUp: false,
+    /* one more read is in flight, asked for by a press. The honest line stays
+       on screen while it runs; only the button changes. */
+    messagesRetrying: false,
     roomsLoaded: false,
     me: null,
     accounts: [],
@@ -98,6 +111,24 @@
        or a message pushed out by newer ones, and only the database says which */
     liveIds: {},
     olderBusy: false,
+    dmOlderBusy: false,
+    roomOlderBusy: false,
+    /* the documents a keyword search reads once for the session, and the
+       promise that is fetching them: every press after that is a filter over
+       what is already in memory */
+    searchDocs: null,
+    searchDocsJob: null,
+    searchDocsAt: 0,
+    /* the last result list, how much of it is on screen, and whether a fetch
+       is out. The paging is over the list, never over the database. */
+    searchHits: [],
+    searchQuery: '',
+    searchShown: 0,
+    searchBusy: false,
+    /* the live directory has delivered a list, so the panels answer from it
+       instead of reading the whole collection again */
+    accountsLive: false,
+    accountsJob: null,
     atBottom: true,
     dmAtBottom: true,
     dmUnread: 0,
@@ -875,7 +906,10 @@
       setTimeout(function () { openDM(ownerUid, ownerName); }, 60);
       return Promise.resolve();
     }
-    refreshAccounts().then(function () { return state.backend.ensureColour(); }).then(refreshAccounts);
+    /* the second read of the directory on this line was the same list again.
+       The colour a member is given reaches every screen through the live
+       directory, so there is nothing to re-read for it. */
+    refreshAccounts().then(function () { return state.backend.ensureColour(); });
     loadBlocks();
     renderPresence([]);
     initCalls();
@@ -897,6 +931,11 @@
           playSong: playAlbumSong,
           toggleWatch: toggleWatchPlay,
           nextWatch: nextInQueue,
+          /* the strip names the song from the album's own list, and that list
+             arrives a moment after the room's document does: the album says so
+             instead of leaving the line on the address until something else
+             happens to repaint it */
+          albumTitles: paintWatchStrip,
           canDeleteAlbum: function (album) {
             if (!album) return false;
             var room = state.room && state.room.open ? state.room.data : null;
@@ -1783,6 +1822,7 @@
       state.backend.onAccounts(function (list) {
         state.accounts = list || [];
         state.accountsLoaded = true;
+        state.accountsLive = true;
         renderPresence(state.online);
         renderMessages({ keepScroll: true });
         if (state.dm.open) renderDM();
@@ -1907,6 +1947,11 @@
     state.messagesLive = false;
     state.me = null;
     state.messages = [];
+    /* a new session has not read the room yet: neither the loading line nor
+       the "could not read" line from the person before belongs to it */
+    state.messagesLoaded = false;
+    state.messagesGaveUp = false;
+    state.messagesRetrying = false;
     state.liveIds = {};
     state.knownIds = {};
     state.accounts = [];
@@ -1947,14 +1992,34 @@
   }
 
   function refreshAccounts() {
-    return state.backend.listAccounts().then(function (list) {
+    /* The directory has one live listener for the whole session (wireLive) and
+       it delivers the full list on every change. Asking the database again for
+       every panel that wants it - the dashboard alone asks twelve times, and
+       boot asked twice in a row - read the whole collection over and over for
+       an answer that was already on the screen. Once the listener has
+       delivered, the list it delivered is the answer. Before it has one, one
+       read is shared by every caller in the same beat. */
+    if (state.accountsLive) {
+      state.accountsLoaded = true;
+      renderPresence(state.online);
+      if (document.getElementById('dashLeftovers')) paintDashLeftovers();
+      return Promise.resolve(state.accounts);
+    }
+    if (state.accountsJob) return state.accountsJob;
+    state.accountsJob = state.backend.listAccounts().then(function (list) {
       state.accounts = list || [];
       state.accountsLoaded = true;
       renderPresence(state.online);
       /* the leftovers list is a difference against these accounts, so it is
          only ever painted from a list that has actually arrived */
       if (document.getElementById('dashLeftovers')) paintDashLeftovers();
+      state.accountsJob = null;
+      return state.accounts;
+    }).catch(function (err) {
+      state.accountsJob = null;
+      throw err;
     });
+    return state.accountsJob;
   }
 
   /* ---------------- presence + typing ---------------- */
@@ -2065,31 +2130,150 @@
 
   /* ---------------- messages ---------------- */
 
-  function loadInitial() {
-    return state.backend.loadMessages({ limit: PAGE }).then(function (page) {
-      state.messages = page.messages || [];
+  /* How long the first page is given before the list stops saying it is loading
+     and says it could not read the room. A Firestore read that the SDK keeps
+     retrying underneath never rejects, so a promise alone can never answer
+     this: the list sat on «بنجيب الرسايل…» for ever and the honest line that
+     was already written for a failed read was never reached. Eight seconds is
+     long enough for a slow phone on a bad network to still be loading, and
+     short enough that nobody sits on a spinner that will not move. */
+  var FIRST_PAGE_WAIT = 8000;
+
+  /* One read of the room's first page, with a deadline. The read is not
+     cancelled when the deadline passes - if it lands after it, the messages
+     appear and the line goes on its own. */
+  function firstPage() {
+    var answered = false;
+    var done = function () {
+      answered = true;
+      if (timer) { clearTimeout(timer); timer = 0; }
+    };
+    var timer = setTimeout(function () {
+      timer = 0;
+      if (answered) return;
+      answered = true;
+      /* another read may have answered this room already - the boot read and
+         the one a return from the background asks for can be in flight
+         together - and an answer is the truth: a deadline that belongs to a
+         slower copy of the same question must not paint over it */
+      if (state.messagesLoaded && !state.messagesGaveUp) return;
+      /* nothing came back in time: say what is true instead of loading for
+         ever, and leave one press that asks again */
       state.messagesLoaded = true;
-      state.hasMore = !!page.hasMore;
-      state.messages.forEach(function (m) { state.knownIds[m.id] = true; });
-      return renderMessages();
-    }).then(function () {
+      state.messagesRetrying = false;
+      state.messagesGaveUp = true;
+      /* the live stream is the other way this heals, and it used to be wired
+         only after a first page that landed: a read that never landed had no
+         way back at all */
+      liveFromNow();
+      renderMessages();
+    }, FIRST_PAGE_WAIT);
+    /* the read is started inside a promise so a backend that throws instead of
+       rejecting (no SDK yet, a TypeError) lands in the same catch as a refusal
+       rather than taking the caller down with it */
+    return Promise.resolve().then(function () {
+      return state.backend.loadMessages({ limit: PAGE });
+    }).then(function (page) {
+      done();
+      return page;
+    }, function (err) {
+      done();
+      throw err;
+    });
+  }
+
+  /* the room's live stream, wired once. A snapshot that carries a message is an
+     answer about the room in its own right, so it is the second way a room
+     whose first read failed can heal. */
+  function liveFromNow(onError) {
+    if (!state.backend.subscribeMessages || state.messagesLive) return;
+    state.messagesLive = true;
+    state.backend.subscribeMessages(onLiveUpdate, function () {
+      state.streamBroken = true;
+      /* a refused stream is not something to wait out: whoever asked for the
+         stream says what to do instead */
+      if (typeof onError === 'function') { try { onError(); } catch (e) {} }
+      renderMessages();
+    });
+  }
+
+  /* the first page, whenever it arrives: an answer is the room, so it also
+     clears a line that has been saying the room could not be read */
+  function takeFirstPage(page) {
+    page = page || {};
+    var list = page.messages || [];
+    /* the stream may already have put the room on screen while this read was
+       still out - that is the whole point of the deadline - so what it brought
+       is merged rather than dropped: a late page is older than the stream, not
+       newer */
+    if (state.messages.length) mergeMessages(list);
+    else state.messages = list;
+    state.messagesLoaded = true;
+    state.messagesGaveUp = false;
+    state.messagesRetrying = false;
+    state.streamBroken = false;
+    state.hasMore = !!page.hasMore;
+    state.messages.forEach(function (m) { state.knownIds[m.id] = true; });
+    return renderMessages();
+  }
+
+  /* The newest thirty messages used to be read twice on every open: once as a
+     plain query to paint the room, and again by the live stream, whose first
+     snapshot is the same thirty documents. The stream's first snapshot IS that
+     page, so the room is painted from it, and the plain query is kept for the
+     two cases it is really needed: a backend with no stream at all, and a
+     stream that has not answered by 199's deadline.
+
+     Everything else on this path is 199's: the deadline, the honest line
+     instead of a spinner that will not move, and the one press that asks
+     again. The deadline is the fallback trigger here rather than a second
+     timer racing it: one clock, one fallback, one read. */
+  function loadInitial() {
+    if (!state.backend.subscribeMessages) return readFirstPage();
+    var timer = 0;
+    var fallback = function () {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      /* an answer is the truth: a stream that painted the room, or a read that
+         has already given up, must not be read over by the fallback */
+      if (state.messagesLoaded || state.messagesGaveUp) return;
+      readFirstPage();
+    };
+    /* a refused stream falls back at once: there is nothing left to wait for */
+    liveFromNow(fallback);
+    timer = setTimeout(fallback, FIRST_PAGE_WAIT);
+    return Promise.resolve();
+  }
+
+  /* one plain read of the room's first page: 199's firstPage, 199's deadline
+     and 199's honest line, unchanged */
+  function readFirstPage() {
+    return firstPage().then(takeFirstPage).then(function () {
       scrollToBottom();
       state.atBottom = true;
-      if (state.backend.subscribeMessages && !state.messagesLive) {
-        state.messagesLive = true;
-        state.backend.subscribeMessages(onLiveUpdate, function () {
-          state.streamBroken = true;
-          renderMessages();
-        });
-      }
     }).catch(function () {
-      /* a first page that never lands is not a room that is still loading:
-         the list says what is true, that it could not be read, instead of
-         waiting on a sentence that will never change */
+      /* a first page that is refused outright is not a room that is still
+         loading: the list says what is true, that it could not be read,
+         instead of waiting on a sentence that will never change */
       state.messagesLoaded = true;
-      state.streamBroken = true;
+      state.messagesRetrying = false;
+      state.messagesGaveUp = true;
+      liveFromNow();
       return renderMessages();
     });
+  }
+
+  /* one more read, asked for by a press. The honest line stays where it is
+     while it runs: going back to «بنجيب الرسايل…» would take the sentence away
+     and leave a spinner in its place, and nobody would know their press did
+     anything. The button is what changes. */
+  function retryFirstPage() {
+    if (state.messagesRetrying) return;
+    state.messagesRetrying = true;
+    renderMessages({ keepScroll: true });
+    /* a press is a question asked now: it does not wait out the stream's
+       deadline first, and it never attaches a second stream - liveFromNow is
+       idempotent, and this path does not call it while one is already up */
+    readFirstPage().catch(function () {});
   }
 
   function mergeMessages(fresh) {
@@ -2136,13 +2320,25 @@
   }
 
   function onLiveUpdate() {
+    var firstPaint = !state.messagesLoaded;
     state.streamBroken = false;
     state.messagesLoaded = true;
+    if (firstPaint && state.backend.latestPage) {
+      /* the first page is the stream's own window: if it is full there is
+         probably more above it, and the load-older button should say so */
+      state.hasMore = (state.backend.latestPage() || []).length >= PAGE;
+    }
     var fetchPage = state.backend.latestPage
       ? Promise.resolve(state.backend.latestPage())
       : state.backend.loadMessages({ limit: PAGE }).then(function (p) { return p.messages; });
 
     return fetchPage.then(function (page) {
+      /* a snapshot with a message in it is an answer about the room, so it
+         clears a line that says the room could not be read - even when the
+         first read never came back. A snapshot with nothing in it cannot tell
+         an empty room from an empty cache, so it leaves that line alone: only
+         a read that really answered may say the room is empty. */
+      if ((page || []).length) state.messagesGaveUp = false;
       /* asked of the screen itself, not of a flag that a missed scroll event
          can leave behind: at the end of the room, the newest message is shown
          without anybody having to scroll */
@@ -3555,6 +3751,18 @@
     paintWatchStrip();
   }
 
+  /* the album's own name for a track: the title it was added with, or the one
+     somebody typed over it in the sheet. It is stored with the song, so it is
+     there when the provider's oEmbed is not - which is exactly the case this
+     page runs into, and it is why the strip used to fall through to the embed
+     address and read «♪ https://www.youtube-nocookie.com/embed/…». */
+  function albumTitleOf(doc) {
+    var d = doc || {};
+    if (!d.albumId || !d.id) return '';
+    if (!window.NokvethAlbum || !window.NokvethAlbum.titleOf) return '';
+    try { return String(window.NokvethAlbum.titleOf(String(d.id)) || ''); } catch (e) { return ''; }
+  }
+
   function paintWatchStrip() {
     var strip = watchStrip();
     var doc = watchState.doc;
@@ -3564,7 +3772,14 @@
     var label = watchState.title || doc.src;
     /* the strip is the only thing on screen while an album plays, so it says
        that what is playing is the room's album and not somebody's video */
-    if (doc.albumId) label = '♪ ' + label;
+    if (doc.albumId) {
+      /* a song is named by its title and never by the address it is embedded
+         from: the album keeps that title, and a track nobody has named yet is
+         still a song rather than a URL. */
+      label = albumTitleOf(doc) || watchState.title
+        || (ar() ? 'أغنية يوتيوب' : 'A YouTube song');
+      label = '♪ ' + label;
+    }
     var who = doc.byName || '';
     /* the strip's claim has to match the picture: "playing" only while the
        thing in the stage is actually running */
@@ -3889,7 +4104,7 @@
     watchState.player = null;
     watchState.actuallyPlaying = false;
     var provider = (entry && entry.provider) || 'youtube';
-    var title = watchState.title
+    var title = albumTitleOf(entry) || watchState.title
       || (provider === 'youtube' ? (ar() ? 'فيديو يوتيوب' : 'A YouTube video') : (ar() ? 'فيديو' : 'A video'));
     var label = provider === 'youtube' ? (ar() ? 'افتحه على يوتيوب' : 'Open on YouTube')
       : provider === 'drive' ? (ar() ? 'افتحه على درايف' : 'Open on Drive')
@@ -4879,15 +5094,26 @@
           '<div class="bubble"><div class="msg-text">' + esc(welcome) + '</div></div>' +
           '</div></article>' + html;
       }
-      listEl.innerHTML = html || (state.streamBroken
+      listEl.innerHTML = html || (state.streamBroken || state.messagesGaveUp
+        /* the read did not answer, or the stream was refused: the room is not
+           empty, it is unread. One press asks again - and the sentence stays
+           put while it runs, so nobody has to guess whether the press landed. */
         ? '<div class="empty-room">' + (ar()
-            ? 'الروم مقدرتش تتقرا دلوقتي. ده مش معناه إنها فاضية — حدّث الصفحة وجرّب تاني.'
-            : 'The room could not be read just now. That is not an empty room. Reload and try again.') + '</div>'
+            ? 'الروم مقدرتش تتقرا دلوقتي. ده مش معناه إنها فاضية — جرّب تاني.'
+            : 'The room could not be read just now. That is not an empty room. Try again.') +
+          '<div class="load-older"><button type="button" id="retryMessages"' +
+            (state.messagesRetrying ? ' disabled' : '') + '>' +
+            (state.messagesRetrying
+              ? (ar() ? 'بنجرّب تاني…' : 'Trying again…')
+              : (ar() ? 'جرّب تاني' : 'Try again')) +
+          '</button></div></div>'
         : !state.messagesLoaded
           ? '<div class="empty-room loading">' + (ar()
               ? 'بنجيب الرسايل…'
               : 'Loading the messages…') + '</div>'
           : '<div class="empty-room">No messages yet. Say something.</div>');
+      var retryMessages = listEl.querySelector('#retryMessages');
+      if (retryMessages) retryMessages.addEventListener('click', function () { retryFirstPage(); });
       ownEmojiNow(listEl);
       fillCardTitles(listEl);
       /* an invite carries the game's own address, so the message gets one
@@ -4906,7 +5132,9 @@
         });
         el.querySelector('.bubble').appendChild(btn);
       });
-      $('#loadOlder').hidden = !state.hasMore;
+      /* an empty list has nothing older to load, and a read that failed has no
+         list at all: the button belongs to a room that has been read */
+      $('#loadOlder').hidden = !state.hasMore || !state.messages.length;
 
       if (opts.keepScroll) {
         var delta = scroller.scrollHeight - beforeHeight;
@@ -6482,7 +6710,7 @@
   function renderDM() {
     /* the summary thread is not a conversation: it has its own renderer and
        nothing in it can be answered */
-    if (state.dm && state.dm.summary) return renderSummaryView();
+    if (state.dm && state.dm.summary) { paintOlderButtons(); return renderSummaryView(); }
     var box = $('#dmList');
     if (!box) return;
     var scroller = $('#dmMessages');
@@ -6490,7 +6718,7 @@
        the reading position when the person has scrolled up */
     var follow = state.dmAtBottom !== false && nearBottom(scroller);
     var keep = scroller ? scroller.scrollTop : 0;
-    var rows = mergedFeed(state.dm.messages, dueAsMessages(state.sched.dmDue)).map(dmMsgHtml).join('');
+    var rows = mergedFeed((state.dm.older || []).concat(state.dm.messages), dueAsMessages(state.sched.dmDue)).map(dmMsgHtml).join('');
     if (blockedUid(state.dm.uid)) {
       rows += '<div class="dm-empty dm-blocked-note">You blocked this person. Their private messages cannot reach you; what they say in the room still shows, and so does yours.</div>';
     }
@@ -6508,6 +6736,7 @@
     /* the box follows the thread: the message that used the turn shuts it in
        the same frame the bubble lands */
     paintDmComposer();
+    paintOlderButtons();
   }
 
   /* ---------------- the owner chat's gate ----------------
@@ -6629,6 +6858,63 @@
     btn.setAttribute('aria-label', word + ' · ' + btn.title);
   }
 
+  /* A thread and a user's room hold forty messages live. Anything older is one
+     page at a time, so opening a conversation costs forty reads instead of two
+     hundred, and the history above the window is still there when somebody
+     scrolls for it. */
+  function paintOlderButtons() {
+    var d = $('#dmOlder');
+    if (d) d.hidden = !(state.dm && state.dm.hasMore);
+    var r = $('#roomOlder');
+    if (r) r.hidden = !(state.room && state.room.hasMore);
+  }
+
+  function loadOlderDm() {
+    if (state.dmOlderBusy || !state.dm.hasMore || !state.dm.convId) return;
+    var list = (state.dm.older || []).concat(state.dm.messages || []);
+    if (!list.length) return;
+    state.dmOlderBusy = true;
+    var scroller = $('#dmMessages');
+    var beforeTop = scroller ? scroller.scrollTop : 0;
+    var beforeHeight = scroller ? scroller.scrollHeight : 0;
+    state.backend.loadDirectPage(state.dm.convId, list[0].id, THREAD_PAGE).then(function (page) {
+      var known = {};
+      list.forEach(function (m) { known[m.id] = true; });
+      var older = (page.messages || []).filter(function (m) { return !known[m.id]; });
+      state.dm.older = older.concat(state.dm.older || []);
+      state.dm.hasMore = !!page.hasMore;
+      state.dmOlderBusy = false;
+      renderDM();
+      if (scroller) scroller.scrollTop = beforeTop + (scroller.scrollHeight - beforeHeight);
+    }).catch(function () {
+      state.dmOlderBusy = false;
+      toast(T('مش قادر أجيب الرسايل الأقدم دلوقتي. جرّب تاني.', 'Could not load older messages just now. Try again.'));
+    });
+  }
+
+  function loadOlderRoom() {
+    if (state.roomOlderBusy || !state.room.hasMore || !state.room.id) return;
+    var list = (state.room.older || []).concat(state.room.messages || []);
+    if (!list.length) return;
+    state.roomOlderBusy = true;
+    var scroller = $('#roomMsgs');
+    var beforeTop = scroller ? scroller.scrollTop : 0;
+    var beforeHeight = scroller ? scroller.scrollHeight : 0;
+    state.backend.loadRoomPage(state.room.id, list[0].id, THREAD_PAGE).then(function (page) {
+      var known = {};
+      list.forEach(function (m) { known[m.id] = true; });
+      var older = (page.messages || []).filter(function (m) { return !known[m.id]; });
+      state.room.older = older.concat(state.room.older || []);
+      state.room.hasMore = !!page.hasMore;
+      state.roomOlderBusy = false;
+      renderRoom();
+      if (scroller) scroller.scrollTop = beforeTop + (scroller.scrollHeight - beforeHeight);
+    }).catch(function () {
+      state.roomOlderBusy = false;
+      toast(T('مش قادر أجيب الرسايل الأقدم دلوقتي. جرّب تاني.', 'Could not load older messages just now. Try again.'));
+    });
+  }
+
   function openDM(uid, name, opts) {
     opts = opts || {};
     if (!opts.convId && (!uid || !name)) return;
@@ -6636,7 +6922,7 @@
     var seed = opts.convId
       ? (state.threads || []).filter(function (x) { return x.id === opts.convId; })[0]
       : null;
-    state.dm = { open: true, uid: uid, name: name, convId: opts.convId || '', messages: [], unsub: null,
+    state.dm = { open: true, uid: uid, name: name, convId: opts.convId || '', messages: [], older: [], hasMore: false, unsub: null,
       readOnly: !!opts.readOnly, readAt: seed ? (seed.otherReadAt || 0) : 0, readFailed: false };
     state.dmAtBottom = true;
     hideDmJump();
@@ -6706,6 +6992,9 @@
         state.dm.readFailed = false;
         state.dm.loaded = true;
         state.dm.messages = list || [];
+        /* once a page above the window has been loaded, that page is what
+           knows whether there is more; the window only knows its own size */
+        if (!(state.dm.older && state.dm.older.length)) state.dm.hasMore = (list || []).length >= THREAD_PAGE;
         renderDM();
         var added = Math.max(0, (list || []).length - before);
         if (added && !follow) showDmJump(state.dmUnread + added);
@@ -6736,6 +7025,9 @@
         state.dm.readFailed = false;
         state.dm.loaded = true;
         state.dm.messages = list || [];
+        /* once a page above the window has been loaded, that page is what
+           knows whether there is more; the window only knows its own size */
+        if (!(state.dm.older && state.dm.older.length)) state.dm.hasMore = (list || []).length >= THREAD_PAGE;
         renderDM();
         var added = Math.max(0, (list || []).length - before);
         if (added && !follow) showDmJump(state.dmUnread + added);
@@ -7139,9 +7431,12 @@
           if (be.markVisit) be.markVisit();
         }).catch(function () {});
         clearInterval(state.summaryBeat);
+        /* the mark says when he was last here, not what he is doing: writing
+           it every two minutes all session was three hundred writes an hour
+           for a timestamp nobody reads at that resolution */
         state.summaryBeat = setInterval(function () {
           if (document.visibilityState !== 'hidden' && be.markVisit) be.markVisit();
-        }, 120000);
+        }, 600000);
         if (!state.summaryAwayWired) {
           state.summaryAwayWired = true;
           window.addEventListener('pagehide', function () {
@@ -7497,6 +7792,10 @@
     if (open) {
       $('#searchInput').value = '';
       $('#searchResults').innerHTML = '';
+      state.searchHits = [];
+      state.searchShown = 0;
+      state.searchQuery = '';
+      paintSearchGo(false);
       paintSearchModes();
       $('#searchInput').focus();
     }
@@ -7601,31 +7900,139 @@
       safe.slice(i + needle.length);
   }
 
+  /* ---- the documents a press searches ----
+   * Read once for the session, refreshed at most every ten minutes, matched in
+   * memory. A search used to go back to the database on every 180ms typing
+   * pause - up to six and a half thousand reads each time - which is what could
+   * empty a day's quota in a minute. */
+  var SEARCH_INDEX_MS = 10 * 60 * 1000;
+
+  /* what is in memory, plus the room's live window, so a message that arrived
+     a second ago is found without waiting for the index to be read again */
+  function searchDocsNow() {
+    var docs = state.searchDocs || [];
+    var live = (state.backend.latestPage && state.backend.latestPage()) || [];
+    if (!live.length) return docs;
+    var known = {};
+    docs.forEach(function (d) { if (d.place === 'room') known[d.id] = true; });
+    var extra = live.filter(function (m) { return !known[m.id]; }).map(function (m) {
+      var copy = {};
+      for (var k in m) copy[k] = m[k];
+      copy.place = 'room';
+      return copy;
+    });
+    if (!extra.length) return docs;
+    var merged = docs.concat(extra);
+    /* concat builds a new array, and the flag that says a read failed lives on
+       the array itself: carry it over or a partial index reads as a complete
+       one and an empty answer stops saying it may be short */
+    if (docs.partial) merged.partial = true;
+    return merged;
+  }
+
+  function searchHits(query) {
+    var stale = state.searchDocs && (Date.now() - (state.searchDocsAt || 0)) > SEARCH_INDEX_MS;
+    if (!state.searchDocs || stale) {
+      if (!state.searchDocsJob) {
+        state.searchDocsJob = state.backend.searchIndex({ room: 500, threads: 10, perThread: 100 })
+          .then(function (docs) {
+            state.searchDocs = docs || [];
+            state.searchDocsAt = Date.now();
+            state.searchDocsJob = null;
+            return state.searchDocs;
+          })
+          .catch(function (err) { state.searchDocsJob = null; throw err; });
+      }
+      return state.searchDocsJob.then(function () {
+        return state.backend.matchIndex(searchDocsNow(), query);
+      });
+    }
+    try { return Promise.resolve(state.backend.matchIndex(searchDocsNow(), query)); }
+    catch (e) { return Promise.reject(e); }
+  }
+
+  /* the button says it is working while the one fetch is out, and it will not
+     start a second one however hard it is pressed */
+  function paintSearchGo(busy) {
+    var btn = $('#searchGo');
+    if (!btn) return;
+    btn.disabled = !!busy;
+    btn.textContent = busy ? T('بيدوّر…', 'Searching…') : T('ابحث', 'Search');
+  }
+
+  /* Nothing happens while he types. A search is a press - the button in the
+     field, or Enter - and it reads once. */
   function runSearch(query) {
     var box = $('#searchResults');
-    if (!query.trim()) { box.innerHTML = ''; return; }
-    if (searchMode() === 'smart') return runSmartSearch(query);
-    state.backend.searchMessages(query).then(function (hits) {
-      var partialNote = hits && hits.partial
-        ? '<div class="search-empty">' + T('فيه أماكن ماعرفناش نقراها دلوقتي، فالقايمة دي ممكن تكون ناقصة.',
-            'Some places could not be read just now, so this list may be short.') + '</div>'
-        : '';
-      if (!hits.length) { box.innerHTML = searchModeNote('words') + '<div class="search-empty">' + T('مفيش رسالة فيها «', 'No messages match “') + esc(query) + T('».', '”.') + '</div>'; return; }
-      box.innerHTML = searchModeNote('words') + partialNote + hits.map(function (m) {
-        var where = m.place === 'dm' ? (m.otherName || T('خاص', 'Private chat')) : T('الروم العام', 'Public room');
-        return '<button type="button" class="search-hit" data-id="' + esc(m.id) + '" data-place="' + esc(m.place || 'room') + '"' +
-          (m.place === 'dm' ? ' data-conv="' + esc(m.conv) + '" data-uid="' + esc(m.otherUid) + '" data-name="' + esc(m.otherName || '') + '"' : '') + '>' +
-          '<span class="where">' + esc(where) + '</span>' +
-          '<strong>' + esc(m.author) + '</strong>' +
-          '<span>' + emojiMarkup(markHit(snippet(m.text || '[' + (m.media ? m.media.kind : 'message') + ']', 90), query)) + '</span>' +
-          '<span class="t">' + esc(formatTime(m.createdAt)) + '</span></button>';
-      }).join('');
+    var q = String(query == null ? '' : query).trim();
+    if (!q) {
+      state.searchHits = [];
+      state.searchShown = 0;
+      state.searchQuery = '';
+      box.innerHTML = '';
+      return;
+    }
+    if (state.searchBusy) return;
+    if (searchMode() === 'smart') return runSmartSearch(q);
+    state.searchBusy = true;
+    state.searchQuery = q;
+    paintSearchGo(true);
+    box.innerHTML = '<div class="search-empty">' + T('بندوّر…', 'Searching…') + '</div>';
+    searchHits(q).then(function (hits) {
+      state.searchBusy = false;
+      paintSearchGo(false);
+      state.searchHits = hits || [];
+      state.searchShown = SEARCH_PAGE;
+      paintSearchHits();
     }).catch(function () {
+      state.searchBusy = false;
+      paintSearchGo(false);
+      state.searchHits = [];
+      state.searchShown = 0;
       /* the read failed. "No messages match" is a different sentence, and it
          must not be used to cover for a read that never happened. */
       box.innerHTML = '<div class="search-empty">' + T('البحث ماعرفش يقرا الروم دلوقتي. دي مش نتيجة فاضية — جرّب تاني.',
         'The search could not read the room just now. That is not an empty result — try again.') + '</div>';
     });
+  }
+
+  /* the list itself: five at a time, newest first, and one control under it
+     that is only there while there is more to show */
+  function paintSearchHits() {
+    var box = $('#searchResults');
+    var hits = state.searchHits || [];
+    var q = state.searchQuery;
+    if (!hits.length) {
+      box.innerHTML = searchModeNote('words') + '<div class="search-empty">' + T('مفيش رسالة فيها «', 'No messages match “') + esc(q) + T('».', '”.') + '</div>';
+      return;
+    }
+    var partialNote = hits.partial
+      ? '<div class="search-empty">' + T('فيه أماكن ماعرفناش نقراها دلوقتي، فالقايمة دي ممكن تكون ناقصة.',
+          'Some places could not be read just now, so this list may be short.') + '</div>'
+      : '';
+    var shown = hits.slice(0, state.searchShown);
+    var more = hits.length > shown.length;
+    box.innerHTML = searchModeNote('words') + partialNote + shown.map(function (m) {
+      var where = m.place === 'dm' ? (m.otherName || T('خاص', 'Private chat')) : T('الروم العام', 'Public room');
+      return '<button type="button" class="search-hit" data-id="' + esc(m.id) + '" data-place="' + esc(m.place || 'room') + '"' +
+        (m.place === 'dm' ? ' data-conv="' + esc(m.conv) + '" data-uid="' + esc(m.otherUid) + '" data-name="' + esc(m.otherName || '') + '"' : '') + '>' +
+        '<span class="where">' + esc(where) + '</span>' +
+        '<strong>' + esc(m.author) + '</strong>' +
+        '<span>' + emojiMarkup(markHit(snippet(m.text || '[' + (m.media ? m.media.kind : 'message') + ']', 90), q)) + '</span>' +
+        '<span class="t">' + esc(formatTime(m.createdAt)) + '</span></button>';
+    }).join('') + (more
+      ? '<div class="load-older"><button type="button" id="searchMore">' + T('اظهار مزيد', 'Show more') + '</button></div>'
+      : (state.searchShown > SEARCH_PAGE
+        ? '<div class="search-empty">' + T('دي كل النتايج.', 'That is everything found.') + '</div>'
+        : ''));
+    var moreBtn = box.querySelector('#searchMore');
+    if (moreBtn) moreBtn.addEventListener('click', function () { showMoreHits(); });
+  }
+
+  /* the rest of the list is already in memory: this press reads nothing */
+  function showMoreHits() {
+    state.searchShown += SEARCH_PAGE;
+    paintSearchHits();
   }
 
   /* ---------------- admin ---------------- */
@@ -8257,6 +8664,8 @@
   }
 
   function wireStaticHandlers() {
+    if ($('#dmOlderBtn')) $('#dmOlderBtn').addEventListener('click', loadOlderDm);
+    if ($('#roomOlderBtn')) $('#roomOlderBtn').addEventListener('click', loadOlderRoom);
     wireOffline();
     wireSidebar();
     wirePalette();
@@ -8340,10 +8749,15 @@
     var pollBtn = $('#pollBtn');
     if (pollBtn) pollBtn.addEventListener('click', function () { openPollComposer('main'); });
     $('#searchClose').addEventListener('click', function () { toggleSearch(false); });
-    $('#searchInput').addEventListener('input', function (ev) {
-      var value = ev.target.value;
-      clearTimeout(state.searchTimer);
-      state.searchTimer = setTimeout(function () { runSearch(value); }, 180);
+    /* nothing happens while he types: no debounce, no fetch, no filtering */
+    $('#searchInput').addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.keyCode === 13) {
+        ev.preventDefault();
+        runSearch(ev.target.value);
+      }
+    });
+    if ($('#searchGo')) $('#searchGo').addEventListener('click', function () {
+      runSearch($('#searchInput').value);
     });
     $('#searchResults').addEventListener('click', function (ev) {
       var hit = ev.target.closest('.search-hit');
@@ -9634,7 +10048,7 @@
     var scroller = $('#roomMsgs');
     var follow = state.roomAtBottom !== false && nearBottom(scroller);
     var keep = scroller ? scroller.scrollTop : 0;
-    var feed = mergedFeed(state.room.messages, dueAsMessages(state.room.due));
+    var feed = mergedFeed((state.room.older || []).concat(state.room.messages), dueAsMessages(state.room.due));
     /* a room being read is not an empty room: while the read is out, hold the
        message area at its height with a skeleton and say nothing about the room
        being empty. The empty line only belongs to a read that came back empty. */
@@ -9654,6 +10068,7 @@
       else scroller.scrollTop = keep;
     }
     paintSchedChips();
+    paintOlderButtons();
   }
 
   function openRoom(id) {
@@ -9663,7 +10078,7 @@
     if (!room) return;
     if (state.dm.open) closeDM();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false, loading: true, seeded: false };
+    state.room = { open: true, id: id, data: room, messages: [], older: [], hasMore: false, due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false, loading: true, seeded: false };
     state.roomAtBottom = true;
     hideRoomJump();
     /* a room replaces the private chat on screen. The DM panel was only closed
@@ -9718,6 +10133,7 @@
       state.room.readFailed = false;
       state.room.loading = false;
       state.room.messages = list || [];
+      if (!(state.room.older && state.room.older.length)) state.room.hasMore = (list || []).length >= THREAD_PAGE;
       state.room.seeded = true;
       renderRoom();
       var added = Math.max(0, (list || []).length - before);
