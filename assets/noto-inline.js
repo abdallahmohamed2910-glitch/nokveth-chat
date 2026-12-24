@@ -158,10 +158,35 @@
     Array.prototype.forEach.call(host.querySelectorAll('.msg-text, .reply-quote, .reply-text, .reaction, .react-emoji, .search-hit, .sched-text, .watch-toast'), function (el) {
       changed += fixText(el);
     });
+    plainFallback(host);
     if (changed && window.NOK_EMOJIFY_ANIMATE) {
       try { window.NOK_EMOJIFY_ANIMATE(document); } catch (e) {}
     }
     return changed;
+  }
+
+  /* nothing is left as an empty node. Two ways a node can end up with nothing
+     in it: the index has no art for the codepoint at all, or the art was
+     promised and the load did not arrive. Either way the character goes back
+     as plain text, and the device's own emoji font draws it. An emoji that
+     looks like the phone's emoji is fine; a box, or an empty bubble, is not. */
+  var FALLBACK_MS = 2500;
+
+  function plainFallback(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('.nkemo-anim, .nkemo.nk-spr'), function (el) {
+      if (el.children && el.children.length) return;
+      if (el.classList.contains('nk-spr') && el.style && el.style.backgroundImage) return;
+      var ch = el.getAttribute('data-e') || el.getAttribute('alt') || '';
+      if (!ch) return;
+      if (el.__plainPending) return;
+      el.__plainPending = true;
+      setTimeout(function () {
+        if (!el.parentNode) return;
+        if (el.children && el.children.length) return;
+        if (el.classList.contains('nk-spr') && el.style && el.style.backgroundImage) return;
+        el.parentNode.replaceChild(document.createTextNode(ch), el);
+      }, FALLBACK_MS);
+    });
   }
 
   window.NOK_NOTO_SWEEP = sweep;
