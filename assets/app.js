@@ -4930,7 +4930,11 @@
              so anybody can clear one */
           (state.me && (mine || state.me.admin)
             ? '<button type="button" data-act="pin" data-id="' + esc(msg.id) + '" title="' + (state.pinned && state.pinned.messageId === msg.id ? (ar() ? 'شيل التثبيت' : 'Unpin message') : (ar() ? 'ثبّت الرسالة' : 'Pin message')) + '">' + ICON.pin + '</button>' : '') +
-          (mine
+          /* a whisper has no words on this document: its text lives in the
+             secret under it. An edit here would write the new words into the
+             public row while the bubble keeps showing the private copy, so the
+             edit never appears and the words leak to everybody. No edit. */
+          (mine && !msg.whisper
             ? '<button type="button" data-act="edit" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'عدّل الرسالة' : 'Edit message') + '" aria-label="' + (ar() ? 'عدّل الرسالة' : 'Edit message') + '">' + ICON.pencil + '</button>' : '') +
           '<button type="button" data-act="copy" data-id="' + esc(msg.id) + '" title="Copy" aria-label="نسخ الرسالة">' +
             '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>' +
@@ -7078,7 +7082,8 @@
 
   /* rewriting a message: same box for the room and for a private chat */
   function openEditModal(msg, place) {
-    if (!msg) return;
+    /* the same rule the button follows, for a page cached from an older build */
+    if (!msg || msg.whisper) return;
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="editScrim"><div class="modal">' +
