@@ -3414,7 +3414,8 @@
       muted: !!row.muted,
       camOff: !!row.camOff,
       hasCam: !!row.hasCam,
-      at: Date.now()
+      at: Date.now(),
+      beat: Number(row.beat) || 0
     };
     return fs.updateDoc(fs.doc(this.db, 'calls', callId), data).catch(function () {});
   };
