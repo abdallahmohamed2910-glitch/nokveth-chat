@@ -3379,11 +3379,11 @@
   }
 
   function videoCardHtml(msg) {
-    if (!planAllows('watch', 'free')) return '';
-    /* a video somebody uploaded is ours, not a provider's: it gets the same
-       one-tap card, and the stage plays the file itself */
+    /* a link in a message is a link: the card says what it is and opens it
+       where it lives. There is no button, because there is nothing here that
+       plays it */
     var v = (msg.media && msg.media.kind === 'video' && msg.media.url)
-      ? { provider: 'file', kind: 'video', src: msg.media.url, id: msg.media.url }
+      ? { provider: 'file', kind: 'link', src: msg.media.url, id: msg.media.url }
       : resolveVideo(msg.text);
     if (!v) return '';
     if (v.kind === 'link') {
@@ -3445,10 +3445,7 @@
         window.NokvethAlbum.open(albumKey(), doc.albumId);
         return;
       }
-      if (doc && doc.src && !watchState.joined) {
-        openWatch({ src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '', id: doc.id || '' });
-      }
-      openWatchEditor();
+      if (doc && doc.src && !watchState.joined) joinWatch();
     });
     return strip;
   }
@@ -3480,9 +3477,7 @@
     if (!doc || !doc.src) { strip.hidden = true; return; }
     /* the address is the last resort, not the label: a title needs the
        provider to answer, and a blocked network never will */
-    var label = watchState.title
-      || (doc.provider === 'youtube' ? (ar() ? 'فيديو يوتيوب' : 'A YouTube video') : '')
-      || doc.src;
+    var label = watchState.title || doc.src;
     /* the strip is the only thing on screen while an album plays, so it says
        that what is playing is the room's album and not somebody's video */
     if (doc.albumId) label = '♪ ' + label;
@@ -3616,9 +3611,8 @@
     /* a minimised bar is one press away from the picture again */
     bar.querySelector('.watch-top').addEventListener('click', function (ev) {
       if (ev.target.closest('button')) return;
-      /* an album has no picture to bring back */
-      if (watchState.doc && watchState.doc.audioOnly) return;
-      if (bar.classList.contains('mini')) expandWatch();
+      /* a song has no picture to bring back */
+      return;
     });
     $('#watchFull').addEventListener('click', watchFullscreen);
     $('#watchMute').addEventListener('click', function () {
@@ -3635,7 +3629,6 @@
         window.NokvethAlbum.open(albumKey(), doc.albumId);
         return;
       }
-      openWatchEditor();
     });
     wireFsControls();
     return bar;
@@ -3682,16 +3675,6 @@
   /* the list id and the track id a YouTube entry carries, read from its embed
      address: a bare playlist is "videoseries?list=...", a track in a list is
      "<video id>?list=...". Anything that is not a YouTube list gives null. */
-  function youtubeList(entry) {
-    if (!entry || entry.provider !== 'youtube') return null;
-    var src = String(entry.src || '');
-    var list = /[?&]list=([A-Za-z0-9_-]+)/.exec(src);
-    if (!list) return null;
-    /* "videoseries" is eleven characters too: it has to be refused by name,
-       or a bare playlist looks like a track whose id is "videoseries" */
-    var track = /\/embed\/(?!videoseries\?)([A-Za-z0-9_-]{11})(?:\?|$)/.exec(src);
-    return { list: list[1], videoId: track ? track[1] : '' };
-  }
 
   function mountPlayer(entry, startAt, playing, force) {
     var bar = watchBar();
@@ -3736,76 +3719,12 @@
     if (!host) return Promise.resolve();
     watchState.entry = entry;
 
-    if (entry.kind === 'video') {
-      var v = document.createElement('video');
-      v.src = entry.src;
-      v.controls = true;
-      v.playsInline = true;
-      v.preload = 'metadata';
-      v.style.width = '100%';
-      v.style.height = '100%';
-      host.appendChild(v);
-      watchState.native = v;
-      v.addEventListener('play', function () { setPlayingNow(true); if (watchState.mine) writeWatch({ at: v.currentTime || 0, playing: true }); });
-      v.addEventListener('pause', function () { setPlayingNow(false); if (watchState.mine) writeWatch({ at: v.currentTime || 0, playing: false }); });
-      v.addEventListener('playing', function () { setPlayingNow(true); });
-      v.addEventListener('ended', function () { if (watchState.mine) nextInQueue(); });
-      v.addEventListener('error', function () { embedRefused(0, entry); });
-      try { v.currentTime = Math.max(0, startAt || 0); } catch (e) {}
-      if (playing) { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); }
-      if (watchState.muted) v.muted = true;
-      return Promise.resolve();
-    }
-
     /* a YouTube list is a list, and the API player takes one: listType
        "playlist" with the list id, plus the video id when the link named a
        track. Driving it here instead of through the provider's frame is what
        lets us play, pause, mute and read the error code - a plain frame tells
        us nothing, which is how a playlist that will not play turned into a grey
        panel with no explanation. */
-    var ytList = youtubeList(entry);
-    if (ytList) {
-      armWatchdog(entry);
-      return loadYouTubeApi().then(function () {
-        if (token !== watchState.mountToken) return;
-        var opts = { playerVars: {
-            list: ytList.list,
-            listType: 'playlist',
-            playsinline: 1, rel: 0, modestbranding: 1,
-            start: Math.max(0, Math.floor(startAt || 0)),
-            autoplay: playing ? 1 : 0,
-            origin: location.origin
-        }, events: {
-            onReady: function () {
-              watchState.ready = true;
-              clearWatchdog();
-              /* no gesture yet means no sound: start it muted rather than
-                 leaving the room on a track that never begins */
-              if (playing && !autoplayAllowed()) startMutedUntilTouched();
-              if (playing) watchState.player.playVideo();
-              if (watchState.muted) watchState.player.mute();
-              /* the player took a second or two to come up and the room kept
-                 playing: land on the room, which is what makes every screen
-                 open the same film at the same second */
-              if (playing) setTimeout(function () { matchRoomPosition(watchState.doc, true); }, 700);
-            },
-            onStateChange: function (ev) {
-              setPlayingNow(ev.data === 1);
-              if (!watchState.mine) return;
-              if (ev.data === 1 || ev.data === 2) {
-                writeWatch({ at: watchState.player.getCurrentTime() || 0, playing: ev.data === 1 });
-              }
-              if (ev.data === 0) nextInQueue();
-            },
-            onError: function (ev) { playlistRefused(ev && ev.data, entry); }
-        } };
-        /* a bare list has no track to name, and the player is happier without
-           the key at all than with an empty one */
-        if (ytList.videoId) opts.videoId = ytList.videoId;
-        watchState.player = new window.YT.Player('watchPlayer', opts);
-      });
-    }
-
     /* the API player takes one video id. Only a real eleven-character video id
        belongs here; everything else falls through to the frame below, which
        sets the address from entry.src. */
@@ -3850,30 +3769,6 @@
       });
     }
 
-    /* the provider's own frame. An album frame opens on its first track and
-       waits for a second press unless it is told to start, which is why the
-       button used to change nothing */
-    var frame = document.createElement('iframe');
-    var frameSrc = String(entry.src || '');
-    var autoStarted = false;
-    if (playing && /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//i.test(frameSrc)) {
-      frameSrc += (frameSrc.indexOf('?') > -1 ? '&' : '?') + 'autoplay=1';
-      autoStarted = true;
-    }
-    frame.src = frameSrc;
-    /* a plain frame has no API handshake, so nothing would ever tell the bar
-       this picture started. The address we just built did start it. */
-    if (autoStarted) setPlayingNow(true);
-    frame.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
-    frame.setAttribute('allowfullscreen', '');
-    frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-    frame.style.width = '100%';
-    frame.style.height = '100%';
-    frame.style.border = '0';
-    frame.addEventListener('load', function () { clearWatchdog(); watchState.ready = true; });
-    host.appendChild(frame);
-    armWatchdog(entry);
-    return Promise.resolve();
   }
 
   /* a school network that blocks YouTube answers nothing: the frame stays a
@@ -3954,22 +3849,6 @@
      that is gone or private, and anything else gets the neutral line. The two
      are kept apart on purpose: one is fixed by making the list public, the
      other means there is nothing there to play. */
-  function playlistRefused(code, entry) {
-    var why = (code === 150 || code === 101)
-      ? T('يوتيوب مش سامح إن البلايليست دي تتشغّل برة يوتيوب.', 'YouTube does not allow this playlist to play outside YouTube.')
-      : code === 100
-        ? T('مش لاقي البلايليست دي.', 'That playlist could not be found.')
-        : T('مش قادر يشغّل البلايليست دي.', 'Could not play that playlist here.');
-    embedUnavailable(entry);
-    var card = document.querySelector('#watchPlayer .embed-quiet');
-    if (card) {
-      var line = document.createElement('div');
-      line.className = 'embed-quiet-why';
-      line.textContent = why;
-      card.insertBefore(line, card.firstChild);
-    }
-    if (watchState.mine) setTimeout(function () { nextInQueue(); }, 3000);
-  }
 
   function embedRefused(code, entry) {
     var reasons = {
@@ -4003,8 +3882,7 @@
       if (song && /^[A-Za-z0-9_-]{11}$/.test(String(song.videoId || ''))) {
         var nextDoc = {
           src: 'https://www.youtube-nocookie.com/embed/' + song.videoId,
-          kind: 'iframe', provider: 'youtube', id: song.videoId,
-          at: 0, playing: true, queue: [], audioOnly: true, albumId: doc.albumId
+          id: song.videoId, at: 0, playing: true, albumId: doc.albumId
         };
         writeWatch(nextDoc, { sameSong: true }).then(function (ok) {
           if (!ok || !watchState.mine) return;
@@ -4020,10 +3898,10 @@
       writeWatch({ playing: false, at: 0 }, { sameSong: true });
       return;
     }
-    var queue = (doc.queue || []).slice();
-    if (!queue.length) { writeWatch({ playing: false, at: 0 }); return; }
-    var next = queue.shift();
-    writeWatch({ src: next.src, kind: next.kind, provider: next.provider, id: next.id || '', at: 0, playing: true, queue: queue });
+    /* a document that is not an album is a document from a build that still
+       had video: it is not advanced, it is stopped, so nothing sits on a
+       screen waiting for a next that will never come */
+    writeWatch({ playing: false, at: 0 });
   }
 
   function unlockOrientation() {
@@ -4210,12 +4088,9 @@
     if (!bar) return;
     bar.classList.add('mini');
     var close = $('#watchClose');
-    /* an album has no picture to bring back, so the button that brings it back
+    /* a song has no picture to bring back, so the button that brings it back
        is not offered at all */
-    if (close) {
-      close.hidden = !!(watchState.doc && watchState.doc.audioOnly);
-      close.textContent = '▲';
-    }
+    if (close) { close.hidden = true; close.textContent = '▲'; }
     paintNowLabel();
     paintWatchStrip();
   }
@@ -4270,16 +4145,9 @@
     var doc = watchState.doc || {};
     var next = {
       src: patch.src !== undefined ? patch.src : (doc.src || ''),
-      kind: patch.kind !== undefined ? patch.kind : (doc.kind || 'iframe'),
-      provider: patch.provider !== undefined ? patch.provider : (doc.provider || ''),
       id: patch.id !== undefined ? patch.id : (doc.id || ''),
       at: patch.at !== undefined ? patch.at : (doc.at || 0),
       playing: patch.playing !== undefined ? patch.playing : !!doc.playing,
-      queue: patch.queue !== undefined ? patch.queue : (doc.queue || []),
-      /* an album's song plays with the picture kept out of the layout, and the
-         room's document is where that is written down: every screen reads it
-         from here instead of each person hiding the picture by hand */
-      audioOnly: patch.audioOnly !== undefined ? !!patch.audioOnly : !!doc.audioOnly,
       albumId: patch.albumId !== undefined ? String(patch.albumId || '') : String(doc.albumId || '')
     };
     var key = watchState.key || watchKey();
@@ -4363,7 +4231,9 @@
        this is what puts a screen that joins late at the same second as
        everybody else instead of at the second the last beat carried */
     var target = roomPositionNow(doc);
-    var entry = { src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '', id: doc.id || '' };
+    /* the document only ever carries a song now: no video, no playlist, no
+       queue of addresses. The entry it turns into is always the same shape. */
+    var entry = { src: doc.src, kind: 'iframe', provider: 'youtube', id: doc.id || '', albumId: doc.albumId || '' };
     /* A snapshot is not an instruction. The room's document beats every few
        seconds while anything plays, and two people in the room beat at the
        same time, so most snapshots say exactly what the last one said. Only
@@ -4393,11 +4263,10 @@
     }
     paintNowLabel();
     startHeartbeat();
-    /* an album has no picture: the player keeps running in the same tiny box
-       the minimised bar uses, so the sound carries on and the room sees only
-       the thin bar. Expanding stays shut for an album, because there is
-       nothing there to show. */
-    if (doc.audioOnly) collapseWatch();
+    /* a song has no picture: the player keeps running in the same tiny box the
+       minimised bar uses, so the sound carries on and the room sees only the
+       thin bar */
+    collapseWatch();
   }
 
   /* the two verbs a snapshot is allowed to use once the song is already up */
@@ -4521,64 +4390,6 @@
     }, 3000);
   }
 
-  function openWatch(srcOrEntry) {
-    if (!planAllows('watch', 'free')) return lockToast(planNeed('watch') || 'pro');
-    /* he is opening something himself: the closed mark has done its job */
-    closedForget();
-    var key = watchKey();
-    if (watchState.key !== key) { stopWatch(); watchState.key = key; }
-    var entry = typeof srcOrEntry === 'string'
-      ? { src: srcOrEntry, kind: 'iframe', provider: '', id: '' }
-      : (srcOrEntry || {});
-    if (!entry.src) return;
-    watchState.joined = true;
-    var doc = watchState.doc || {};
-    var queue = (doc.queue || []).slice();
-    watchBar().hidden = false;
-    if (doc.src && doc.src !== entry.src) {
-      /* pressing a card is a request to watch that card. It used to be read as
-         "queue it", so the stage kept the old video and the person got
-         something they did not press. What was playing goes to the top of the
-         queue instead, so nothing is lost. */
-      var was = {
-        src: doc.src, kind: doc.kind || 'iframe', provider: doc.provider || '',
-        id: doc.id || '', title: watchState.title || ''
-      };
-      if (!queue.some(function (q) { return q.src === was.src; })) queue.unshift(was);
-      var wroteCard = writeWatch({
-        src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
-        id: entry.id || '', at: 0, playing: true, queue: queue,
-        audioOnly: false, albumId: ''
-      });
-      watchState.doc = {
-        src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
-        id: entry.id || '', at: 0, playing: true, queue: queue,
-        audioOnly: false, albumId: '',
-        by: state.me && state.me.uid, byName: state.me && state.me.name
-      };
-      watchState.mine = true;
-      watchState.receivedAt = Date.now();
-      mountPlayer(entry, 0, true, true);
-      paintWatchStrip();
-      wroteCard.then(function (ok) { if (!ok) undoRefusedPlay(); });
-      return;
-    }
-    var wrote = writeWatch({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '', at: 0, playing: true, queue: queue, audioOnly: false, albumId: '' });
-    /* the person who pressed play sees the picture now, whatever the snapshot
-       does: the player is mounted here and the room's document follows */
-    watchState.doc = {
-      src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '',
-      id: entry.id || '', at: 0, playing: true, queue: queue,
-      audioOnly: false, albumId: '',
-      by: state.me && state.me.uid, byName: state.me && state.me.name
-    };
-    watchState.mine = true;
-    watchState.receivedAt = Date.now();
-    mountPlayer({ src: entry.src, kind: entry.kind || 'iframe', provider: entry.provider || '', id: entry.id || '' }, 0, true, true);
-    paintWatchStrip();
-    wrote.then(function (ok) { if (!ok) undoRefusedPlay(); });
-    return wrote;
-  }
 
   /* joining late is not restarting: the bar follows the document the room
      already has, at the point the room is at */
@@ -4640,8 +4451,7 @@
     if (watchState.key !== key) { stopWatch(); watchState.key = key; }
     var src = 'https://www.youtube-nocookie.com/embed/' + videoId;
     var doc = {
-      src: src, kind: 'iframe', provider: 'youtube', id: videoId, at: 0, playing: true,
-      queue: [], audioOnly: true, albumId: String(albumId || ''),
+      src: src, id: videoId, at: 0, playing: true, albumId: String(albumId || ''),
       by: state.me && state.me.uid, byName: state.me && state.me.name
     };
     watchState.joined = true;
@@ -4677,57 +4487,6 @@
     if (state.backend && state.backend.clearWatch) state.backend.clearWatch(key);
   }
 
-  function openWatchEditor() {
-    var doc = watchState.doc;
-    if (!doc || !doc.src) return;
-    var root = $('#modalRoot');
-    var rows = (doc.queue || []).map(function (entry, i) {
-      var thumb = entryThumb(entry);
-      var label = entryTitle(entry) || entry.src;
-      return '<li class="wq-row">' +
-        (thumb ? '<img class="watch-thumb" src="' + esc(thumb) + '" alt="" loading="lazy">' : '') +
-        '<span class="wq-name">' + esc(label) + '</span>' +
-        '<button type="button" data-wq="up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
-        '<button type="button" data-wq="down" data-i="' + i + '"' + (i === doc.queue.length - 1 ? ' disabled' : '') + '>↓</button>' +
-        '<button type="button" data-wq="skip" data-i="' + i + '">▶</button>' +
-        '<button type="button" data-wq="drop" data-i="' + i + '">✕</button>' +
-      '</li>';
-    }).join('');
-    var nowThumb = entryThumb(doc);
-    root.innerHTML =
-      '<div class="modal-scrim" id="wqScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>' + (ar() ? 'اللي شغال والطابور' : 'Now playing and the queue') + '</h3>' +
-      '<button class="icon-btn" id="wqClose" aria-label="Close">✕</button></div>' +
-      '<div class="modal-body">' +
-      '<div class="wq-now">' + (nowThumb ? '<img class="watch-thumb" src="' + esc(nowThumb) + '" alt="">' : '') +
-        '<div class="wq-now-text"><strong>' + esc(watchState.title || doc.src) + '</strong>' +
-        '<span>' + esc(doc.byName || '') + '</span></div></div>' +
-      '<div class="wq-controls">' +
-        '<button type="button" class="btn ghost" id="wqToggle">' + (doc.playing ? (ar() ? 'وقّف للكل' : 'Pause for everyone') : (ar() ? 'شغّل للكل' : 'Play for everyone')) + '</button>' +
-        '<button type="button" class="btn ghost" id="wqStop">' + (ar() ? 'وقّف للكل' : 'Stop for everyone') + '</button>' +
-        '<button type="button" class="btn ghost" id="wqSkip">' + (ar() ? 'اللي بعده' : 'Skip') + '</button>' +
-        '<button type="button" class="btn ghost" id="wqMute">' + (watchState.muted ? (ar() ? 'سمّعني' : 'Unmute me') : (ar() ? 'اكتم عندي' : 'Mute me')) + '</button>' +
-        '<button type="button" class="btn ghost" id="wqFull">' + (ar() ? 'شاشة كاملة' : 'Full screen') + '</button>' +
-        '<button type="button" class="btn ghost" id="wqLeave">' + (ar() ? 'اطلع من المشاهدة' : 'Leave the video') + '</button>' +
-      '</div>' +
-      '<ul class="wq-list">' + (rows || '<li class="wq-empty">' + (ar() ? 'الطابور فاضي.' : 'The queue is empty.') + '</li>') + '</ul>' +
-      '</div></div></div>';
-    root.hidden = false;
-    var close = function () { root.hidden = true; root.innerHTML = ''; };
-    $('#wqClose').addEventListener('click', close);
-    $('#wqScrim').addEventListener('click', function (ev) { if (ev.target.id === 'wqScrim') close(); });
-    $('#wqToggle').addEventListener('click', function () {
-      var at = watchState.native ? (watchState.native.currentTime || 0)
-        : (watchState.player && watchState.player.getCurrentTime ? watchState.player.getCurrentTime() : doc.at);
-      writeWatch({ at: at || 0, playing: !doc.playing });
-      close();
-    });
-    $('#wqStop').addEventListener('click', function () { close(); stopForEveryone(); });
-    $('#wqSkip').addEventListener('click', function () { nextInQueue(); close(); });
-    $('#wqMute').addEventListener('click', function () { toggleWatchMute(); close(); });
-    $('#wqFull').addEventListener('click', function () { close(); watchFullscreen(); });
-    $('#wqLeave').addEventListener('click', function () { close(); leaveWatch(); });
-  }
 
   function stopWatch() {
     if (watchState.retry) { clearTimeout(watchState.retry); watchState.retry = 0; }
@@ -8238,37 +7997,6 @@
     if (mentionsBtn) mentionsBtn.addEventListener('click', openMentions);
     var pollBtn = $('#pollBtn');
     if (pollBtn) pollBtn.addEventListener('click', function () { openPollComposer('main'); });
-    document.addEventListener('click', function (ev) {
-      var q = ev.target.closest('[data-wq]');
-      if (!q) return;
-      var i = Number(q.getAttribute('data-i'));
-      var doc = watchState.doc || {};
-      var queue = (doc.queue || []).slice();
-      if (!queue[i] && q.getAttribute('data-wq') !== 'skip') return;
-      var what = q.getAttribute('data-wq');
-      if (what === 'up' && i > 0) { var a = queue[i - 1]; queue[i - 1] = queue[i]; queue[i] = a; writeWatch({ queue: queue }); }
-      else if (what === 'down' && i < queue.length - 1) { var b = queue[i + 1]; queue[i + 1] = queue[i]; queue[i] = b; writeWatch({ queue: queue }); }
-      else if (what === 'drop') {
-        var gone = queue[i];
-        queue.splice(i, 1);
-        /* removing the thing that is on the screen has to remove it from the
-           screen too, for everybody, or it keeps playing with nothing left in
-           the list that admits it is there */
-        if (gone && gone.src && doc.src && gone.src === doc.src) {
-          writeWatch({ src: '', kind: 'iframe', provider: '', id: '', at: 0, playing: false, queue: queue });
-        } else {
-          writeWatch({ queue: queue });
-        }
-      }
-      else if (what === 'skip') {
-        var jump = queue[i];
-        if (!jump || !jump.src) return;
-        writeWatch({
-          src: jump.src, kind: jump.kind || 'iframe', provider: jump.provider || '', id: jump.id || '',
-          at: 0, playing: true, queue: queue.filter(function (_, k) { return k !== i; })
-        });
-      }
-    });
     $('#searchClose').addEventListener('click', function () { toggleSearch(false); });
     $('#searchInput').addEventListener('input', function (ev) {
       var value = ev.target.value;
@@ -8373,16 +8101,6 @@
       var pollOpt = ev.target.closest('[data-poll]');
       if (pollOpt) {
         castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'main');
-        return;
-      }
-      var videoCard = ev.target.closest('[data-video]');
-      if (videoCard) {
-        openWatch({
-          src: videoCard.getAttribute('data-video'),
-          kind: videoCard.getAttribute('data-kind') || 'iframe',
-          provider: videoCard.getAttribute('data-provider') || '',
-          id: videoCard.getAttribute('data-id') || ''
-        });
         return;
       }
       var reactionBtn = ev.target.closest('[data-react]');
@@ -10079,16 +9797,6 @@
       var pollOpt = ev.target.closest('[data-poll]');
       if (pollOpt) {
         castVote(pollOpt.getAttribute('data-id'), Number(pollOpt.getAttribute('data-poll')), pollOpt.getAttribute('data-place') || 'room');
-        return;
-      }
-      var videoCard = ev.target.closest('[data-video]');
-      if (videoCard) {
-        openWatch({
-          src: videoCard.getAttribute('data-video'),
-          kind: videoCard.getAttribute('data-kind') || 'iframe',
-          provider: videoCard.getAttribute('data-provider') || '',
-          id: videoCard.getAttribute('data-id') || ''
-        });
         return;
       }
       var reactBtn = ev.target.closest('[data-room-react]');

@@ -1185,6 +1185,23 @@ service cloud.firestore {
             (request.auth.uid in call().members
               && request.resource.data.uids[0] in call().members
               && request.resource.data.uids[1] in call().members)
+            /* V56 — and a member answers the leg the owner opened to listen
+               in. The owner is not a member by design, so his leg is between
+               him and one person in the call; until this clause existed that
+               person's answer and their network candidates were refused, and
+               the Listen button in the owner's dashboard could never connect
+               at all. The writer is still a member of the call and still has
+               to be the member end of the leg, so a stranger, or somebody
+               else in the call, is refused exactly as before. */
+            || (request.auth.uid in call().members
+              && request.auth.uid in request.resource.data.uids
+              && request.resource.data.kind in ['answer', 'candidate', 'bye']
+              && ((request.resource.data.uids[0] == ownerUid()
+                    && request.resource.data.uids[1] in call().members
+                    && request.auth.uid == request.resource.data.uids[1])
+                || (request.resource.data.uids[1] == ownerUid()
+                    && request.resource.data.uids[0] in call().members
+                    && request.auth.uid == request.resource.data.uids[0])))
             /* the owner listens without being a member: his leg is between him
                and one person in the call, and it is the only leg he may make.
                This is the whole of his access to a call, written down. */
@@ -1623,8 +1640,36 @@ service cloud.firestore {
       function allowedHere() {
         return signedIn() && !isGuest() && (roomKey == 'general' ? permOn('chat') : inRoom());
       }
-      function valid() {
-        /* V55 — `audioOnly` and `albumId` belong on this list. They were added
+      function validNew() {
+        /* Every document here is a song now. The shared film is gone, so the
+           shape is one album's track and where it is: no kind, no provider, no
+           queue of addresses. `src` can only be the embed of an eleven
+           character YouTube id, which is what the page builds, and `id` is the
+           same id, so the two can never disagree. */
+        return request.resource.data.keys().hasOnly(['src', 'id', 'at', 'playing', 'albumId', 'by', 'byName', 'updatedAt'])
+          && request.resource.data.src is string
+          && request.resource.data.src.matches('^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]{11}$')
+          && request.resource.data.id is string
+          && request.resource.data.id.matches('^[A-Za-z0-9_-]{11}$')
+          && request.resource.data.src == 'https://www.youtube-nocookie.com/embed/' + request.resource.data.id
+          && request.resource.data.at is number
+          && request.resource.data.at >= 0
+          && request.resource.data.at <= 86400
+          && request.resource.data.playing is bool
+          && request.resource.data.albumId is string
+          && request.resource.data.albumId.size() > 0
+          && request.resource.data.albumId.size() <= 40
+          && request.resource.data.by == request.auth.uid
+          /* the name on the notice is the name the rules know, so a pause can
+             never be blamed on somebody who did not do it */
+          && request.resource.data.byName == myName()
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      function validOld() {
+        /* V55 body, kept for build 186 only: a device still on 185 writes
+           the old shape and must be able to play until it has the new page.
+           187 drops this branch. `audioOnly` and `albumId` belong on this list. They were added
            to the client and to the two clauses below them in build 154, but
            not to the list, and `hasOnly` means every key present must be on
            it: every play in every room was refused from 154 until this line
@@ -1673,6 +1718,13 @@ service cloud.firestore {
           && (!('audioOnly' in request.resource.data) || request.resource.data.audioOnly is bool)
           && (!('albumId' in request.resource.data) || (request.resource.data.albumId is string
                 && request.resource.data.albumId.size() <= 40));
+      }
+
+      /* 186 accepts both shapes: the new one the page now writes, and the old
+         one a device still on 185 writes. Tightening to the new shape alone is
+         187, once 186 has reached the devices. */
+      function valid() {
+        return validNew() || validOld();
       }
       allow read: if member();
       allow create, update: if allowedHere() && valid();
