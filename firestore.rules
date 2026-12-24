@@ -1624,7 +1624,14 @@ service cloud.firestore {
         return signedIn() && !isGuest() && (roomKey == 'general' ? permOn('chat') : inRoom());
       }
       function valid() {
-        return request.resource.data.keys().hasOnly(['src', 'kind', 'provider', 'id', 'at', 'playing', 'updatedAt', 'by', 'byName', 'queue'])
+        /* V55 — `audioOnly` and `albumId` belong on this list. They were added
+           to the client and to the two clauses below them in build 154, but
+           not to the list, and `hasOnly` means every key present must be on
+           it: every play in every room was refused from 154 until this line
+           was fixed, album and plain video alike, because setWatch always
+           writes both fields. A field the client always sends belongs here,
+           not only in a clause that can never be reached. */
+        return request.resource.data.keys().hasOnly(['src', 'kind', 'provider', 'id', 'at', 'playing', 'updatedAt', 'by', 'byName', 'queue', 'audioOnly', 'albumId'])
           && request.resource.data.src is string
           && request.resource.data.src.size() <= 2000
           && request.resource.data.kind is string
