@@ -6242,9 +6242,7 @@
     var now = Date.now();
     var l = SHUT.lock, f = SHUT.freeze;
     if (l && l.on === true && now >= nkMs(l.from) && now < nkMs(l.to) && !nkExempt(l)) {
-      var words = String(l.closeText || '').trim() || T('الموقع مقفول دلوقتي.', 'The site is closed just now.');
-      var why = String(l.reason || '').trim();
-      return why ? words + ' · ' + why : words;
+      return String(l.closeText || '').trim() || T('الموقع مقفول دلوقتي.', 'The site is closed just now.');
     }
     if (f && f.on === true && nkMs(f.until) > now && !nkExempt(f)) {
       return String(f.text || '').trim() || T('الموقع واقف مؤقتًا.', 'The site is paused for a moment.');
@@ -6262,7 +6260,6 @@
       minutes: nkNum(d.minutes, 10),
       prayers: d.prayers || {},
       exempt: d.freezeExempt || [],
-      exceptNames: d.freezeNames == null ? 'روكا' : String(d.freezeNames),
       until: d.until || null
     };
     SHUT.lock = {
@@ -6270,10 +6267,8 @@
       from: d.from || null,
       to: d.to || null,
       closeText: String(d.closeText || ''),
-      reason: String(d.reason || ''),
       openText: String(d.openText || ''),
-      exempt: d.lockExempt || [],
-      exceptNames: d.lockNames == null ? 'روكا' : String(d.lockNames)
+      exempt: d.lockExempt || []
     };
   }
 
@@ -6386,9 +6381,14 @@
     var words = String(p.text || '').trim() ||
       T('حان وقت صلاة ' + row[1] + '، والموقع واقف ' + minutes + ' دقايق.',
         'It is ' + row[2] + ' time. The site pauses for ' + minutes + ' minutes.');
+    /* the exception is resolved again here: the accounts list may only have
+       arrived after he saved, and a pause that quietly forgot Roka is worse
+       than one that never had her */
+    var ex = nkExceptLookup();
     var doc = {
       freezeOn: true, text: words, minutes: minutes, prayers: p.prayers || {},
-      freezeExempt: p.exempt || [], freezeNames: p.exceptNames || '',
+      freezeExempt: (ex.ok ? ex.uids : (p.exempt || [])),
+      freezeNames: ex.names.join('، '),
       until: new Date(Date.now() + minutes * 60000), at: new Date()
     };
     h.fs.setDoc(nkShutRef(), doc, { merge: true }).catch(function () {});
@@ -6431,24 +6431,44 @@
     setTimeout(function () { nkPrayerTick(); nkDmAnnounceCard(); }, 4000);
   }
 
-  /* ---- names to uids: the screen speaks names, the rules read uids ---- */
+  /* ---- the exception, resolved by name once, stored as uids ------------
+     The rule can only read uids, so the name is resolved here, on the page
+     that saves. The exception is fixed: the owner (who the rule exempts by
+     himself) and Roka. Her account is registered in English, so both
+     spellings are tried, ignoring case, and the screen says out loud which
+     one matched - or that neither did. */
 
-  function nkUidsFor(names) {
-    var wanted = String(names || '').split(/[\n,،]+/).map(function (s) {
-      var f = sysFold(s.trim());
-      return f && f.s ? f.s : '';
-    }).filter(Boolean);
-    var out = [];
-    if (!wanted.length) return out;
+  var NK_EXCEPT_NAMES = ['roka', 'روكا'];
+
+  function nkExceptLookup() {
     var rows = [];
     try { rows = sysAccounts() || []; } catch (e) { rows = []; }
+    var uids = [], names = [];
     rows.forEach(function (acc) {
       if (!acc || !acc.uid) return;
       var folded = sysFold(acc.name || '');
-      var n = folded && folded.s ? folded.s : '';
-      if (n && wanted.indexOf(n) >= 0 && out.indexOf(acc.uid) < 0) out.push(acc.uid);
+      var plain = folded && folded.s ? folded.s : '';
+      if (!plain) return;
+      var low = plain.toLowerCase();
+      if (NK_EXCEPT_NAMES.indexOf(low) >= 0 && uids.indexOf(acc.uid) < 0) {
+        uids.push(acc.uid);
+        names.push(String(acc.name || ''));
+      }
     });
-    return out;
+    return { uids: uids, names: names, ok: uids.length > 0 };
+  }
+
+  /* the read-only line both screens carry: who the exception is, and whether
+     the account behind it was found */
+  function nkExceptLine() {
+    var ex = nkExceptLookup();
+    if (ex.ok) {
+      return '<div class="sys-fixed"><span>' + esc(T('مش بيتوقفش عليهم', 'Never paused for')) + '</span>' +
+        '<b>' + esc(ex.names.join('، ') + ' · ' + T('وحسابك', 'and your account')) + '</b></div>';
+    }
+    return '<div class="sys-fixed bad"><span>' + esc(T('مش بيتوقفش عليهم', 'Never paused for')) + '</span>' +
+      '<b>' + esc(T('مالقيتش حساب باسم Roka ولا روكا — الاستثناء مش شغال دلوقتي',
+        'No account named Roka or روكا was found — the exception is not in force just now')) + '</b></div>';
   }
 
   /* ---- the prayer screen ---- */
@@ -6459,8 +6479,7 @@
       on: p.on === true,
       text: String(p.text || ''),
       minutes: nkNum(p.minutes, 10),
-      prayers: p.prayers || { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
-      exceptNames: String(p.exceptNames || 'روكا')
+      prayers: p.prayers || { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true }
     };
   }
 
@@ -6471,8 +6490,6 @@
     if (t) d.text = t.value;
     var m = document.getElementById('pMin');
     if (m) d.minutes = nkNum(m.value, 10);
-    var e = document.getElementById('pExcept');
-    if (e) d.exceptNames = e.value;
   }
 
   function sysPrayerBody() {
@@ -6489,8 +6506,7 @@
       '<label class="sys-field"><span>' + esc(T('مدة الوقفة بالدقايق', 'Minutes the site pauses')) + '</span>' +
         '<input id="pMin" type="number" min="1" max="180" value="' + esc(String(d.minutes)) + '"></label>' +
       '<div class="sys-field"><span>' + esc(T('بتوقف على', 'Fires on')) + '</span><div class="sys-chips">' + chips + '</div></div>' +
-      '<label class="sys-field"><span>' + esc(T('مش بيتوقفش عليهم (أسماء)', 'Never paused for (names)')) + '</span>' +
-        '<input id="pExcept" type="text" dir="auto" value="' + esc(d.exceptNames) + '"></label>' +
+      nkExceptLine() +
       '<div class="sys-note">' + esc(T('الوقفة نفسها القواعد بتطبّقها: السيرفر بيرفض الكتابة لحد ما الميعاد يخلص، فمفيش حاجة تفضل مقفولة. لكن الإعلان بيتنشر من صفحتك وهي مفتوحة: لو الصفحة كانت مقفولة في ميعاد الصلاة، الصلاة دي بتفوت من غير إعلان. المواعيد من aladhan، مرة كل يوم.',
         'The pause itself is enforced on the server: the rules refuse writes until the time runs out, so nothing stays shut. The announcement is posted from your page while it is open: if the page is closed at the prayer time, that prayer passes without an announcement. Times come from aladhan, once a day.')) + '</div>' +
       '</div>' +
@@ -6516,22 +6532,34 @@
       sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: T('الصفحة مش موصولة بالسيرفر.', 'The page is not connected to the server.'), warn: true }));
       return;
     }
+    var ex = nkExceptLookup();
     var doc = {
       freezeOn: d.on === true,
       text: String(d.text || '').trim(),
       minutes: nkNum(d.minutes, 10),
       prayers: d.prayers || {},
-      freezeExempt: nkUidsFor(d.exceptNames),
-      freezeNames: String(d.exceptNames || ''),
+      freezeExempt: ex.uids,
+      freezeNames: ex.names.join('، '),
       until: (SHUT.freeze && SHUT.freeze.until) || null,
       at: new Date()
     };
     h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
       sysCloseScreen();
+      if (!ex.ok && d.on === true) {
+        /* saved, but the exception it depends on is not there: say so in
+           words he can act on instead of leaving him to find out */
+        sysPush(sysCard({
+          label: T('اتحفظ، بس الاستثناء مش شغال', 'Saved, but the exception is not in force'),
+          text: T('مالقيتش حساب باسم Roka ولا روكا، فالوقفة هتيجي على كل الحسابات ما عدا حسابك. لو حسابها باسم تاني، قولّي الاسم الصح وأنا أظبطه.',
+            'No account named Roka or روكا was found, so the pause will reach every account but yours. If her account is spelled another way, tell me the spelling and I will fix it.'),
+          warn: true
+        }));
+        return;
+      }
       sysPush(sysCard({
         label: T('اتحفظ', 'Saved'),
-        text: d.on ? T('الصلاة شغالة: ' + doc.minutes + ' دقايق وقفة، ومش بيتوقفش عليهم ' + (doc.exceptNames || 'مفيش') + '.',
-          'Prayer is on: a ' + doc.minutes + ' minute pause, and never paused for ' + (doc.exceptNames || 'nobody') + '.')
+        text: d.on ? T('الصلاة شغالة: ' + doc.minutes + ' دقايق وقفة، ومش بيتوقفش عليهم ' + (ex.names.join('، ') || 'حد') + ' وحسابك.',
+          'Prayer is on: a ' + doc.minutes + ' minute pause, and never paused for ' + (ex.names.join(', ') || 'nobody') + ' and your account.')
           : T('الصلاة مقفولة.', 'Prayer is off.')
       }));
     }).catch(function (err) {
@@ -6552,16 +6580,14 @@
       from: from ? nkHHMM(from) : '22:00',
       to: to ? nkHHMM(to) : '06:00',
       closeText: String(l.closeText || T('الموقع قافل دلوقتي.', 'The site is closed right now.')),
-      reason: String(l.reason || ''),
-      openText: String(l.openText || T('الموقع فتح تاني.', 'The site is open again.')),
-      exceptNames: String(l.exceptNames || 'روكا')
+      openText: String(l.openText || T('الموقع فتح تاني.', 'The site is open again.'))
     };
   }
 
   function sysShutReadLock() {
     var d = SYS.lockDraft;
     if (!d) return;
-    ['lFrom:from', 'lTo:to', 'lClose:closeText', 'lReason:reason', 'lOpen:openText', 'lExcept:exceptNames'].forEach(function (pair) {
+    ['lFrom:from', 'lTo:to', 'lClose:closeText', 'lOpen:openText'].forEach(function (pair) {
       var bits = pair.split(':');
       var el = document.getElementById(bits[0]);
       if (el) d[bits[1]] = el.value;
@@ -6578,12 +6604,9 @@
         '<input id="lTo" type="time" value="' + esc(d.to) + '"></div></div>' +
       '<label class="sys-field"><span>' + esc(T('رسالة القفل', 'The message when it closes')) + '</span>' +
         '<textarea id="lClose" rows="2" dir="auto">' + esc(d.closeText) + '</textarea></label>' +
-      '<label class="sys-field"><span>' + esc(T('السبب', 'The reason')) + '</span>' +
-        '<input id="lReason" type="text" dir="auto" value="' + esc(d.reason) + '"></label>' +
       '<label class="sys-field"><span>' + esc(T('رسالة الفتح', 'The message when it reopens')) + '</span>' +
         '<textarea id="lOpen" rows="2" dir="auto">' + esc(d.openText) + '</textarea></label>' +
-      '<label class="sys-field"><span>' + esc(T('مش بيتقفل عليهم (أسماء)', 'Never locked for (names)')) + '</span>' +
-        '<input id="lExcept" type="text" dir="auto" value="' + esc(d.exceptNames) + '"></label>' +
+      nkExceptLine() +
       '<div class="sys-note">' + esc(T('القفل بيفتح لوحده في الميعاد: نافذة وقت على السيرفر، مش سويتش.',
         'The lock opens by itself at the time: a window on the server, not a switch.')) + '</div>' +
       '</div>' +
@@ -6621,18 +6644,28 @@
     /* a window that has already gone by is the next one, not a lock in the
        past that does nothing */
     if (to.getTime() <= now.getTime()) { from = at(d.from, 1); to = at(d.to, 1); if (to.getTime() <= from.getTime()) to = at(d.to, 2); }
+    var ex = nkExceptLookup();
     var doc = {
       lockOn: d.on === true,
       from: from, to: to,
       closeText: String(d.closeText || '').trim(),
-      reason: String(d.reason || '').trim(),
+      reason: null,
       openText: String(d.openText || '').trim(),
-      lockExempt: nkUidsFor(d.exceptNames),
-      lockNames: String(d.exceptNames || ''),
+      lockExempt: ex.uids,
+      lockNames: ex.names.join('، '),
       at: new Date()
     };
     h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
       sysCloseScreen();
+      if (!ex.ok && d.on === true) {
+        sysPush(sysCard({
+          label: T('اتحفظ، بس الاستثناء مش شغال', 'Saved, but the exception is not in force'),
+          text: T('مالقيتش حساب باسم Roka ولا روكا، فالقفل هيجي على كل الحسابات ما عدا حسابك. لو حسابها باسم تاني، قولّي الاسم الصح وأنا أظبطه.',
+            'No account named Roka or روكا was found, so the lock will reach every account but yours. If her account is spelled another way, tell me the spelling and I will fix it.'),
+          warn: true
+        }));
+        return;
+      }
       sysPush(sysCard({
         label: T('اتحفظ', 'Saved'),
         text: d.on ? T('القفل شغال من ' + d.from + ' لـ ' + d.to + '.', 'The lock runs from ' + d.from + ' to ' + d.to + '.')
