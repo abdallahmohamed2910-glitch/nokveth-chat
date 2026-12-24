@@ -28,6 +28,35 @@
      place and the two can never drift apart. */
   var OWNER_CHAT_DEFAULT = '👋 أهلاً بيك\n\nانت في محادثة المالك. اكتب رسالتك وهتوصله على طول 💬\n\n⚠️ عندك رسالة واحدة بس — بعد ما تبعتها مش هتقدر تبعت تاني، فاكتب كل حاجة في رسالة واحدة.\n\n💡 لو عندك مشكلة، قولي إيه اللي حصل وفي أي روم — كده أحلها أسرع\n📩 ولو عندك اقتراح، اكتبه من غير مقدمات، بنقرأ كل حاجة\n\n🙏 استنى ردّي هنا، ومتبعتش نفس الرسالة في الروم العام.';
 
+  /* The words the refusal card carries until the owner writes his own. It
+     lives in settings/greeting with his two welcomes, in its own field, so all
+     three of the site's texts are edited in one place. First line is the card's
+     label (the line above the words), the rest is the words; the signature
+     under them is the card's own, exactly as the announcement card's is. */
+  var WARNING_DEFAULT = 'إنذار\nالرسالة دي فيها رمز/لفظ مش مسموح في نوكڤيث، فما اتبعتتش. شيله وابعت تاني.';
+
+  /* What the list holds before the owner has ever saved it: the nineteen
+     symbols, written as escapes so no editor or transfer can mangle them.
+     U+26CE, U+2648 through U+2653, U+1F54E, U+1F52F, U+2721, U+1FAAF, U+2638,
+     U+1F549. One per line in his box, and he may delete any of them or add
+     words beside them. */
+  var BLOCKED_DEFAULT = [
+    '\u26CE',
+    '\u2648', '\u2649', '\u264A', '\u264B', '\u264C', '\u264D',
+    '\u264E', '\u264F', '\u2650', '\u2651', '\u2652', '\u2653',
+    '\uD83D\uDD4E', '\uD83D\uDD2F', '\u2721', '\uD83E\uDEAF', '\u2638', '\uD83D\uDD49',
+    /* the words the owner confirmed, in his order: sixteen, then the eight he
+       approved afterwards */
+    'احا', 'كسم', 'كس', 'خراي', 'نيك', 'متناك', 'شرموط', 'عرص',
+    'خول', 'لبوه', 'قحبة', 'طيز', 'زبي',
+    'ابن الكلب', 'ابن الحرام', 'ابن الشرموطة',
+    'كسمك', 'شرموطة', 'عرصة', 'منيك', 'متناكة', 'عاهرة', 'قواد', 'ديوث'
+  ];
+
+  /* Nothing is waiting for an answer: the list above is the whole of it, the
+     nineteen symbols and the twenty-four words he confirmed. */
+  var BLOCKED_PENDING = [];
+
   function FirebaseBackend(config) {
     this.config = config || {};
     this.mode = 'firebase';
@@ -1350,14 +1379,12 @@
     var self = this;
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     var fs = this._fs;
-    /* the member-readable copy of the list, not the owner's document */
-    return this.getModeration().then(function (admin) {
+    /* one test, asked once, before anything is written: the list is the same
+       list for a word and for a symbol, and the notice goes to the public room */
+    return this._refuseIfForbidden(payload && payload.text, { kind: 'room' }).then(function (refused) {
+      if (refused) throw refused;
       var text = String(payload.text || '').trim();
       if (!text && !payload.media) throw new Error('Nothing to send.');
-      var words = (admin.blockedWords || []).filter(Boolean);
-      if (text && words.some(function (w) { return text.toLowerCase().indexOf(w.toLowerCase()) !== -1; })) {
-        throw new Error('Message blocked: it contains a blocked word.');
-      }
       self.setTyping(false);
       var whisper = payload.whisper || null;
       var burn = !!payload.burn;
@@ -1516,21 +1543,33 @@
 
   /* the author may rewrite their own text; the original stays in the
      document's history for the server, and editedAt marks it in the UI */
+  /* An edit is a write like any other: a message cannot be turned into one
+     that carries a forbidden entry by editing it afterwards. The refusal stays
+     on the editor's own screen - the message on screen never changed, so there
+     is nothing for the room to be told about. */
   FirebaseBackend.prototype.editMessage = function (id, text) {
+    var self = this;
     var fs = this._fs;
     var clean = String(text == null ? '' : text).trim();
     if (!clean) return Promise.reject(new Error('A message cannot be empty.'));
     if (clean.length > 4000) return Promise.reject(new Error('That message is too long.'));
-    return fs.updateDoc(fs.doc(this.db, 'messages', id), { text: clean, editedAt: fs.serverTimestamp() });
+    return this._refuseIfForbidden(clean, null).then(function (refused) {
+      if (refused) throw refused;
+      return fs.updateDoc(fs.doc(self.db, 'messages', id), { text: clean, editedAt: fs.serverTimestamp() });
+    });
   };
 
   FirebaseBackend.prototype.editDirect = function (convId, id, text) {
+    var self = this;
     var fs = this._fs;
     var clean = String(text == null ? '' : text).trim();
     if (!clean) return Promise.reject(new Error('A message cannot be empty.'));
     if (clean.length > 4000) return Promise.reject(new Error('That message is too long.'));
-    return fs.updateDoc(fs.doc(this.db, 'conversations', convId, 'messages', id),
-      { text: clean, editedAt: fs.serverTimestamp() });
+    return this._refuseIfForbidden(clean, null).then(function (refused) {
+      if (refused) throw refused;
+      return fs.updateDoc(fs.doc(self.db, 'conversations', convId, 'messages', id),
+        { text: clean, editedAt: fs.serverTimestamp() });
+    });
   };
 
   /* deleting a private message also clears the preview in the thread list,
@@ -1880,6 +1919,118 @@
 
   /* ---------------- admin ---------------- */
 
+  /* ---------------- the list, and the one test it gets ----------------
+   * One list, one box, one entry per line. He never says whether a line is a
+   * word or a symbol: a line of one character is banned as that character
+   * anywhere in the message (there is no word boundary to speak of in a
+   * symbol), and a longer line is banned as a whole word. Two different tests,
+   * chosen by the entry, not by him.
+   *
+   * Why whole words and not "contains": a three-letter entry matched as a
+   * substring fires inside innocent words. «أحاول» contains the letters of
+   * «حاول» in order, so a substring test refuses a perfectly ordinary sentence.
+   * A token test leaves the whole word alone.
+   *
+   * Before either test the text and every entry are folded into one form, so
+   * the same word written differently meets itself:
+   *   • U+FE0F, the emoji selector: eight of the nineteen symbols are written
+   *     with it and eleven without, and a person typing one may get either.
+   *   • tashkeel, tatweel and zero-width characters, which are never part of a
+   *     word's meaning.
+   *   • letter forms that mean the same thing: alef with any hamza to bare
+   *     alef, alef maqsura to yaa, taa marbuta to haa, hamza on waw or yaa to
+   *     its seat.
+   *   • separators sitting directly between two Arabic letters - a dot, a
+   *     dash, an underscore, a middle dot - are removed, so «س.ع.د» is «سعد».
+   *   • a word spelled out letter by letter with spaces («س ع د») collapses to
+   *     one word; ordinary spaces between words are left alone.
+   *   • case, so a Latin word matches however it is typed.
+   * An empty line is not an entry: it is ignored, never "ban everything".
+   */
+  var FORBIDDEN_MARKS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u200B-\u200F\u2060\uFEFF]/g;
+  /* no lookbehind on purpose: a lookbehind in a literal is a parse error on an
+     older browser, and a parse error here takes the whole backend with it */
+  var FORBIDDEN_INNER = /([\u0621-\u064A])[.\-_*\u00B7\u2022~+,;:!?\/\\|"'`\u00AB\u00BB()\[\]{}<>=#$%^&@\u060C\u061B\u061F\u066B\u066C]+([\u0621-\u064A])/g;
+  var FORBIDDEN_SPELLED = /(?:[\u0621-\u064A]\s+){2,}[\u0621-\u064A]/g;
+
+  function foldForbidden(s) {
+    var out = String(s == null ? '' : s).toLowerCase().replace(FORBIDDEN_MARKS, '');
+    out = out.replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0649/g, '\u064A')
+      .replace(/\u0629/g, '\u0647')
+      .replace(/\u0624/g, '\u0648')
+      .replace(/\u0626/g, '\u064A')
+      .replace(/\uFE0F/g, '');
+    /* one pass removes one separator run between two letters; a word with
+       three of them needs three, so it repeats until nothing changes */
+    var before;
+    do {
+      before = out;
+      out = out.replace(FORBIDDEN_INNER, '$1$2');
+    } while (out !== before);
+    out = out.replace(FORBIDDEN_SPELLED, function (run) { return run.replace(/\s+/g, ''); });
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  /* One entry, one test. The return value is the entry as the owner wrote it,
+     for a message that needs one, or an empty string. */
+  function forbiddenEntry(text, list) {
+    var body = foldForbidden(text);
+    if (!body) return '';
+    var tokens = null;
+    var lines = list || [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = foldForbidden(lines[i]);
+      if (!line) continue;
+      /* a symbol is one character and has no word boundary: it is banned
+         wherever it appears. Counted in code points, so an emoji written as a
+         surrogate pair is still one character. */
+      if (Array.from(line).length === 1) {
+        if (body.indexOf(line) !== -1) return String(lines[i]).trim();
+        continue;
+      }
+      /* a phrase - an entry with a space in it - can only match as a run of
+         words, and cannot fire inside one word because of that space */
+      if (line.indexOf(' ') !== -1) {
+        if (body.indexOf(line) !== -1) return String(lines[i]).trim();
+        continue;
+      }
+      if (!tokens) {
+        tokens = body.split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
+        /* «الحمار» is «حمار» with the article on it, so every token is also
+           compared with a leading «ال» taken off. Nothing else is stripped: a
+           suffix makes a different word often enough that guessing at one
+           refuses real words, and a false refusal is the worse mistake. */
+        tokens = tokens.concat(tokens.map(function (t) {
+          return (t.length > 2 && t.indexOf('\u0627\u0644') === 0) ? t.slice(2) : t;
+        }));
+      }
+      if (tokens.indexOf(line) !== -1) return String(lines[i]).trim();
+    }
+    return '';
+  }
+
+  /* An owner who has never saved the box still has a list: the nineteen. Once
+     he saves it - even empty - the saved list is the list, so he can take a
+     symbol back out. An absent field and an empty field mean different things
+     on purpose. */
+  function effectiveWords(v) {
+    if (!v || !Array.isArray(v.blockedWords)) return BLOCKED_DEFAULT.slice();
+    return v.blockedWords.map(function (w) { return String(w == null ? '' : w).trim(); })
+      .filter(function (w) { return w !== ''; });
+  }
+
+  FirebaseBackend.prototype.blockedWordsDefault = function () {
+    return BLOCKED_DEFAULT.slice();
+  };
+
+  /* What the folding does to a piece of text, exposed so the cost of it can be
+     measured against a corpus instead of argued about. Nothing in the page
+     calls this. */
+  FirebaseBackend.prototype.foldForbiddenText = function (text) {
+    return foldForbidden(text);
+  };
+
   /* blocked words and addresses change rarely: one read a minute is enough,
      and a message no longer pays for a round trip to check it */
   /* The blocked-word list lives in its own document so that a member may read
@@ -1895,11 +2046,138 @@
     var self = this;
     return fs.getDoc(fs.doc(this.db, 'settings', 'moderation')).then(function (snap) {
       var v = snap.exists() ? snap.data() : {};
-      var out = { blockedWords: (v.blockedWords || []).filter(Boolean) };
+      var out = { blockedWords: effectiveWords(v) };
       self._modCache = out;
       self._modAt = now;
       return out;
-    }).catch(function () { return { blockedWords: [] }; });
+    }).catch(function () { return { blockedWords: effectiveWords(null) }; });
+  };
+
+  /* ---------------- a message that is refused ----------------
+   * The whole message is refused, never the entry taken out of it: a sentence
+   * with a hole in it is worse than a message that did not send. Every write
+   * path asks _refuseIfForbidden before it writes, and it answers with the
+   * error to reject with, or null.
+   *
+   * The room is told, and told without being told who. That is why the record
+   * holds one field, `at`, and nothing else: no uid, no author, no words. A
+   * member cannot use this door to put text into the room, and nobody reading
+   * the database can learn who was refused. The card itself is drawn by every
+   * client from the owner's own text in settings/greeting.
+   *
+   * The document id is the current minute, so a flood of refusals collapses
+   * into one card a minute instead of filling the room.
+   */
+  function forbiddenError() {
+    var err = new Error('That message carries something this room does not allow.');
+    err.code = 'forbidden-text';
+    return err;
+  }
+
+  /* The owner's record of the same refusal: who, which entry, what they wrote,
+     and when. It is the opposite of the card on purpose - the card is
+     room-wide and names nobody, this is owner-only and names the member - so
+     the two cannot be the same document. Rules cannot hide a field from a
+     reader, so they are two collections.
+     One document per member per minute: the id carries both, and a create on a
+     document that already exists is refused by the database. A member who sits
+     and types a banned word over and over therefore writes once a minute, not
+     once a message. */
+  FirebaseBackend.prototype._logRefusal = function (entry, text, target) {
+    var fs = this._fs;
+    if (!fs || !this.db || !this.session) return;
+    var at = Date.now();
+    var minute = Math.floor(at / 60000);
+    var id = this.session.uid + '-' + minute;
+    var t = target || {};
+    var where = t.kind === 'room2' ? 'room2' : (t.kind === 'dm' ? 'dm' : (t.kind === 'room' ? 'room' : ''));
+    fs.setDoc(fs.doc(fs.collection(this.db, 'refusalLog'), id), {
+      uid: this.session.uid,
+      name: this.session.name,
+      entry: String(entry || '').slice(0, 200),
+      text: String(text || '').slice(0, 4000),
+      at: at,
+      /* where it happened, so the owner's System chat can open that place and
+         scroll to the card from that minute */
+      where: where,
+      roomId: where === 'room2' ? String(t.roomId || '') : '',
+      convId: where === 'dm' ? String(t.convId || '') : '',
+      /* the notice document is named after the minute, so the card in the room
+         can be found again by it */
+      notice: (where === 'room' || where === 'room2') ? String(minute) : ''
+    }).catch(function () {});
+  };
+
+  FirebaseBackend.prototype._postRefusal = function (roomId) {
+    var fs = this._fs;
+    if (!fs || !this.db) return;
+    var at = Date.now();
+    var minute = String(Math.floor(at / 60000));
+    var col = roomId
+      ? fs.collection(this.db, 'rooms', String(roomId), 'refusals')
+      : fs.collection(this.db, 'refusals');
+    /* create-only on purpose: a second refusal in the same minute finds the
+       document there and writes nothing, which the rules also enforce */
+    fs.setDoc(fs.doc(col, minute), { at: at }).catch(function () {});
+  };
+
+  /* target is where the message was going: {kind:'room'}, {kind:'room2',
+     roomId}, {kind:'dm', convId}, or null for an edit. The notice lands in the
+     room it was aimed at; a private chat has no room to tell, so it tells none
+     and only the owner's own log hears about it. */
+  FirebaseBackend.prototype._refuseIfForbidden = function (text, target) {
+    var self = this;
+    var body = String(text == null ? '' : text);
+    if (!body.trim()) return Promise.resolve(null);
+    var t = target || null;
+    return this.getModeration().then(function (mod) {
+      var hit = forbiddenEntry(body, mod.blockedWords);
+      if (!hit) return null;
+      self._logRefusal(hit, body, t);
+      if (t && t.kind === 'room2') self._postRefusal(t.roomId);
+      else if (t && t.kind === 'room') self._postRefusal('');
+      return forbiddenError();
+    }).catch(function () { return null; });
+  };
+
+  /* the owner's log, newest first. His alone: the rules refuse this read to
+     everybody else, and the page asks only when he opens the section. */
+  FirebaseBackend.prototype.listRefusalLog = function (limit) {
+    var fs = this._fs;
+    var self = this;
+    if (!this.session || !this.isOwnerName(this.session.name)) return Promise.resolve([]);
+    var n = Number(limit) > 0 ? Math.min(Number(limit), 300) : 100;
+    return fs.getDocs(fs.query(fs.collection(this.db, 'refusalLog'),
+      fs.orderBy('at', 'desc'), fs.limit(n))).then(function (snap) {
+      return snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return {
+          id: d.id, uid: v.uid || '', name: v.name || '', entry: v.entry || '',
+          text: v.text || '', at: Number(v.at) || 0,
+          where: v.where || '', roomId: v.roomId || '', convId: v.convId || '',
+          notice: v.notice || ''
+        };
+      });
+    }).catch(function () { return []; });
+  };
+
+  /* the refusal cards of one room, oldest first, newest REFUSALS_KEPT */
+  var REFUSALS_KEPT = 20;
+
+  FirebaseBackend.prototype.onRefusals = function (roomId, cb) {
+    var fs = this._fs;
+    var col = roomId
+      ? fs.collection(this.db, 'rooms', String(roomId), 'refusals')
+      : fs.collection(this.db, 'refusals');
+    var unsub = fs.onSnapshot(fs.query(col, fs.orderBy('at', 'desc'), fs.limit(REFUSALS_KEPT)), function (snap) {
+      var list = snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return { id: d.id, at: Number(v.at) || 0 };
+      }).reverse();
+      try { cb(list); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] refusals', err); });
+    this._unsubs.push(unsub);
+    return unsub;
   };
 
   FirebaseBackend.prototype.getAdmin = function () {
@@ -1910,11 +2188,14 @@
     }
     var self = this;
     return fs.getDoc(fs.doc(this.db, 'settings', 'admin')).then(function (snap) {
-      var v = snap.exists() ? snap.data() : { blockedWords: [], blockedIps: [] };
-      self._adminCache = v;
+      var v = snap.exists() ? snap.data() : {};
+      /* the box opens on the list as it stands: the nineteen until he saves
+         his own, and his own - even empty - after that */
+      var out = { blockedWords: effectiveWords(v), blockedIps: v.blockedIps || [] };
+      self._adminCache = out;
       self._adminAt = now;
-      return v;
-    }).catch(function () { return { blockedWords: [], blockedIps: [] }; });
+      return out;
+    }).catch(function () { return { blockedWords: effectiveWords(null), blockedIps: [] }; });
   };
 
   FirebaseBackend.prototype.saveAdmin = function (patch) {
@@ -2200,20 +2481,34 @@
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     var text = String(payload.text || '').trim();
     if (!text && !payload.media) return Promise.reject(new Error('Nothing to send.'));
-    var doc = {
-      uid: this.session.uid,
-      to: otherUid,
-      author: this.session.name,
-      text: text,
-      media: payload.media || null,
-      forwardedFrom: payload.forwardedFrom || null,
-      createdAt: fs.serverTimestamp(),
-      seen: {}
-    };
-    if (payload.burn) {
-      doc.burn = true;
-      doc.burnedBy = {};
-    }
+    /* a private chat has no room to tell, so the notice is null here: the
+       sender hears it on their own screen and nobody else hears anything */
+    return this._refuseIfForbidden(text, { kind: 'dm', convId: convId }).then(function (refused) {
+      if (refused) throw refused;
+      var doc = {
+        uid: self.session.uid,
+        to: otherUid,
+        author: self.session.name,
+        text: text,
+        media: payload.media || null,
+        forwardedFrom: payload.forwardedFrom || null,
+        createdAt: fs.serverTimestamp(),
+        seen: {}
+      };
+      if (payload.burn) {
+        doc.burn = true;
+        doc.burnedBy = {};
+      }
+      return self._sendDirectDoc(convId, otherUid, payload, doc);
+    });
+  };
+
+  /* the write itself, once the text has been cleared: kept out of sendDirect
+     so the check above reads as one step instead of wrapping the whole door */
+  FirebaseBackend.prototype._sendDirectDoc = function (convId, otherUid, payload, doc) {
+    var self = this;
+    var fs = this._fs;
+    var text = doc.text;
     /* V58 - the chat with the owner is one message per turn until he opens it
        from its header. The rules are the wall; this is what gives the message
        the id that wall asks for, on every way into the thread - the box, a
@@ -2837,6 +3132,37 @@
 
   FirebaseBackend.prototype.clearOwnerChat = function () {
     return this.setOwnerChat('');
+  };
+
+  /* The refusal card's words: the third field of the same document, edited in
+     the same panel, saved with merge so the two welcomes are never touched.
+     An empty field means "the site's own text", which is what a card drawn
+     before he ever opened the panel already uses. */
+  FirebaseBackend.prototype.warningDefault = function () {
+    return WARNING_DEFAULT;
+  };
+
+  FirebaseBackend.prototype.getWarning = function () {
+    var fs = this._fs;
+    return fs.getDoc(fs.doc(this.db, 'settings', 'greeting')).then(function (snap) {
+      return snap.exists() ? (snap.data().warning || '') : '';
+    }).catch(function () { return ''; });
+  };
+
+  FirebaseBackend.prototype.setWarning = function (text) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can change this.'));
+    }
+    var clean = String(text || '').trim();
+    if (clean.length > 400) return Promise.reject(new Error('Keep it under 400 characters.'));
+    return fs.setDoc(fs.doc(this.db, 'settings', 'greeting'), {
+      warning: clean, at: Date.now(), by: this.session.name
+    }, { merge: true });
+  };
+
+  FirebaseBackend.prototype.clearWarning = function () {
+    return this.setWarning('');
   };
 
   /* one write, once, at the end of a sign-up, and never at a sign-in: this is
@@ -3964,11 +4290,13 @@
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     var text = String(payload.text || '').trim();
     if (!text && !payload.media) return Promise.reject(new Error('Nothing to send.'));
-    return this.getAdmin().then(function (admin) {
-      var words = (admin.blockedWords || []).filter(Boolean);
-      if (text && words.some(function (w) { return text.toLowerCase().indexOf(w.toLowerCase()) !== -1; })) {
-        throw new Error('Message blocked: it contains a blocked word.');
-      }
+    /* this read the owner's own document (settings/admin), which a member may
+       not read: for every member the read was refused, the list came back empty
+       and the word check silently passed, so custom rooms have had no word
+       filtering at all. It now asks the same member-readable copy as the public
+       room, and the notice lands in this room. */
+    return this._refuseIfForbidden(text, { kind: 'room2', roomId: roomId }).then(function (refused) {
+      if (refused) throw refused;
       return fs.addDoc(fs.collection(self.db, 'rooms', roomId, 'messages'), {
         uid: self.session.uid,
         author: self.session.name,
@@ -3988,11 +4316,15 @@
   };
 
   FirebaseBackend.prototype.editRoomMessage = function (roomId, id, text) {
+    var self = this;
     var fs = this._fs;
     var clean = String(text || '').trim();
     if (!clean) return Promise.reject(new Error('Write something first.'));
-    return fs.updateDoc(fs.doc(this.db, 'rooms', roomId, 'messages', id), {
-      text: clean.slice(0, 4000), editedAt: Date.now()
+    return this._refuseIfForbidden(clean, null).then(function (refused) {
+      if (refused) throw refused;
+      return fs.updateDoc(fs.doc(self.db, 'rooms', roomId, 'messages', id), {
+        text: clean.slice(0, 4000), editedAt: Date.now()
+      });
     });
   };
 
@@ -4136,22 +4468,27 @@
     }
     var path = schedPath(target);
     var col = fs.collection.apply(fs, [this.db].concat(path));
-    var doc = {
-      fromUid: this.session.uid,
-      fromName: this.session.name,
-      at: at,
-      createdAt: Date.now(),
-      kind: target.kind || 'room'
-    };
-    if (target.kind === 'room2') doc.roomId = target.roomId;
-    if (target.kind === 'dm') { doc.convId = target.convId; doc.toUid = target.toUid || ''; }
-    return fs.addDoc(col, doc).then(function (ref) {
-      return fs.setDoc(fs.doc(col, ref.id, 'body', 'main'), {
-        text: text.slice(0, 4000),
-        media: payload.media || null,
-        replyTo: payload.replyTo || null,
-        toUid: doc.toUid || ''
-      }).then(function () { return ref.id; });
+    /* a waiting message is written now, so it is checked now: the notice lands
+       in the room it was aimed at, or nowhere when that is a private chat */
+    return this._refuseIfForbidden(text, target || null).then(function (refused) {
+      if (refused) throw refused;
+      var doc = {
+        fromUid: self.session.uid,
+        fromName: self.session.name,
+        at: at,
+        createdAt: Date.now(),
+        kind: target.kind || 'room'
+      };
+      if (target.kind === 'room2') doc.roomId = target.roomId;
+      if (target.kind === 'dm') { doc.convId = target.convId; doc.toUid = target.toUid || ''; }
+      return fs.addDoc(col, doc).then(function (ref) {
+        return fs.setDoc(fs.doc(col, ref.id, 'body', 'main'), {
+          text: text.slice(0, 4000),
+          media: payload.media || null,
+          replyTo: payload.replyTo || null,
+          toUid: doc.toUid || ''
+        }).then(function () { return ref.id; });
+      });
     });
   };
 

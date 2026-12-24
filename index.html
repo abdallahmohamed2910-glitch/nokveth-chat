@@ -132,6 +132,9 @@
 
     <div class="side-section" id="dmSection">
       <div class="side-title"><span data-i18n="side.direct">Direct</span> <span class="pill" id="dmCount">0</span></div>
+      <!-- the owner's own chat with the site: the refusals, and nobody else's
+           business. It is one row, above his private threads. -->
+      <ul class="people" id="systemThreads" hidden></ul>
       <ul class="people" id="dmThreads"></ul>
     </div>
 
@@ -251,6 +254,7 @@
       <button class="icon-btn" id="replyCancel" aria-label="Cancel reply" data-i18n-title="ui.cancelReply"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
 
+    <div class="dm-gate-note" id="refusalNote" hidden role="status"></div>
     <form class="composer" id="composer">
       <div class="attach-wrap">
         <button type="button" class="icon-btn attach-btn" id="attachBtn" title="Attach" aria-label="Attach" data-i18n-title="ui.attach"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
@@ -368,6 +372,7 @@
         <button type="button" class="rec-stop" id="dmRecSend" data-i18n="composer.send">إرسال</button>
       </div>
       <div class="dm-gate-note" id="dmGateNote" hidden role="status"></div>
+      <div class="dm-gate-note" id="dmRefusalNote" hidden role="status"></div>
       <form class="composer" id="dmComposer">
         <button type="button" class="icon-btn attach-btn" id="dmAttach" title="Send a photo, video or file" aria-label="Send a photo, video or file" data-i18n-title="ui.sendMedia"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
         <div class="input-wrap">
@@ -412,6 +417,7 @@
         <div class="reply-who">Replying to <strong id="roomReplyWho"></strong><span id="roomReplySnippet"></span></div>
         <button type="button" class="icon-btn" id="roomReplyCancel" aria-label="Cancel reply" data-i18n-title="ui.cancelReply">✕</button>
       </div>
+      <div class="dm-gate-note" id="roomRefusalNote" hidden role="status"></div>
       <form class="composer" id="roomComposer">
         <button type="button" class="icon-btn attach-btn" id="roomAttach" title="Send a photo or video" aria-label="Attach" data-i18n-title="ui.sendMediaShort"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
         <div class="input-wrap">

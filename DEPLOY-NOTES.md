@@ -85,3 +85,50 @@ comments, which is why the meaning lives here and not in the data file.
 The flags live in the array. Whatever regenerates `assets/emoji-data.js` drops
 them, and a regeneration has to re-apply them, or the hidden set comes back
 into the picker.
+
+## A refused message, and the card that says so
+
+One list refuses a message: `settings/moderation.blockedWords`, the copy every
+member may read. `settings/admin` is the owner's own record of the same list and
+is **not** what a send is checked against - it cannot be read by a member, so a
+check against it passes silently for everybody but the owner. That was the state
+of custom rooms before this build: `sendRoomMessage` read the owner's document,
+the read was refused, the list came back empty and no message was ever checked.
+Every write path now asks the member-readable copy.
+
+The list is one box, one entry per line, in the dashboard's room section. It
+ships with the nineteen symbols already in it (the default when nothing has ever
+been saved) and the owner edits it like any other text field. An empty line is
+ignored. A line of one character is banned wherever that character appears; a
+longer line is banned as a whole word, because a substring test would fire
+inside innocent words. Both sides are folded first - U+FE0F, tashkeel, tatweel,
+zero-width characters, alef/yaa/taa-marbuta forms, and separators sitting
+directly between two Arabic letters - so «س.ع.د» and «سعد» meet in the same form.
+
+Five write paths refuse (`sendMessage`, `sendDirect`, `sendRoomMessage`,
+`scheduleMessage`, `editMessage`), and so do the two other edits
+(`editDirect`, `editRoomMessage`). The whole message is refused; nothing is cut
+out of it.
+
+**The card depends on a rules publish.** `refusals/{id}` and
+`rooms/{roomId}/refusals/{id}` are new blocks in `firestore.rules`. Until they
+are published, a refusal is still refused and the sender still sees the words,
+but the room card never appears - the write is denied and the page swallows it.
+The document is one field, `at`, and its id is the minute, which is what keeps
+the card honest: there is no field in it that could name the sender, and no
+member can put words into the room through it. The words on the card come from
+`settings/greeting.warning`, which only the owner writes.
+
+The card's text is edited in the dashboard's room section, beside the welcome
+and the owner-chat card, and it is a third field of the same document
+(`settings/greeting`), saved with `merge`. First line is the label above the
+words, the rest is the words; «Nokveth Chat» is drawn by the card.
+
+`assets/dash.js` is minified in this tree, so that panel is a string edit inside
+the minified room section, not readable source. `node --check` passes; there is
+no readable diff to review.
+
+The box ships with thirty-five entries: the nineteen symbols, then the sixteen
+words the owner confirmed. Eight more sit in `BLOCKED_PENDING` in
+`assets/firebase-backend.js`, beside the list and outside it, waiting for his
+answer - moving those eight strings into `BLOCKED_DEFAULT` is the whole change.

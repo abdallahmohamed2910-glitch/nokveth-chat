@@ -228,6 +228,10 @@ body.pfb-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
    owner-chat card, in the flow, with one line that says what it is. It is not
    a message - no sender, no time, no actions */
 .ann-card{margin:12px auto 14px}
+/* the card a System entry jumped to, lit for a moment so the eye lands on it */
+/* the refused message itself, in the owner's System card: the body of the card */
+.ann-card .system-body{margin-top:6px;font-size:14.4px;line-height:1.7}
+.ann-card.flash{box-shadow:0 0 0 2px var(--accent),0 0 24px -6px var(--accent)}
 .ann-card .ann-card-label{margin-bottom:6px;font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--accent)}
 
 /* the name is fixed once the account exists, so the sign-up form says it under

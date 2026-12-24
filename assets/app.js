@@ -141,6 +141,15 @@
     /* every announcement, oldest first: each one is a card in the room at
        the moment it was sent, so the list is kept and not only the last */
     announcements: [], annSig: '',
+    /* the refusal notices of the public room, oldest first, and the owner's
+       words for the card they draw. A notice is a time and nothing else: no
+       name ever reaches this list, so no card can carry one. */
+    refusals: [], refusalSig: '',
+    /* the owner's System chat is open on screen */
+    system: false,
+    /* the owner's text for the refusal card, read once at start-up. Empty
+       means he never wrote one and the site's own text is used. */
+    warning: null,
     mediaCache: {},
     searchTimer: null,
     whisperTo: null,
@@ -155,7 +164,7 @@
     rooms: [],
     /* the user room that is open: its own document, messages and waiting
        messages, so it never mixes with the public room or a private chat */
-    room: { open: false, id: '', data: null, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null },
+    room: { open: false, id: '', data: null, messages: [], due: [], mine: [], refusals: [], unsubs: [], replyTo: null, pending: null },
     /* scheduled messages, per target: what is due (everybody sees it) and
        what is still waiting (only its author does) */
     sched: { mainDue: [], mainMine: [], dmDue: [], dmMine: [] },
@@ -534,6 +543,8 @@
     if (/wrong-password|invalid-credential|invalid-login/i.test(both)) return 'That password is not right.';
     if (/email-already-in-use/i.test(both)) return 'That name is already taken.';
     if (/weak-password/i.test(both)) return 'That password is too short.';
+    /* a refused message says what the card says, not "could not send" */
+    if (/forbidden-text/i.test(both)) return refusalLine();
     /* Cloudinary and Storage answer with codes of their own: an upload that
        failed is one sentence, never "storage/unauthorized" on the screen */
     if (/storage\/|upload|payload|too large|content-type|cloudinary|invalid image|file size/i.test(both)) {
@@ -879,6 +890,13 @@
     $('#meRole').textContent = state.me.admin ? 'Owner · admin' : (guest ? 'Guest' : 'Member');
     try { state.welcomed = localStorage.getItem('nokveth.welcomed.' + state.me.uid) === '1'; } catch (e) { state.welcomed = false; }
     paintPerms();
+    paintSystemRow();
+    /* the refusal card's words: the owner's own, or the site's until he writes
+       one. One read per session, which is enough for a card that only appears
+       after a refusal; a change of wording reaches open screens on next load. */
+    if (state.backend.getWarning) {
+      state.backend.getWarning().then(function (text) { state.warning = text || ''; }).catch(function () {});
+    }
     /* one listener for the whole session: whether this browser has been touched
        is what decides if sound may start without a press */
     document.addEventListener('pointerdown', function () { state.touched = true; }, true);
@@ -1880,6 +1898,21 @@
       state.backend.onPinned(function (pin) {
         state.pinned = pin;
         renderPinned();
+      });
+    }
+    /* the refusal notices are not messages either: the site drops one into the
+       room when a send was refused. The stream carries a time and an id, so
+       there is nothing in it that could name the person who typed. */
+    if (state.backend.onRefusals) {
+      state.backend.onRefusals('', function (list) {
+        var sig = (list || []).map(function (r) { return r.id + ':' + (r.at || 0); }).join('|');
+        if (sig === state.refusalSig) return;
+        state.refusalSig = sig;
+        state.refusals = list || [];
+        var follow = state.atBottom || nearBottom($('#messages'));
+        renderMessages({ keepScroll: !follow }).then(function () {
+          if (follow) scrollToBottom();
+        });
       });
     }
     /* the admin settings are the owner's document: a member who subscribes to
@@ -4871,18 +4904,310 @@
     });
   }
 
+  /* the site's card in the flow. The announcement and the refusal notice are
+     the same card with different words - same mark, same dashed border, same
+     label line, same signature - so there is one builder and no second style
+     to keep in step with the first. */
+  function siteCardHtml(card) {
+    return '<article class="owner-intro ann-card' + (card.warning ? ' ann-warn' : '') + '" data-id="' + esc(card.id) + '"' +
+      (card.annId ? ' data-ann="' + esc(card.annId) + '"' : '') + '>' +
+      '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
+      '<div class="owner-intro-body">' +
+      (card.label ? '<div class="ann-card-label">' + esc(card.label) + '</div>' : '') +
+      (card.text ? '<div class="msg-text" dir="auto">' + highlightMentions(card.text) + '</div>' : '') +
+      '<div class="owner-intro-who">Nokveth Chat</div>' +
+      '</div></article>';
+  }
+
   /* the same card a member sees at the top of the owner chat, in the flow:
      the site's mark, the owner's words, signed Nokveth Chat. No sender, no
      time, no actions, nothing to reply to or react to, and it is not counted
      as a message from anybody. */
   function announcementHtml(a) {
-    return '<article class="owner-intro ann-card" data-id="' + esc(a.id) + '" data-ann="' + esc(a.annId) + '">' +
+    return siteCardHtml({ id: a.id, annId: a.annId, label: T('إعلان', 'Announcement'), text: a.text });
+  }
+
+  /* The owner's words for the refusal card, split the way the card draws them:
+     the first line is the label above the words, the rest is the words. Nothing
+     here names anybody - the card is about the message, never about who wrote
+     it. Until he writes his own, the site's own text is used. */
+  function warningLines() {
+    var raw = String(state.warning == null ? '' : state.warning).trim();
+    if (!raw) {
+      raw = (state.backend && state.backend.warningDefault)
+        ? String(state.backend.warningDefault() || '').trim()
+        : '';
+    }
+    var parts = raw.split('\n');
+    var label = String(parts.shift() || '').trim();
+    return { label: label, body: parts.join('\n').trim() };
+  }
+
+  /* A refusal is a notice in the flow of the room it was aimed at. The list it
+     comes from holds a time and nothing else, so there is nothing to draw but
+     the words - which is what makes it safe to show to everybody. */
+  function inFlowRefusals(list, messages) {
+    if (!list || !list.length) return [];
+    var floor = (messages && messages.length) ? (messages[0].createdAt || 0) : 0;
+    var words = warningLines();
+    return list.filter(function (r) {
+      if (!r || r.at == null) return false;
+      if (floor && (r.at || 0) < floor) return false;
+      return true;
+    }).map(function (r) {
+      return {
+        id: 'ref-' + r.id, refusal: true, label: words.label, text: words.body,
+        at: r.at || 0, createdAt: r.at || 0, author: '',
+        reactions: {}, deleted: false
+      };
+    });
+  }
+
+  function refusalHtml(m) {
+    return siteCardHtml({ id: m.id, label: m.label, text: m.text, warning: true });
+  }
+
+  /* A refusal is answered in the card's own words, never with a generic
+     "could not send": the person has to know it was the list and not the
+     network, and the words are the owner's, not mine. */
+  function refusedText(err) {
+    return !!(err && String(err.code || '') === 'forbidden-text');
+  }
+
+  function refusalLine() {
+    var w = warningLines();
+    return w.body || w.label || 'That message was not sent.';
+  }
+
+  /* One short line for the refusal, said in the same place the owner-chat gate
+     says its own: a red line above the composer. It cannot be clipped, it is
+     where the person is already looking, and it works on its own - which
+     matters, because until the rules that draw the room card are published
+     this line is the only cue the sender gets. The owner's whole sentence
+     lives on the card. */
+  function refusalShort() {
+    return T('الرسالة ما اتبعتتش — فيها رمز/لفظ مش مسموح.', 'That message was not sent: it carries something the room does not allow.');
+  }
+
+  var REFUSAL_NOTES = { main: '#refusalNote', room: '#roomRefusalNote', dm: '#dmRefusalNote' };
+
+  function refusalNote(where) {
+    return $(REFUSAL_NOTES[where] || REFUSAL_NOTES.main);
+  }
+
+  function showRefusalNote(where) {
+    var el = refusalNote(where);
+    if (!el) return;
+    el.textContent = refusalShort();
+    el.hidden = false;
+    /* the composer puts the refused words back, and that fires an input event:
+       it must not clear the line the person has not read yet */
+    el.__nkShownAt = Date.now();
+  }
+
+  function clearRefusalNote(where) {
+    var el = refusalNote(where);
+    if (el) el.hidden = true;
+  }
+
+  /* ---------------- the owner's System chat ----------------
+   * One conversation only he has, and only he can read (the rules refuse the
+   * list to everybody else). Each refusal arrives as a card in the shape of the
+   * announcement card - the site's mark, the member's name and the time, the
+   * entry that stopped it, and the member's own words - and tapping one opens
+   * the place the refusal happened and scrolls to the card from that minute.
+   *
+   * The jump works because the notice document in the room is named after the
+   * minute it was written in, and the card in the room carries that name in its
+   * data-id. The log row carries the same minute, plus where it happened.
+   */
+  /* a symbol is one character and the page draws it as a picture, which leaves
+     nothing to read in a line of text: the codepoint is said beside it, so the
+     owner can see which symbol stopped the message even where the tile is
+     missing */
+  function entryLabel(entry) {
+    var e = String(entry || '');
+    var chars = Array.from(e);
+    if (chars.length === 1 && e.trim()) {
+      return e + '  U+' + chars[0].codePointAt(0).toString(16).toUpperCase();
+    }
+    return e;
+  }
+
+  function systemCardHtml(e) {
+    var where = e.where === 'room2' ? (state.rooms.filter(function (r) { return r.id === e.roomId; })[0] || {})
+      : null;
+    var place = e.where === 'dm' ? T('محادثة خاصة', 'Private chat')
+      : (e.where === 'room2' ? ('روم: ' + (where && where.name ? where.name : '—'))
+        : T('الروم العام', 'The public room'));
+    return '<article class="owner-intro ann-card ann-warn system-card" data-sys="' + esc(e.id) + '"' +
+      ' data-where="' + esc(e.where || 'room') + '" data-room="' + esc(e.roomId || '') + '"' +
+      ' data-conv="' + esc(e.convId || '') + '" data-uid="' + esc(e.uid || '') + '"' +
+      ' data-notice="' + esc(e.notice || '') + '" data-name="' + esc(e.name || '') + '" tabindex="0" role="button">' +
       '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
       '<div class="owner-intro-body">' +
-      '<div class="ann-card-label">' + esc(T('إعلان', 'Announcement')) + '</div>' +
-      '<div class="msg-text" dir="auto">' + highlightMentions(a.text) + '</div>' +
+      '<div class="ann-card-label">' + esc(T('إنذار', 'Warning')) + '</div>' +
+      '<div class="msg-text" dir="auto"><strong>' + esc(e.name || '—') + '</strong> ' +
+      esc(T('خالف أمر', 'broke a rule')) + '</div>' +
+      /* the message is what the card is about: it is the body, and it is what
+         he reads first. The entry that tripped it sits under it in the small
+         muted line, beside the place and the time. */
+      '<div class="msg-text system-body" dir="auto">' + highlightMentions(e.text || '') + '</div>' +
+      '<div class="msg-text" dir="auto"><span class="muted">' + esc(place) + ' · ' +
+      esc(entryLabel(e.entry)) + ' · ' + esc(formatTime(e.at)) + '</span></div>' +
       '<div class="owner-intro-who">Nokveth Chat</div>' +
       '</div></article>';
+  }
+
+  /* the private chat's header carries block, members, video and voice. None of
+     them mean anything in a chat with the site - there is nobody to block, no
+     members to list and nobody to call - so they come off while System is open
+     and go back exactly as they were when it closes. The ordinary private chat
+     is untouched. */
+  var SYSTEM_HEAD = ['#dmBlock', '#dmMembersBtn', '#dmVideo', '#dmCall'];
+
+  function systemHeader(on) {
+    SYSTEM_HEAD.forEach(function (sel) {
+      var el = $(sel);
+      if (!el) return;
+      if (on) {
+        if (!el.__nkWarnHead) el.__nkWarnHead = el.hidden ? 1 : 0;
+        el.hidden = true;
+      } else if (el.__nkWarnHead !== undefined) {
+        el.hidden = !!el.__nkWarnHead;
+        el.__nkWarnHead = undefined;
+      }
+    });
+  }
+
+  function openSystem() {
+    if (!state.me || !(state.me.admin || isOwnerIdentity())) return;
+    if (state.dm.open) closeDM();
+    if (state.room.open) closeRoomView();
+    state.system = true;
+    $('#dmView').hidden = false;
+    $('.chat').classList.add('dm-open');
+    $('#dmName').textContent = 'System';
+    systemHeader(true);
+    $('#dmSub').textContent = T('الرسايل المرفوضة — لك لوحدك', 'Refused messages — yours alone');
+    var av = $('#dmAvatar');
+    if (av) av.textContent = 'S';
+    var list = $('#dmList');
+    if (list) list.innerHTML = '<div class="dm-empty">' + T('بنجيب السجل…', 'Loading the log…') + '</div>';
+    var composer = $('#dmComposer');
+    if (composer) composer.hidden = true;
+    var gate = $('#dmGateNote');
+    if (gate) gate.hidden = true;
+    state.backend.listRefusalLog(100).then(function (rows) {
+      if (!state.system || !list) return;
+      var sorted = (rows || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      list.innerHTML = sorted.length
+        ? sorted.map(systemCardHtml).join('')
+        : '<div class="dm-empty">' + T('مفيش رسايل اترفضت لحد دلوقتي.', 'Nothing has been refused yet.') + '</div>';
+      list.querySelectorAll('[data-sys]').forEach(function (card) {
+        card.addEventListener('click', function () { jumpToRefusal(card); });
+        card.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); jumpToRefusal(card); } });
+      });
+      var scroller = $('#dmMessages');
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    }).catch(function () {});
+  }
+
+  /* close the System chat the moment anything else takes the screen */
+  function closeSystem() {
+    if (!state.system) return;
+    state.system = false;
+    systemHeader(false);
+    var composer = $('#dmComposer');
+    if (composer) composer.hidden = false;
+  }
+
+  function jumpToRefusal(card) {
+    if (!card) return;
+    var where = card.getAttribute('data-where');
+    var roomId = card.getAttribute('data-room');
+    var uid = card.getAttribute('data-uid');
+    var name = card.getAttribute('data-name');
+    var notice = card.getAttribute('data-notice');
+    closeSystem();
+    closeDM();
+    if (state.room.open) closeRoomView();
+    var land = function () {
+      if (!notice) return;
+      var target = document.querySelector('[data-id="ref-' + notice + '"]');
+      if (!target) return;
+      target.scrollIntoView({ block: 'center' });
+      target.classList.add('flash');
+      setTimeout(function () { target.classList.remove('flash'); }, 1600);
+    };
+    if (where === 'room2' && roomId) {
+      openRoom(roomId);
+      setTimeout(land, 900);
+      return;
+    }
+    if (where === 'dm' && uid) {
+      openDM(uid, name);
+      return;
+    }
+    /* the public room is what is behind the DM panel: closing it is the jump */
+    setTimeout(land, 700);
+  }
+
+  /* the row that opens it, in his own chat list */
+  function paintSystemRow() {
+    var host = $('#systemThreads');
+    if (!host) return;
+    var owner = !!(state.me && (state.me.admin || isOwnerIdentity()));
+    host.hidden = !owner;
+    /* his chat list holds this one chat even when he has no private threads
+       yet: the section is what makes it a list rather than a hidden row */
+    if (owner) {
+      var section = $('#dmSection');
+      if (section) section.hidden = false;
+    }
+    if (!owner) { host.innerHTML = ''; return; }
+    if (host.querySelector('[data-system]')) return;
+    /* the same markup a private thread uses - avatar, a span with the name and
+       a .dm-last line - so it reads at that width like every row beside it
+       instead of being the one that looks broken */
+    host.innerHTML = '<li class="dm-thread" data-system="1">' +
+      '<span class="avatar">S</span>' +
+      '<span><strong>System</strong>' +
+      '<span class="dm-last">' + esc(T('الرسايل المرفوضة', 'Refused messages')) + '</span></span></li>';
+    host.querySelector('[data-system]').addEventListener('click', openSystem);
+  }
+
+  /* typing again, or a send that worked, takes the line away - and only one
+     line is ever on screen, because there is one element per composer */
+  function wireRefusalNotes() {
+    [['#input', 'main'], ['#roomInput', 'room'], ['#dmInput', 'dm']].forEach(function (pair) {
+      var box = $(pair[0]);
+      var el = refusalNote(pair[1]);
+      if (!box || !el || el.__nkWired) return;
+      el.__nkWired = 1;
+      box.addEventListener('input', function () {
+        if (Date.now() - (el.__nkShownAt || 0) < 500) return;
+        el.hidden = true;
+      });
+    });
+  }
+
+  /* The composer empties itself on every submit, before it knows whether the
+     send worked. A refused message has to be given back - the card tells the
+     person to take the entry out and send it again, and they cannot do that to
+     words that are gone - so the text is put back now and again once the
+     composer's own clear has run. */
+  function putBack(input, text) {
+    if (!input) return;
+    var restore = function () {
+      if (input.value) return;
+      input.value = text;
+      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+      if (typeof autoGrow === 'function') autoGrow();
+    };
+    restore();
+    setTimeout(restore, 0);
+    setTimeout(restore, 80);
   }
 
   function renderMessages(opts) {
@@ -4894,8 +5219,9 @@
     var beforeTop = scroller.scrollTop;
 
     /* what is due from the schedule joins the room in its own place in time */
-    var visible = mergedFeed(mergedFeed(state.messages, dueAsMessages(state.sched.mainDue)),
-      inFlowAnnouncements(state.announcements, state.messages));
+    var visible = mergedFeed(mergedFeed(mergedFeed(state.messages, dueAsMessages(state.sched.mainDue)),
+      inFlowAnnouncements(state.announcements, state.messages)),
+      inFlowRefusals(state.refusals, state.messages));
     var welcome = state.welcome && !state.welcomed ? state.welcome : '';
     var jobs = visible.map(function (msg) {
       return fetchWhisper(msg).then(function () {
@@ -4922,6 +5248,9 @@
         /* an announcement has no sender and no time of its own to show: it
            is the card the site drops into the flow at the moment it was sent */
         if (msg.announcement) return divider + announcementHtml(msg);
+        /* a refusal is the same card, and it says one thing: a message was not
+           sent. It never says whose. */
+        if (msg.refusal) return divider + refusalHtml(msg);
 
         /* one avatar per run: a message from the same person, within five
            minutes of the one above it and under the same day, is part of that
@@ -5718,6 +6047,9 @@
     $('#sendBtn').disabled = true;
     var whisper = state.whisperTo;
     var burn = !!state.burnRoom;
+    /* a refused send must not run the success step below, which is what empties
+       the box: the words have to stay where the person can take the entry out */
+    var refused = false;
     state.backend.sendMessage({
       text: text,
       media: media,
@@ -5727,8 +6059,18 @@
       burn: burn
     }).catch(function (err) {
       $('#sendBtn').disabled = false;
-      toast(esc(friendlyError(err) || T('مش قادر أبعت ده. جرّب تاني.', 'Could not send that. Try again.')));
+      /* the words go back in the box: the message was refused, not lost, and
+         the card says to take the entry out and send it again - which nobody
+         can do if the text went with it */
+      if (refusedText(err)) {
+        refused = true;
+        putBack(input, text);
+        showRefusalNote('main');
+        return;
+      }
+      toast(esc(friendlyError(err) || T('مش قادر أبعت ده.', 'Could not send that. Try again.')));
     }).then(function () {
+      if (refused) return;
       if (whisper) clearWhisper();
       if (burn) setBurnRoom(false);
       /* the visible composer mirrors the textarea only on input, so clearing the
@@ -6550,7 +6892,10 @@
        line of nothing above the action list. It stays when the account is
        refused private chats, because then the empty row is the explanation. */
     var dmSection = $('#dmSection');
-    if (dmSection) dmSection.hidden = !state.threads.length && !(state.me && !canDm());
+    /* the owner always has one chat in this list - the System chat - so the
+       section is never empty for him */
+    var ownerHere = !!(state.me && (state.me.admin || isOwnerIdentity()));
+    if (dmSection) dmSection.hidden = !state.threads.length && !(state.me && !canDm()) && !ownerHere;
     box.innerHTML = state.threads.map(function (t) {
       return '<li class="dm-thread" data-dm-uid="' + esc(t.otherUid) + '" data-dm-name="' + esc(t.otherName) + '" data-conv="' + esc(t.id) + '">' +
         avatarTag(t.otherName) +
@@ -6916,6 +7261,7 @@
   }
 
   function openDM(uid, name, opts) {
+    closeSystem();
     opts = opts || {};
     if (!opts.convId && (!uid || !name)) return;
     if (state.dm.unsub) { try { state.dm.unsub(); } catch (e) {} }
@@ -8664,6 +9010,7 @@
   }
 
   function wireStaticHandlers() {
+    wireRefusalNotes();
     if ($('#dmOlderBtn')) $('#dmOlderBtn').addEventListener('click', loadOlderDm);
     if ($('#roomOlderBtn')) $('#roomOlderBtn').addEventListener('click', loadOlderRoom);
     wireOffline();
@@ -9705,6 +10052,9 @@
         var blocked = err && String(err.code || '') === 'permission-denied';
         /* the gate refusing is not the other person blocking: say which one */
         if (inOwnerChat() && gateLocked()) { toast(esc(gateLine())); return; }
+        /* a refused private message says so on the line above the box, and the
+           text is already back in the box */
+        if (refusedText(err)) { showRefusalNote('dm'); return; }
         toast(esc(ar()
           ? (blocked ? 'مش قادر يوصله: ممكن يكون عاملك بلوك.' : 'الرسالة ماتبعتتش. النص لسه في الخانة، جرّب تاني.')
           : (blocked ? 'This person has blocked you, so the message was not delivered.' : 'Could not send that message. Your text is back in the box.')));
@@ -9963,6 +10313,7 @@
   }
 
   function roomMsgHtml(m) {
+    if (m.refusal) return refusalHtml(m);
     var room = state.room.data || {};
     var mine = state.me && same(m.author, state.me.name);
     var isSup = same(m.author, room.ownerName);
@@ -10048,7 +10399,8 @@
     var scroller = $('#roomMsgs');
     var follow = state.roomAtBottom !== false && nearBottom(scroller);
     var keep = scroller ? scroller.scrollTop : 0;
-    var feed = mergedFeed((state.room.older || []).concat(state.room.messages), dueAsMessages(state.room.due));
+    var feed = mergedFeed(mergedFeed((state.room.older || []).concat(state.room.messages), dueAsMessages(state.room.due)),
+      inFlowRefusals(state.room.refusals, (state.room.older || []).concat(state.room.messages)));
     /* a room being read is not an empty room: while the read is out, hold the
        message area at its height with a skeleton and say nothing about the room
        being empty. The empty line only belongs to a read that came back empty. */
@@ -10072,13 +10424,14 @@
   }
 
   function openRoom(id) {
+    closeSystem();
     placeWatchStrip(document.getElementById('watchStrip'));
     placeWatchBar(document.getElementById('watchBar'));
     var room = roomById(id);
     if (!room) return;
     if (state.dm.open) closeDM();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    state.room = { open: true, id: id, data: room, messages: [], older: [], hasMore: false, due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false, loading: true, seeded: false };
+    state.room = { open: true, id: id, data: room, messages: [], older: [], hasMore: false, due: [], mine: [], refusals: [], unsubs: [], replyTo: null, pending: null, readFailed: false, loading: true, seeded: false };
     state.roomAtBottom = true;
     hideRoomJump();
     /* a room replaces the private chat on screen. The DM panel was only closed
@@ -10124,6 +10477,12 @@
       state.room.loading = false;
       renderRoom();
     }));
+    if (state.backend.onRefusals) {
+      state.room.unsubs.push(state.backend.onRefusals(id, function (list) {
+        state.room.refusals = list || [];
+        renderRoom();
+      }));
+    }
     state.room.unsubs.push(state.backend.onRoomMessages(id, function (list) {
       var before = (state.room.messages || []).length;
       var known = {};
@@ -10210,6 +10569,11 @@
       var scroller = $('#roomMsgs');
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
     }).catch(function (err) {
+      if (refusedText(err)) {
+        putBack(input, text);
+        showRefusalNote('room');
+        return;
+      }
       toast(esc(friendlyError(err) || T('مش قادر أبعت.', 'Could not send.')));
     }).then(function () { $('#roomSend').disabled = false; });
   }
@@ -10561,7 +10925,11 @@
         if (opts.clearMedia) opts.clearMedia();
         toast(T('اتظبط على ', 'Scheduled for ') + whenLabel(at) + '.');
         paintSchedChips();
-      }).catch(function (err) { btn.disabled = false; toast(esc(friendlyError(err) || T('مش قادر أجدولها.', 'Could not schedule it.'))); });
+      }).catch(function (err) {
+        btn.disabled = false;
+        if (refusedText(err)) { showRefusalNote(activeTarget().kind === 'dm' ? 'dm' : (state.room.open ? 'room' : 'main')); return; }
+        toast(esc(friendlyError(err) || T('مش قادر أجدولها.', 'Could not schedule it.')));
+      });
     });
   }
 

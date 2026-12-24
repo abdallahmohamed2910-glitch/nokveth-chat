@@ -16,6 +16,16 @@ rules_version = '2';
 //        reply, no media, no whisper and no burn, and the create rule allows
 //        it the two keys `kind` and `greeted`. See the messages create rule
 //        below.
+//        The same version carries the refusal notice: when a send is refused
+//        for an entry on the owner's list (the nineteen symbols plus any word
+//        he adds), the room is told by a card that names nobody. The record
+//        behind it is one field, a time, under refusals/ and rooms/<id>/refusals,
+//        created once a minute and never updated; the words on the card come
+//        from settings/greeting.warning, which only the owner writes. The same
+//        refusal is also written to refusalLog/ for the owner alone - the
+//        member, the entry, the words and the time - which is the one surface
+//        that does name somebody, and it is readable by nobody else. See the
+//        refusals and refusalLog blocks below.
 //        The same version also carries the owner chat's gate: one message per
 //        turn until the owner opens it from that chat's header. One document
 //        per member at ownerGate/<uid> says locked or not and which turn it
@@ -1470,6 +1480,54 @@ service cloud.firestore {
       allow update, delete: if isOwner();
     }
 
+    /* ---- a refused message, told to the room ------------------------------
+     * When a send is refused because the message carries an entry from the
+     * owner's list, the site drops a card into the room. This document is the
+     * whole record of that, and it is one field: a time. No uid, no author, no
+     * words - so the card cannot name anybody even to somebody reading the
+     * database, and a member cannot use this door to put text into the room.
+     * The id is the minute, so a burst of refusals is one card a minute; that
+     * is also why the document is create-only.
+     * The words on the card are not stored here at all: every client draws
+     * them from settings/greeting, which only the owner writes.
+     */
+    match /refusals/{id} {
+      allow read: if member();
+      allow create: if signedIn()
+        && id.matches('^[0-9]{8,13}$')
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at is int
+        && request.resource.data.at > 0;
+      allow update, delete: if isOwner();
+    }
+
+    /* ---- the owner's log of the same refusals -----------------------------
+     * The card above names nobody, so it cannot also be the record of who was
+     * refused. This one is that record: the member, the entry that matched,
+     * the message, and the time. Only the owner reads it, only the member it
+     * belongs to writes it, and nobody may change or delete one - a log that
+     * its subject can edit is not a log.
+     * The id is '<uid>-<minute>', so one member's refusals in one minute are
+     * one row: the database refuses the second create, and a person typing the
+     * same word over and over costs one write a minute, not one a message.
+     */
+    match /refusalLog/{id} {
+      allow read: if isOwner();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'entry', 'text', 'at',
+             'where', 'roomId', 'convId', 'notice'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name == myName()
+        && request.resource.data.entry is string
+        && request.resource.data.entry.size() <= 200
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 4000
+        && request.resource.data.at is int
+        && request.resource.data.at > 0;
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+
     /* ---- removed accounts (V15) ------------------------------------------
      * One tombstone per account the owner removed. It is what makes a removal
      * stick: the account document is deleted in the same batch, and both the
@@ -2064,6 +2122,18 @@ service cloud.firestore {
                              request.resource.data.get('reactions', {})))
         );
         allow delete: if signedIn() && inside() && (resource.data.uid == request.auth.uid || mine() || isOwner());
+      }
+
+      /* a refused message in this room is told to this room, on the same terms
+         as the public room's: one field, a time, and the id is the minute */
+      match /refusals/{id} {
+        allow read: if signedIn() && (inside() || isOwner());
+        allow create: if inside()
+          && id.matches('^[0-9]{8,13}$')
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at is int
+          && request.resource.data.at > 0;
+        allow update, delete: if mine();
       }
 
       // a message in this room that is not due yet: the words stay unreadable
