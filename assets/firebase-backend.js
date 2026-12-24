@@ -2263,6 +2263,19 @@
         perAr: cut(data.prices && data.prices.perAr, 40)
       },
       showOnUpgrade: !!(data && data.showOnUpgrade),
+      /* the three names as the owner spells them, and which of the three he
+         took off the upgrade screen. Both are words on a page: nothing in the
+         rules reads them, and the locks stay in flags and rows. */
+      names: {
+        free: cut(data.names && data.names.free, 24),
+        pro: cut(data.names && data.names.pro, 24),
+        max: cut(data.names && data.names.max, 24)
+      },
+      hidden: {
+        free: !!(data.hidden && data.hidden.free),
+        pro: !!(data.hidden && data.hidden.pro),
+        max: !!(data.hidden && data.hidden.max)
+      },
       updatedAt: Date.now(),
       by: self.session ? self.session.name : ''
     };
@@ -3540,7 +3553,12 @@
     var key = nameKey(name);
     return fs.getDoc(fs.doc(self.db, 'accounts', uid)).then(function (snap) {
       var colour = snap.exists() ? ((snap.data() || {}).colour || '') : '';
-      return self._deleteMyConversations(uid).then(function () {
+      /* V58 - removing an account takes the account, never the words. Every
+         message it sent stays exactly where it is, in the room and in every
+         private chat, and no conversation document is deleted: what is gone is
+         the profile, so the name has nothing left behind it. The page draws
+         that as «حساب محذوف» from one resolver, keyed by uid. */
+      return Promise.resolve().then(function () {
         /* the colour and the name are released, so both are available to the
            next person who signs up */
         return self.releaseColour(colour);
@@ -4595,6 +4613,64 @@
         var v = d.data() || {};
         return { id: d.id, author: v.author || '', text: v.text || '', media: v.media || null, at: v.at || 0, path: d.ref.path };
       }).sort(function (x, y) { return y.at - x.at; });
+    }).catch(function () { return []; });
+  };
+
+  /* Every burned copy the site keeps, live. The copy is written before anybody
+     opens the message, so the owner's System chat hears about it the moment it
+     exists - which is the only way a message that is meant to disappear can be
+     read by him at all. Owner only: the rules refuse the collection group to
+     everybody else. */
+  FirebaseBackend.prototype.watchBurned = function (cb) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) return function () {};
+    var unsub = fs.onSnapshot(fs.collectionGroup(this.db, 'burncopy'), function (snap) {
+      var list = snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return {
+          id: d.id, author: v.author || '', text: v.text || '',
+          media: v.media || null, at: v.at || 0, path: d.ref.path
+        };
+      }).sort(function (x, y) { return y.at - x.at; });
+      try { cb(list); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] burned copies', err); });
+    return this._track(unsub);
+  };
+
+  /* The owner's System chat, stored as data: one row per bubble or card, in
+     the order it happened. A card keeps what it was - its label, its words and
+     its buttons - so it is drawn again after a reload with the buttons working
+     rather than as a picture of itself. Owner only, and the rules say so. */
+  FirebaseBackend.prototype.appendSystemNode = function (node) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) return Promise.resolve(null);
+    var n = node || {};
+    var card = n.card ? JSON.parse(JSON.stringify(n.card)) : null;
+    return fs.addDoc(fs.collection(this.db, 'systemChat'), {
+      role: n.role === 'owner' ? 'owner' : 'site',
+      kind: n.kind === 'card' ? 'card' : 'bubble',
+      text: String(n.text || '').slice(0, 4000),
+      card: card,
+      at: Date.now(),
+      by: this.session.name
+    }).catch(function () { return null; });
+  };
+
+  /* the last rows, oldest first: the chat reads the way it happened */
+  FirebaseBackend.prototype.systemLog = function (limit) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) return Promise.resolve([]);
+    var n = Number(limit) > 0 ? Math.min(Number(limit), 300) : 200;
+    return fs.getDocs(fs.query(fs.collection(this.db, 'systemChat'),
+      fs.orderBy('at', 'desc'), fs.limit(n))).then(function (snap) {
+      return snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return {
+          role: v.role === 'owner' ? 'owner' : 'site',
+          kind: v.kind === 'card' ? 'card' : 'bubble',
+          text: v.text || '', card: v.card || null, at: Number(v.at) || 0
+        };
+      }).reverse();
     }).catch(function () { return []; });
   };
 

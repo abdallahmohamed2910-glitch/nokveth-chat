@@ -1194,7 +1194,10 @@
       return {
         features: c.rows.filter(function (r) { return !!r[tier] && !above(r); }).map(featureLabel),
         price: (c.prices && c.prices[tier]) || null,
-        per: tier === 'free' ? tr('forever', 'للأبد') : (c.prices ? (isAr() ? c.prices.perAr : c.prices.perEn) : null)
+        per: tier === 'free' ? tr('forever', 'للأبد') : (c.prices ? (isAr() ? c.prices.perAr : c.prices.perEn) : null),
+        /* the name he gave the plan, and whether he took it off the screen */
+        name: (c.names && c.names[tier]) || '',
+        hidden: !!(c.hidden && c.hidden[tier])
       };
     },
 
@@ -1213,6 +1216,11 @@
     },
 
     picture: function () { return state.data ? picture(state.data) : null; },
+
+    /* the table the site ships with, as rows: what a save starts from when the
+       owner has never saved one, so a price he sets is not written onto an
+       empty table with no features in it */
+    defaults: function () { return shippedRows(); },
     onCfg: function (fn) { if (typeof fn === 'function') state.cfgHooks.push(fn); },
     ready: function () { return !!state.data; },
     download: download

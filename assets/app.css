@@ -79,7 +79,6 @@
 /* one leftovers list, and it is the one that reads the accounts: dash.js draws
    its own «أسماء بلا حساب» from name claims and repaints it, so it is hidden by
    rule rather than by a DOM write that a repaint can undo */
-.dash .dash-orphans:not(#dashLeftovers){display:none!important}
 /* the reason line above the title on a player that could not start */
 .embed-quiet-why{font-size:12.5px;line-height:1.55;color:var(--text);max-width:34ch}
 /* the games modal on a short screen: wordle and crossword were clipped */
@@ -324,3 +323,63 @@ body.dash-open{padding:0;border:0;border-radius:0;background:var(--bg)}
 /* ---- the search runs on a press, so the press has to look like one ------ */
 .search-go{padding:5px 12px;border-radius:99px;border:1px solid var(--accent-line);background:transparent;color:var(--accent);font-size:12.5px;font-weight:600;flex:none}
 .search-go:disabled{opacity:.55;cursor:default}
+
+/* ---- the System chat: the owner's control surface ------------------------
+   The dashboard is gone. What it used to draw as a page is drawn here instead,
+   in the flow of one chat: a screen is a list of rows with buttons, a card is
+   what the site itself says, and everything reads the same variables as the
+   rest of the app so a theme change reaches it too. */
+.sys-composer{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;border-top:1px solid var(--line)}
+.sys-composer .input-wrap{flex:1;min-width:0}
+.sys-composer textarea{width:100%;resize:none;max-height:120px}
+.sys-me .msg-head{gap:6px}
+.sys-me .msg-head .name{font-size:11.5px;color:var(--text-2,var(--text))}
+.sys-say .bubble{background:var(--panel);border-color:var(--line)}
+.sys-card{max-width:min(620px,94%)}
+.sys-line{font-size:14.6px;line-height:1.65}
+.sys-body{margin-top:6px}
+.sys-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sys-btn{display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-decoration:none}
+.sys-btn:hover{background:var(--hover)}
+.sys-btn.small{padding:5px 9px;font-size:11.5px}
+.sys-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.sys-btn.danger{color:var(--accent);border-color:var(--accent-line)}
+.sys-btn.off{color:var(--text-2,var(--text));border-style:dashed}
+.sys-screen{margin:10px auto 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--elevated,var(--panel));max-width:min(680px,96%)}
+.sys-screen-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.sys-screen-head strong{font-size:15px}
+.sys-count{margin-inline-start:auto;font-size:11.5px;font-weight:600;color:var(--text-2,var(--text));background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:999px;padding:2px 8px}
+.sys-note{margin:0 0 8px;font-size:12.4px;line-height:1.6;color:var(--text-2,var(--text))}
+.sys-h4{margin:14px 0 6px;font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--text-2,var(--text))}
+.sys-text{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-size:13px;line-height:1.6}
+textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.sys-rows{display:flex;flex-direction:column;gap:6px}
+.sys-row{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:7px 9px;border:1px solid var(--line-soft,var(--line));border-radius:10px;background:var(--panel)}
+.sys-who{display:flex;flex-direction:column;gap:1px;min-width:0}
+.sys-who strong{font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sys-who em{font-style:normal;font-size:11px;color:var(--text-2,var(--text))}
+.sys-row-acts{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
+.sys-cmds{display:flex;flex-direction:column;gap:7px}
+.sys-cmd{display:flex;flex-direction:column;gap:2px}
+.sys-cmd code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--accent-soft);border-radius:6px;padding:2px 6px;align-self:flex-start}
+.sys-cmd span{font-size:12px;color:var(--text-2,var(--text))}
+.sys-nums{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sys-num{display:flex;flex-direction:column;gap:1px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.sys-num span{font-size:11px;color:var(--text-2,var(--text))}
+.sys-num strong{font-size:19px;font-weight:700}
+.sys-num em{font-style:normal;font-size:10.5px;color:var(--text-2,var(--text))}
+.sys-textcard{margin-bottom:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.sys-textcard.off{opacity:.62}
+.sys-textcard-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.sys-textcard-head strong{font-size:13.5px}
+.sys-price{font-size:13px;font-weight:700}
+.sys-price em{font-style:normal;font-size:10.5px;font-weight:600;color:var(--text-2,var(--text))}
+.sys-rec{margin:8px 0;padding:9px 11px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.sys-rec.bare{border:0;background:transparent;padding:0;margin:0}
+.sys-rec-head{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:6px}
+.sys-rec-head strong{font-size:12.6px}
+.sys-rec-head em{font-style:normal;font-size:11px;color:var(--text-2,var(--text))}
+.sys-rec audio{width:100%;height:34px}
+.sys-burn{margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent-line);font-size:13.6px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.sys-leftovers{margin-top:4px}
+@media (max-width:520px){.sys-nums{grid-template-columns:1fr}.sys-row{flex-direction:column;align-items:stretch}.sys-row-acts{justify-content:flex-start}}

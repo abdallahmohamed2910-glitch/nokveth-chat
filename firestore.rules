@@ -1331,8 +1331,12 @@ service cloud.firestore {
       allow read: if isOwner();
       allow delete: if isOwner();
       allow update: if false;
-      allow create: if signedIn()
-        && !isGuest()
+      /* V58 - a recording is the owner's alone, and so is the row about it.
+         Any signed-in member whose uid was in the row's members used to be able
+         to write one, because every participant recorded his own side. Nobody
+         but the owner records now, so the row is owner-only and a member who
+         edits his own client is refused here whatever his client says. */
+      allow create: if isOwner()
         && request.resource.data.by == request.auth.uid
         && request.resource.data.byName == myName()
         && request.resource.data.keys().hasOnly([
@@ -1345,9 +1349,11 @@ service cloud.firestore {
         && request.resource.data.kind in ['direct', 'room']
         && request.resource.data.members is list
         && request.resource.data.members.size() <= 12
-        /* the row says the writer was in that call: a row about other people,
-           written from outside it, is refused */
-        && request.auth.uid in request.resource.data.members
+        /* the membership clause is gone with the rule above it: the owner
+           records calls he is in and calls he listens to, and in the second
+           case he is not one of the members. With only him writing, the clause
+           would not have protected anybody - it would only have forced a false
+           members list onto the row. */
         && request.resource.data.names is list
         && request.resource.data.names.size() <= 12
         && request.resource.data.url is string
@@ -1535,6 +1541,29 @@ service cloud.firestore {
      * still holds for him. Only the owner reads them, and only the owner may
      * clear one (that is the "let this person back in" switch).
      */
+    /* ---- the owner's System chat ------------------------------------------
+     * One row per bubble or card: what he typed, and what the site said back.
+     * It is a conversation with the site, so it is kept - and it is his alone:
+     * nobody but the owner reads it, writes it or clears it. A card carries the
+     * data it was drawn from (label, words, buttons), never markup, so it is
+     * drawn again by the page rather than trusted as HTML.
+     */
+    match /systemChat/{rowId} {
+      allow read, delete: if isOwner();
+      allow update: if false;
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['role', 'kind', 'text', 'card', 'at', 'by'])
+        && request.resource.data.role in ['owner', 'site']
+        && request.resource.data.kind in ['bubble', 'card']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 4000
+        && request.resource.data.at is int
+        && request.resource.data.by == myName()
+        && (!('card' in request.resource.data)
+            || request.resource.data.card == null
+            || request.resource.data.card is map);
+    }
+
     match /removedAccounts/{uid} {
       allow read: if isOwner();
       allow create: if signedIn()

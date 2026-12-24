@@ -157,8 +157,6 @@
     burnDm: false,
     whisperCache: {},
     burnReveal: {},
-    adminCallsUnsub: null,
-    liveCalls: [],
     roomCall: null,
     roomCallUnsub: null,
     rooms: [],
@@ -184,19 +182,47 @@
   function escRe(str) { return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function initials(name) { return String(name || '?').trim().charAt(0).toUpperCase() || '?'; }
 
+  /* One answer for "who is this", and the uid decides it. A removed account
+     keeps every message it ever sent and loses only its name; the name goes
+     back into the pool and somebody new can take it, so a name alone can never
+     tell the two apart. Every surface that prints a person asks this one
+     function, so a screen nobody remembered cannot leak the old name. */
+  function goneLabel() {
+    var i18n = window.NokvethI18n;
+    if (i18n && i18n.t) {
+      var label = i18n.t('msg.deletedAccount');
+      if (label && label !== 'msg.deletedAccount') return label;
+    }
+    return T('حساب محذوف', 'Deleted Account');
+  }
+
+  function ownerUidOf() { return (state.backend && state.backend.ownerUid) || ''; }
+
+  function uidIsGone(uid) {
+    if (!uid || uid === ownerUidOf()) return false;
+    /* an empty list is a list that has not arrived, not a site with nobody on
+       it: while it is empty, nobody is called gone */
+    if (!state.accounts.length) return false;
+    return !state.accounts.some(function (a) { return a && a.uid === uid; });
+  }
+
   function accountGone(name) {
     if (!state.accounts.length) return false;
     return !state.accounts.some(function (a) { return same(a.name, name); });
   }
 
-  function authorLabel(name) {
-    /* the owner is never "gone": his account is the one that cannot leave */
-    return (isOwnerName(name) || !accountGone(name)) ? name
-      : (ar() ? 'حساب محذوف' : 'Deleted account');
+  /* uid first, the stored name second: a message that carries a uid is decided
+     by the account behind it; one that does not falls back to the name */
+  function displayName(uid, name) {
+    if (isOwnerName(name) || (uid && uid === ownerUidOf())) return name || '';
+    if (uid) return uidIsGone(uid) ? goneLabel() : (name || '');
+    return accountGone(name) ? goneLabel() : (name || '');
   }
 
-  function avatarTag(name) {
-    if (accountGone(name)) return '<span class="avatar gone" aria-hidden="true"></span>';
+  function authorLabel(name, uid) { return displayName(uid, name); }
+
+  function avatarTag(name, uid) {
+    if (uid ? uidIsGone(uid) : accountGone(name)) return '<span class="avatar gone" aria-hidden="true"></span>';
     var acct = state.accounts.filter(function (a) { return same(a.name, name); })[0];
     var photo = acct && acct.photoURL;
     if (photo) return '<span class="avatar has-photo"><img src="' + esc(photo) + '" alt=""></span>';
@@ -901,7 +927,6 @@
        is what decides if sound may start without a press */
     document.addEventListener('pointerdown', function () { state.touched = true; }, true);
     document.addEventListener('keydown', function () { state.touched = true; }, true);
-    $('#adminBtn').hidden = !state.me.admin;
     /* the owner never sees the delete button at all */
     $('#deleteAccountBtn').hidden = !!state.me.admin;
     /* the owner account is above the plans, and a guest has no plan of his own */
@@ -1003,124 +1028,6 @@
       });
       var no = $('#rnNo');
       if (no) no.focus();
-    });
-  }
-
-  /* the owner's leftovers: member rows whose account is gone. Only the owner
-     can read both collections, so this only ever renders for him. */
-  function paintDashLeftovers() {
-    var dash = document.getElementById('dash');
-    if (!dash || !state.me || !state.me.admin) return;
-    var old = document.getElementById('dashLeftovers');
-    if (old) old.remove();
-    var be = state.backend;
-    if (!be || !be.listMemberRows) return;
-    /* dash.js has its own «أسماء بلا حساب» section, which reads name claims and
-       therefore says «مفيش حاجة عالقة» while real leftovers sit beside it. It is
-       hidden by a stylesheet rule, not from here: hiding the node once lost the
-       race, because dash.js repaints and puts a fresh visible one back within
-       seconds. A rule cannot be repainted away. DEBT: when dash.js is restored,
-       its section becomes this one and the rule goes away. */
-    var body = dash.querySelector('#dash-body') || dash;
-    var sec = document.createElement('div');
-    sec.id = 'dashLeftovers';
-    sec.className = 'dash-orphans';
-    sec.innerHTML = '<h3 class="dash-h3">' + T('أسماء في قايمة الأعضاء وملهاش حساب', 'Member rows with no account') +
-      '</h3><div id="dashLeftoverBody" class="dash-loading">' + T('بيقرا…', 'Loading…') + '</div>';
-    body.appendChild(sec);
-    /* an empty or half-loaded account list would make every member look like an
-       orphan, and the button beside each name would remove a real person from
-       everyone else's list. Until the accounts are in, this shows the reading
-       state and refreshAccounts() paints it again when they arrive. */
-    if (!state.accountsLoaded || !(state.accounts || []).length) {
-      var waiting = document.getElementById('dashLeftoverBody');
-      if (waiting) {
-        waiting.className = 'dash-loading';
-        waiting.textContent = T('مستني قايمة الحسابات…', 'Waiting for the accounts…');
-      }
-      return;
-    }
-    be.listMemberRows().then(function (members) {
-      var have = {};
-      (state.accounts || []).forEach(function (a) { if (a && a.uid) have[a.uid] = true; });
-      var left = (members || []).filter(function (m) { return m && m.uid && !have[m.uid]; });
-      var box = document.getElementById('dashLeftoverBody');
-      if (!box) return;
-      if (!left.length) {
-        box.className = 'dash-note';
-        box.textContent = T('مفيش حاجة عالقة. كل اسم في القايمة وراه حساب.', 'Nothing is stuck. Every name has an account behind it.');
-        return;
-      }
-      box.className = '';
-      box.innerHTML = '<p class="dash-note">' +
-        T('الأسماء دي لسه بتظهر لكل الناس اللي مش المالك، وحسابها مش موجود. شيلها وهتختفي من عندهم.',
-          'These names still show for everyone who is not the owner, and their account is gone. Remove one and it leaves their lists.') + '</p>' +
-        left.map(function (m) {
-          return '<div class="hidden-row"><div class="hidden-head"><strong>' + esc(m.name || m.uid) + '</strong>' +
-            '<span class="muted">' + esc(m.uid) + '</span></div>' +
-            '<div class="dash-row-actions"><button type="button" class="dash-danger" data-drop-member="' + esc(m.uid) + '" data-name="' + esc(m.name || '') + '">' +
-            T('شيله', 'Remove') + '</button></div></div>';
-        }).join('');
-      box.querySelectorAll('[data-drop-member]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var uid = btn.getAttribute('data-drop-member');
-          var nm = btn.getAttribute('data-name') || uid;
-          btn.disabled = true;
-          askRemoveName(nm).then(function (go) {
-          if (!go) { btn.disabled = false; return; }
-          /* the list can be minutes old by the time he clicks, and this is the
-             one button here that removes a person from everyone's view. Read
-             the accounts again and refuse if that uid has one after all. */
-          be.listAccounts().then(function (list) {
-            var stillThere = (list || []).some(function (a) { return a && a.uid === uid; });
-            if (stillThere) {
-              toast(T('الاسم ده وراه حساب فعلاً، فمش هيتشال. القايمة اتحدّثت.',
-                'That name has an account behind it, so it is not being removed. The list is refreshed.'));
-              state.accounts = list || [];
-              state.accountsLoaded = true;
-              paintDashLeftovers();
-              return null;
-            }
-            return be.removeMemberRow(uid).then(function () {
-              toast(T('اتشال من قايمة الأعضاء.', 'Removed from the member list.'));
-              paintDashLeftovers();
-            });
-          }).catch(function (err) {
-            btn.disabled = false;
-            toast(friendlyError(err) || T('مش قادر أشيله.', 'Could not remove it.'));
-          });
-          });
-        });
-      });
-    }).catch(function () {
-      var box = document.getElementById('dashLeftoverBody');
-      if (box) { box.className = 'dash-note'; box.textContent = T('مش قادر أقرا القايمة.', 'Could not read the list.'); }
-    });
-  }
-
-  function wireDashboard() {
-    if (!window.NokvethDash || state.dashReady) return;
-    state.dashReady = true;
-    window.NokvethDash.init({
-      backend: state.backend,
-      getState: function () { return state; },
-      toast: toast,
-      openThread: function (convId, name) { openDM('', name || 'Private chat', { convId: convId, readOnly: true }); },
-      /* the dashboard keeps its own copy of the accounts, so a plan or guest
-         change that lands has to redraw the page: without this the row stayed
-         on «مجاني» and the owner pressed the button again and again */
-      refreshAccounts: function () {
-        var job = refreshAccounts();
-        function redraw() {
-          if (!state.dashOpen || !window.NokvethDash) return;
-          try { window.NokvethDash.open(); } catch (e) {}
-        }
-        if (job && job.then) return job.then(redraw, function (err) { redraw(); throw err; });
-        redraw();
-        return job;
-      },
-      scrollToMessage: scrollToMessage,
-      onClose: function () { state.dashOpen = false; renderMessages({ keepScroll: true }); }
     });
   }
 
@@ -1477,7 +1384,13 @@
     /* the tagline under a plan name is an English literal in PLANS; the
        dictionary knows it, so an Arabic page says it in Arabic */
     function taglineOf(text) { var LIT = window.NOKVETH_LITERALS || {}; return ar && LIT[text] ? LIT[text] : text; }
-    var cards = PLANS.map(function (p) {
+    /* a plan he took off this screen is not drawn on it; the locks it carries
+       are in flags and rows, so hiding the card locks nothing */
+    var cards = PLANS.filter(function (p) {
+      var ownHidden = (window.NokvethPlans && window.NokvethPlans.planFor)
+        ? window.NokvethPlans.planFor(p.id) : null;
+      return !(ownHidden && ownHidden.hidden);
+    }).map(function (p) {
       var current = p.id === mine;
       var own = (window.NokvethPlans && window.NokvethPlans.planFor) ? window.NokvethPlans.planFor(p.id) : null;
       var fromCfg = configFeatures(p.id, ar);
@@ -1503,7 +1416,7 @@
       }
       return '<article class="pcard' + (p.best ? ' best' : '') + (current ? ' current' : '') + '">' +
         (p.best ? '<span class="pcard-badge">' + L('Recommended', 'موصى به') + '</span>' : '') +
-        '<h4 class="pcard-name"' + (p.id === 'free' ? '' : ' data-no-i18n') + '>' + esc(p.name) + '</h4>' +
+        '<h4 class="pcard-name"' + (p.id === 'free' ? '' : ' data-no-i18n') + '>' + esc((own && own.name) || p.name) + '</h4>' +
         '<p class="pcard-tag">' + esc(taglineOf(p.tagline))+ '</p>' +
         '<div class="pcard-price"><strong>' + esc(price) + '</strong>' +
           '<span class="pcard-cur">' + L('EGP', 'جنيه') + '</span>' +
@@ -1843,7 +1756,7 @@
         renderPresence(state.online);
         renderMessages({ keepScroll: true });
         if (state.dm.open) renderDM();
-        paintAdminPanel();
+        sysAccountsChanged();
       });
     }
     if (!guest) {
@@ -1967,6 +1880,9 @@
      session state and show the sign-in screen again */
   function resetToAuth(message) {
     try { if (window.NokvethCalls) window.NokvethCalls.shutdown(); } catch (e) {}
+    /* the System chat belongs to one account: its transcript, its call cards
+       and its two listeners go with the session that opened them */
+    try { sysCleanup(); } catch (e) {}
     try { state.backend._stopRealtime(); } catch (e) {}
     if (window.NokvethPush) { try { window.NokvethPush.stop(); } catch (e) {} }
     try { state.backend.signOut(); } catch (e) {}
@@ -2034,7 +1950,7 @@
     if (state.accountsLive) {
       state.accountsLoaded = true;
       renderPresence(state.online);
-      if (document.getElementById('dashLeftovers')) paintDashLeftovers();
+      sysAccountsChanged();
       return Promise.resolve(state.accounts);
     }
     if (state.accountsJob) return state.accountsJob;
@@ -2044,7 +1960,7 @@
       renderPresence(state.online);
       /* the leftovers list is a difference against these accounts, so it is
          only ever painted from a list that has actually arrived */
-      if (document.getElementById('dashLeftovers')) paintDashLeftovers();
+      sysAccountsChanged();
       state.accountsJob = null;
       return state.accounts;
     }).catch(function (err) {
@@ -3259,9 +3175,9 @@
 
   function whisperLoading(msg, mine) {
     return '<article class="msg whisper' + (mine ? ' mine' : '') + '" data-id="' + esc(msg.id) + '">' +
-      avatarTag(msg.author) +
+      avatarTag(msg.author, msg.uid) +
       '<div class="msg-body">' +
-      '<div class="msg-head"><span class="name">' + esc(authorLabel(msg.author)) + '</span>' +
+      '<div class="msg-head"><span class="name">' + esc(authorLabel(msg.author, msg.uid)) + '</span>' +
       '<time>' + esc(formatTime(msg.createdAt)) + '</time></div>' +
       '<div class="bubble whisper-bubble"><div class="burn-note">Whisper</div></div>' +
       '</div></article>';
@@ -5046,7 +4962,7 @@
       '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
       '<div class="owner-intro-body">' +
       '<div class="ann-card-label">' + esc(T('إنذار', 'Warning')) + '</div>' +
-      '<div class="msg-text" dir="auto"><strong>' + esc(e.name || '—') + '</strong> ' +
+      '<div class="msg-text" dir="auto"><strong>' + esc(displayName(e.uid, e.name) || '—') + '</strong> ' +
       esc(T('خالف أمر', 'broke a rule')) + '</div>' +
       /* the message is what the card is about: it is the body, and it is what
          he reads first. The entry that tripped it sits under it in the small
@@ -5063,7 +4979,7 @@
      members to list and nobody to call - so they come off while System is open
      and go back exactly as they were when it closes. The ordinary private chat
      is untouched. */
-  var SYSTEM_HEAD = ['#dmBlock', '#dmMembersBtn', '#dmVideo', '#dmCall'];
+  var SYSTEM_HEAD = ['#dmBlock', '#dmMembersBtn', '#dmCall'];
 
   function systemHeader(on) {
     SYSTEM_HEAD.forEach(function (sel) {
@@ -5088,22 +5004,36 @@
     $('.chat').classList.add('dm-open');
     $('#dmName').textContent = 'System';
     systemHeader(true);
-    $('#dmSub').textContent = T('الرسايل المرفوضة — لك لوحدك', 'Refused messages — yours alone');
+    $('#dmSub').textContent = T('أوامرك وكروت الموقع — لك لوحدك', 'Your commands, and the site\u2019s cards — yours alone');
     var av = $('#dmAvatar');
     if (av) av.textContent = 'S';
     var list = $('#dmList');
-    if (list) list.innerHTML = '<div class="dm-empty">' + T('بنجيب السجل…', 'Loading the log…') + '</div>';
+    if (list) list.innerHTML = '<div id="sysRefusals"><div class="dm-empty">' + T('بنجيب السجل…', 'Loading the log…') + '</div></div><div id="sysTalk"></div>';
     var composer = $('#dmComposer');
     if (composer) composer.hidden = true;
+    var sysc = $('#sysComposer');
+    if (sysc) sysc.hidden = false;
     var gate = $('#dmGateNote');
     if (gate) gate.hidden = true;
+    /* the chat is a chat: it comes back with its history, drawn again from
+       the data each row kept, so a card's buttons still work after a reload */
+    var history = state.backend.systemLog ? state.backend.systemLog(200) : Promise.resolve([]);
+    Promise.resolve(history).then(function (rows) {
+      if (!state.system) return;
+      SYS.log = (rows || []).map(function (n) { return { html: sysNodeHtml(n), node: n }; });
+      SYS.screen = -1;
+      sysPaint();
+      sysStart();
+    }).catch(function () { sysStart(); });
     state.backend.listRefusalLog(100).then(function (rows) {
       if (!state.system || !list) return;
+      var host = document.getElementById('sysRefusals');
+      if (!host) return;
       var sorted = (rows || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
-      list.innerHTML = sorted.length
+      host.innerHTML = sorted.length
         ? sorted.map(systemCardHtml).join('')
         : '<div class="dm-empty">' + T('مفيش رسايل اترفضت لحد دلوقتي.', 'Nothing has been refused yet.') + '</div>';
-      list.querySelectorAll('[data-sys]').forEach(function (card) {
+      host.querySelectorAll('[data-sys]').forEach(function (card) {
         card.addEventListener('click', function () { jumpToRefusal(card); });
         card.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); jumpToRefusal(card); } });
       });
@@ -5119,6 +5049,8 @@
     systemHeader(false);
     var composer = $('#dmComposer');
     if (composer) composer.hidden = false;
+    var sysc = $('#sysComposer');
+    if (sysc) sysc.hidden = true;
   }
 
   function jumpToRefusal(card) {
@@ -5174,6 +5106,1182 @@
       '<span><strong>System</strong>' +
       '<span class="dm-last">' + esc(T('الرسايل المرفوضة', 'Refused messages')) + '</span></span></li>';
     host.querySelector('[data-system]').addEventListener('click', openSystem);
+  }
+
+  /* ---------------- the System chat is the only control surface ----------------
+   * The owner dashboard is gone. Every control it carried is a command typed
+   * here, and answered in the same chat:
+   *   - what he writes is an ordinary bubble, like a private chat;
+   *   - what the site originates is a card: a small label, one line, a button.
+   * A command's effect is saved where the site always saved it - settings,
+   * accounts, the plans table - so nothing here is a second copy of the truth.
+   * The conversation itself is this session only: there is no collection the
+   * rules already allow that a member cannot read, and the rules stay at V58.
+   */
+  var SYS = {
+    log: [],          /* bubbles, cards and the open screen, in order */
+    screen: -1,       /* where the open screen sits in the log */
+    reopen: null,     /* what the open screen leaves behind when it closes */
+    plans: null,      /* settings/plans, as the commands read it */
+    admin: null,      /* settings/admin: the list and the blocked addresses */
+    seen: {},         /* calls this session has already announced */
+    callsUnsub: null,
+    burnUnsub: null,
+    hello: false
+  };
+
+  /* Arabic arrives with and without hamza, with tashkeel, with a ta marbuta or
+     a ha, and with a colon or a comma in the middle of a sentence. One folded
+     form is used for matching only; the words he typed are what get saved. */
+  function sysFold(text) {
+    var src = String(text == null ? '' : text);
+    var out = '', map = [], i, ch, folded, k;
+    var drop = '\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0653\u0654\u0655\u0670\u0640\u200B\u200C\u200D\u200E\u200F\uFEFF';
+    var punct = '\u060C\u061B:\u2018\u2019\u201C\u201D\u00AB\u00BB"';
+    for (i = 0; i < src.length; i++) {
+      ch = src.charAt(i);
+      if (drop.indexOf(ch) !== -1) continue;
+      if (ch === '\u0623' || ch === '\u0625' || ch === '\u0622') folded = '\u0627';
+      else if (ch === '\u0649') folded = '\u064A';
+      else if (ch === '\u0629') folded = '\u0647';
+      else if (ch === '\u0624') folded = '\u0648';
+      else if (ch === '\u0626') folded = '\u064A';
+      else if (punct.indexOf(ch) !== -1) folded = ' ';
+      else folded = ch;
+      if (/\s/.test(folded)) {
+        if (!out || out.charAt(out.length - 1) === ' ') continue;
+        folded = ' ';
+      }
+      folded = folded.toLowerCase();
+      for (k = 0; k < folded.length; k++) { out += folded.charAt(k); map.push(i); }
+    }
+    var a = 0, b = out.length;
+    while (a < b && out.charAt(a) === ' ') a++;
+    while (b > a && out.charAt(b - 1) === ' ') b--;
+    return { s: out.slice(a, b), map: map.slice(a, b), src: src };
+  }
+
+  function sysHas(f, phrase) { return f.s === phrase || f.s.indexOf(phrase + ' ') === 0; }
+
+  function sysRest(f, phrase) {
+    var i = phrase.length;
+    while (i < f.s.length && f.s.charAt(i) === ' ') i++;
+    var at = f.map[i];
+    return String(f.src.slice(at == null ? f.src.length : at)).trim();
+  }
+
+  function sysBox() { return document.getElementById('sysTalk'); }
+
+  function sysPaint() {
+    var box = sysBox();
+    if (!box) return;
+    box.innerHTML = SYS.log.map(function (n) { return n.html; }).join('');
+    var scroller = $('#dmMessages');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function sysMeHtml(text) {
+    return '<article class="msg mine sys-me"><div class="msg-body">' +
+      '<div class="msg-head"><span class="name">' + esc(state.me ? state.me.name : '') + '</span>' +
+      '<time>' + esc(formatTime(Date.now())) + '</time></div>' +
+      '<div class="bubble"><div class="msg-text" dir="auto">' + highlightMentions(text) + '</div></div>' +
+      '</div></article>';
+  }
+
+  function sysSayHtml(text) {
+    return '<article class="msg sys-say"><div class="msg-body">' +
+      '<div class="bubble"><div class="msg-text" dir="auto">' + highlightMentions(text) + '</div></div>' +
+      '</div></article>';
+  }
+
+  /* one shape for everything the site itself says: the announcement card's
+     frame, a small label, the line, then whatever buttons the card carries */
+  function sysCardHtml(label, text, body, acts, warn) {
+    return '<article class="owner-intro ann-card sys-card' + (warn ? ' ann-warn' : '') + '">' +
+      '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
+      '<div class="owner-intro-body">' +
+      (label ? '<div class="ann-card-label">' + esc(label) + '</div>' : '') +
+      (text ? '<div class="msg-text sys-line" dir="auto">' + highlightMentions(text) + '</div>' : '') +
+      (body ? '<div class="sys-body" dir="auto">' + body + '</div>' : '') +
+      (acts ? '<div class="sys-acts">' + acts + '</div>' : '') +
+      '<div class="owner-intro-who">Nokveth Chat</div>' +
+      '</div></article>';
+  }
+
+  function sysBtn(label, act, data, tone) {
+    var attrs = '';
+    if (data) Object.keys(data).forEach(function (k) {
+      if (data[k] == null) return;
+      attrs += ' data-' + k + '="' + esc(data[k]) + '"';
+    });
+    return '<button type="button" class="sys-btn' + (tone ? ' ' + tone : '') + '" data-sys-act="' + esc(act) + '"' + attrs + '>' + esc(label) + '</button>';
+  }
+
+  /* Every node is kept beside its markup, as the data it was drawn from - never
+     as HTML - so the chat survives a reload with its buttons still working.
+     The three builders below leave the node here and sysPush files it. */
+  var SYS_LAST = null;
+
+  function sysMe(text) {
+    SYS_LAST = { role: 'owner', kind: 'bubble', text: String(text == null ? '' : text) };
+    return sysMeHtml(text);
+  }
+
+  function sysSay(text) {
+    SYS_LAST = { role: 'site', kind: 'bubble', text: String(text == null ? '' : text) };
+    return sysSayHtml(text);
+  }
+
+  function sysCard(o) {
+    o = o || {};
+    var acts = o.acts || (o.buttons || []).map(function (b) { return sysBtn(b.label, b.act, b.data, b.tone); }).join('');
+    var body = o.body || (o.note ? '<div class="sys-note">' + esc(o.note) + '</div>' : '');
+    SYS_LAST = {
+      role: 'site', kind: 'card',
+      card: {
+        label: String(o.label || ''), text: String(o.text || ''), warn: !!o.warn,
+        note: String(o.note || ''), buttons: o.buttons || [],
+        view: o.view || 'plain', data: o.data || null
+      }
+    };
+    return sysCardHtml(o.label, o.text, body, acts, o.warn);
+  }
+
+  function sysPush(html) {
+    var node = SYS_LAST;
+    SYS_LAST = null;
+    SYS.log.push({ html: html, node: node });
+    if (node) sysSaveNode(node);
+    sysPaint();
+  }
+
+  function sysSaveNode(node) {
+    if (!state.backend || !state.backend.appendSystemNode) return;
+    try { state.backend.appendSystemNode(node).catch(function () {}); } catch (e) {}
+  }
+
+  /* the same node, drawn again: this is the whole point of storing data */
+  function sysNodeHtml(node) {
+    if (!node) return '';
+    if (node.role === 'owner') return sysMeHtml(node.text || '');
+    if (node.kind === 'bubble') return sysSayHtml(node.text || '');
+    var c = node.card || {};
+    var body = '';
+    if (c.view === 'numbers' && c.data) body = sysNumbersBody(c.data);
+    else if (c.view === 'commands') body = sysCommandsBody();
+    else if (c.view === 'burn' && c.data) body = sysBurnBody(c.data);
+    else if (c.view === 'rec' && c.data) body = sysRecBody(c.data);
+    else if (c.note) body = '<div class="sys-note">' + esc(c.note) + '</div>';
+    var acts = (c.buttons || []).map(function (b) { return sysBtn(b.label, b.act, b.data, b.tone); }).join('');
+    return sysCardHtml(c.label, c.text, body, acts, c.warn);
+  }
+
+  /* a screen is live state and is never stored. When it closes it leaves one
+     stored card behind - what it was and a button that opens it again - so a
+     reload lands on a card that still works instead of a dead panel. */
+  function sysScreen(html, reopen) {
+    if (SYS.screen >= 0) { SYS.log.splice(SYS.screen, 1); SYS.screen = -1; }
+    SYS.reopen = reopen || null;
+    SYS.log.push({ html: html, node: null });
+    SYS.screen = SYS.log.length - 1;
+    sysPaint();
+  }
+
+  function sysCloseScreen() {
+    if (SYS.screen < 0) return false;
+    SYS.log.splice(SYS.screen, 1);
+    SYS.screen = -1;
+    var reopen = SYS.reopen;
+    SYS.reopen = null;
+    sysPaint();
+    if (reopen) sysPush(sysCard(reopen));
+    return true;
+  }
+
+  function sysRow(left, right) {
+    return '<div class="sys-row"><span class="sys-who">' + left + '</span>' +
+      '<span class="sys-row-acts">' + right + '</span></div>';
+  }
+
+  var SYS_COMMANDS = [
+    ['القايمة', 'الكلمات والرموز الممنوعة، سطر سطر، تعدّلهم وتبعتهم'],
+    ['ضيف كلمة …  /  شيل كلمة …', 'تزوّد أو تشيل كلمة'],
+    ['ضيف رمز …  /  شيل رمز …', 'نفس الحاجة لرمز'],
+    ['الرسايل', 'كل نص في الموقع: ترحيب الروم، رسالة الرفض، كارت الإنذار'],
+    ['خلي رسالة الرفض: …', 'تعديل النص على طول'],
+    ['الأعضاء', 'كل حساب وأزراره: سويتشات، خطة، شيل'],
+    ['الخطط', 'Free و Pro و Pro Max: الاسم والسعر والإخفاء'],
+    ['خلي سعر pro بكذا 150', 'تعديل سعر خطة'],
+    ['الأرقام', 'الحسابات، الأونلاين، رسايل الروم'],
+    ['التسجيلات', 'تسجيلات المكالمات'],
+    ['باك اب', 'كل حاجة في أربع ملفات'],
+    ['الأوامر', 'القايمة دي'],
+    ['رجوع  /  الغاء', 'تقفل الشاشة المفتوحة']
+  ];
+
+  function sysCommandsBody() {
+    return '<div class="sys-cmds">' + SYS_COMMANDS.map(function (c) {
+      return '<div class="sys-cmd"><code>' + esc(c[0]) + '</code><span>' + esc(c[1]) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function sysCmdList() {
+    sysPush(sysCard({ label: T('الأوامر', 'Commands'), view: 'commands', body: sysCommandsBody() }));
+  }
+
+  /* ---- the list of refused words and symbols ---- */
+
+  function sysAdmin() {
+    if (SYS.admin) return Promise.resolve(SYS.admin);
+    return state.backend.getAdmin().then(function (a) {
+      SYS.admin = a || { blockedWords: [], blockedIps: [] };
+      return SYS.admin;
+    }, function () {
+      SYS.admin = { blockedWords: [], blockedIps: [] };
+      return SYS.admin;
+    });
+  }
+
+  function sysSaveWords(words) {
+    return sysAdmin().then(function (a) {
+      return state.backend.saveAdmin({ blockedWords: words, blockedIps: a.blockedIps || [] });
+    }).then(function (saved) { SYS.admin = saved || SYS.admin; });
+  }
+
+  function sysListScreen() {
+    sysAdmin().then(function (a) {
+      var words = (a.blockedWords || []).slice();
+      sysScreen('<section class="sys-screen">' +
+        '<header class="sys-screen-head"><strong>' + esc(T('القايمة', 'The list')) + '</strong>' +
+        '<span class="sys-count">' + esc(words.length) + '</span></header>' +
+        '<p class="sys-note">' + esc(T('سطر لكل كلمة أو رمز. عدّلهم وابعتهم، والحفظ بياخد التغيير على طول.',
+          'One entry per line. Edit them and send them back; saving takes effect at once.')) + '</p>' +
+        '<textarea id="sysListBox" class="sys-text" rows="14" spellcheck="false">' + esc(words.join('\n')) + '</textarea>' +
+        '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'list-save', null, 'primary') +
+        sysBtn(T('الغاء', 'Cancel'), 'back') + '</div>' +
+        '</section>', {
+          label: T('القايمة', 'The list'),
+          text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
+          buttons: [{ label: T('افتح', 'Open'), act: 'list-open' }]
+        });
+    });
+  }
+
+  function sysAddEntry(entry, add) {
+    var value = String(entry || '').trim();
+    if (!value) { sysPush(sysSay(T('محتاج الكلمة أو الرمز بعد الأمر.', 'The word or symbol has to come after the command.'))); return; }
+    sysAdmin().then(function (a) {
+      var words = (a.blockedWords || []).slice();
+      var folded = sysFold(value).s;
+      var at = -1;
+      words.forEach(function (w, i) { if (sysFold(w).s === folded) at = i; });
+      if (add && at >= 0) {
+        sysPush(sysSay(T('«' + value + '» موجودة في القايمة خلاص.', '“' + value + '” is already in the list.')));
+        return null;
+      }
+      if (!add && at < 0) {
+        sysPush(sysSay(T('«' + value + '» مش في القايمة.', '“' + value + '” is not in the list.')));
+        return null;
+      }
+      if (add) words.push(value); else words.splice(at, 1);
+      return sysSaveWords(words).then(function () {
+        sysPush(sysCard({
+          label: add ? T('اتضاف', 'Added') : T('اتشال', 'Removed'),
+          text: value,
+          body: '<div class="sys-note">' + esc(T('القايمة بقت ' + words.length + ' سطر.', 'The list is ' + words.length + ' entries now.')) + '</div>'
+        }));
+      });
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  /* ---- the four texts the site says ---- */
+
+  var SYS_TEXTS = [
+    { k: 'welcome', ar: 'ترحيب الروم', en: 'Room welcome', get: 'getWelcome', set: 'setWelcome', max: 600 },
+    { k: 'greeting', ar: 'رسالة أول حساب', en: 'First sign-up message', get: 'getGreeting', set: 'setGreeting', max: 400 },
+    { k: 'ownerChat', ar: 'كارت أول مرة في محادثتك', en: 'First-time card in your chat', get: 'getOwnerChat', set: 'setOwnerChat', max: 600 },
+    { k: 'warning', ar: 'رسالة الرفض (كارت الإنذار)', en: 'Refusal card', get: 'getWarning', set: 'setWarning', max: 400 }
+  ];
+
+  function sysTextDef(k) {
+    return SYS_TEXTS.filter(function (t) { return t.k === k; })[0] || null;
+  }
+
+  function sysLoadTexts() {
+    return Promise.all(SYS_TEXTS.map(function (t) {
+      var fn = state.backend[t.get];
+      if (!fn) return Promise.resolve('');
+      return fn.call(state.backend).then(function (v) { return String(v || ''); }, function () { return ''; });
+    }));
+  }
+
+  function sysTextsScreen() {
+    sysLoadTexts().then(function (values) {
+      var cards = SYS_TEXTS.map(function (t, i) {
+        var v = values[i];
+        var first = String(v || '').split('\n')[0];
+        return '<div class="sys-textcard">' +
+          '<div class="sys-textcard-head"><strong>' + esc(T(t.ar, t.en)) + '</strong>' +
+          sysBtn(T('تعديل', 'Edit'), 'text-edit', { k: t.k }, 'small') + '</div>' +
+          '<p class="sys-line">' + (v ? esc(first) : '<span class="muted">' + esc(T('فاضي', 'Empty')) + '</span>') + '</p>' +
+          '</div>';
+      }).join('');
+      sysScreen('<section class="sys-screen">' +
+        '<header class="sys-screen-head"><strong>' + esc(T('الرسايل', 'The words')) + '</strong></header>' +
+        '<p class="sys-note">' + esc(T('كل نص في الموقع، من هنا. اللي تسيبه فاضي معناه إن الموقع بيستخدم كلامه هو.',
+          'Every text the site says, from here. An empty one means the site uses its own words.')) + '</p>' +
+        cards + '</section>', {
+          label: T('الرسايل', 'The words'),
+          text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
+          buttons: [{ label: T('افتح', 'Open'), act: 'texts-open' }]
+        });
+    });
+  }
+
+  function sysTextEdit(k) {
+    var def = sysTextDef(k);
+    if (!def) return;
+    var fn = state.backend[def.get];
+    Promise.resolve(fn ? fn.call(state.backend) : '').then(function (v) {
+      var value = String(v || '');
+      sysScreen('<section class="sys-screen">' +
+        '<header class="sys-screen-head"><strong>' + esc(T(def.ar, def.en)) + '</strong></header>' +
+        '<textarea id="sysTextBox" class="sys-text" rows="7" maxlength="' + def.max + '" spellcheck="false">' + esc(value) + '</textarea>' +
+        '<p class="sys-note">' + esc(T('سيب «[الاسم]» زي ما هي في رسالة الترحيب — بتتبدل باسم الشخص.',
+          'Leave «[الاسم]» where it is in the welcome - it becomes the person’s name.')) + '</p>' +
+        '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'text-save', { k: def.k }, 'primary') +
+        sysBtn(T('الغاء', 'Cancel'), 'back') + '</div>' +
+        '</section>', {
+          label: T(def.ar, def.en),
+          text: T('الشاشة اتقفلت.', 'The screen closed.'),
+          buttons: [{ label: T('الرسايل', 'The words'), act: 'texts-open' }]
+        });
+    });
+  }
+
+  function sysTextSave(k) {
+    var def = sysTextDef(k);
+    var box = document.getElementById('sysTextBox');
+    if (!def || !box) return;
+    var text = String(box.value || '').trim();
+    if (text.length > def.max) {
+      sysPush(sysCard({ label: T('طويل', 'Too long'), text: T('الحد ' + def.max + ' حرف.', def.max + ' characters at most.'), warn: true }));
+      return;
+    }
+    var fn = state.backend[def.set];
+    if (!fn) { sysPush(sysSay(T('مش قادر أحفظ ده دلوقتي.', 'That cannot be saved just now.'))); return; }
+    Promise.resolve(fn.call(state.backend, text)).then(function () {
+      sysCloseScreen();
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T(def.ar, def.en) + ' — ' + (text ? T('بقى كلامك', 'your words now') : T('رجع لكلام الموقع', 'back to the site’s words')) }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  /* ---- the numbers, and the backup ---- */
+
+  function sysNumbersBody(n) {
+    n = n || {};
+    function cell(label, value, note) {
+      return '<div class="sys-num"><span>' + esc(label) + '</span><strong>' + esc(value == null ? '—' : value) + '</strong><em>' + esc(note) + '</em></div>';
+    }
+    return '<div class="sys-nums">' +
+      cell(T('الحسابات', 'Accounts'), n.accounts, T('في الروم', 'in the room')) +
+      cell(T('أونلاين', 'Online now'), n.online, T('فاتح دلوقتي', 'app open now')) +
+      cell(T('رسايل الروم', 'Room messages'), n.total, T('من الأول', 'all time')) +
+      cell(T('النهارده', 'Today'), n.today, T('من نص الليل', 'since midnight')) +
+      '</div>';
+  }
+
+  function sysNumbers() {
+    var accounts = (state.accounts || []).length;
+    var online = (state.online || []).length;
+    var job = state.backend.roomNumbers ? state.backend.roomNumbers() : Promise.resolve({ total: null, today: null });
+    Promise.resolve(job).then(function (n) {
+      var nums = n || {};
+      var data = { accounts: accounts, online: online, total: nums.total == null ? null : nums.total, today: nums.today == null ? null : nums.today };
+      sysPush(sysCard({
+        label: T('الأرقام', 'The numbers'),
+        view: 'numbers', data: data, body: sysNumbersBody(data)
+      }));
+    });
+  }
+
+  function sysBackup() {
+    if (!state.backend.exportAll) { sysPush(sysSay(T('التصدير مش متاح دلوقتي.', 'The export is not available just now.'))); return; }
+    var card = sysCard({ label: T('باك اب', 'Backup'), text: T('بجمع الملفات…', 'Collecting the files…') });
+    sysPush(card);
+    state.backend.exportAll().then(function (out) {
+      var day = new Date().toISOString().slice(0, 10);
+      var parts = ['room', 'privateChats', 'whispers', 'admin'].filter(function (k) { return out && out[k]; });
+      parts.forEach(function (k, i) {
+        setTimeout(function () {
+          try {
+            var blob = new Blob([JSON.stringify(out[k], null, 2)], { type: 'application/json' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'nokveth-' + k + '-' + day + '.json';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          } catch (e) {}
+        }, 400 * i);
+      });
+      sysPush(sysCard({
+        label: T('باك اب', 'Backup'),
+        text: T('نزلت ' + parts.length + ' ملفات على الجهاز.', parts.length + ' files are on this device now.'),
+        body: '<div class="sys-note">' + esc(T('فيهم كل رسالة خاصة وكل همسة وكل رسالة محروقة، نص صريح. خليهم في حتة إنت بس اللي تقدر تفتحها.',
+          'They hold every private message, every whisper and every burned message in plain text. Keep them somewhere only you can open.')) + '</div>'
+      }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('التصدير ماشتغلش.', 'The export did not run.'), warn: true }));
+    });
+  }
+
+  /* ---- the accounts, one row each ---- */
+
+  function sysAccounts() {
+    var list = (state.accounts || []).filter(function (a) { return a && !a.admin; });
+    return list.slice().sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+  }
+
+  function sysTierLabel(tier) {
+    return tier === 'max' ? 'Pro Max' : tier === 'pro' ? 'Pro' : 'Free';
+  }
+
+  function sysFeatureRows() {
+    var rows = (SYS.plans && Array.isArray(SYS.plans.rows) && SYS.plans.rows.length) ? SYS.plans.rows : null;
+    if (!rows && window.NokvethPlans && window.NokvethPlans.permList) {
+      var listed = window.NokvethPlans.permList() || [];
+      rows = listed.map(function (r) {
+        return { k: r.k, ar: r.ar, en: r.en, free: r.plan === 'free', pro: r.plan === 'pro' || r.plan === 'free', max: true };
+      });
+    }
+    if (!rows || !rows.length) {
+      rows = [
+        { k: 'chat', ar: 'دخول الروم الجماعي', en: 'Chat', free: 1, pro: 1, max: 1 },
+        { k: 'voiceNotes', ar: 'الرسائل الصوتية', en: 'Voice notes', free: 1, pro: 1, max: 1 },
+        { k: 'stickers', ar: 'الملصقات', en: 'Stickers', free: 1, pro: 1, max: 1 },
+        { k: 'images', ar: 'الصور والمرفقات', en: 'Pictures', free: 1, pro: 1, max: 1 },
+        { k: 'videos', ar: 'إرسال الفيديو', en: 'Video', free: 1, pro: 1, max: 1 },
+        { k: 'reply', ar: 'الردود على الرسائل', en: 'Reply', free: 1, pro: 1, max: 1 },
+        { k: 'reactions', ar: 'التفاعلات', en: 'Reactions', free: 1, pro: 1, max: 1 },
+        { k: 'calls', ar: 'المكالمات', en: 'Calls', free: 0, pro: 0, max: 1 },
+        { k: 'private', ar: 'مراسلة شخص لشخص', en: 'Private chat', free: 0, pro: 1, max: 1 },
+        { k: 'whisper', ar: 'الهمسات', en: 'Whisper', free: 0, pro: 1, max: 1 },
+        { k: 'burn', ar: 'الرسائل اللي تختفي', en: 'Burning messages', free: 0, pro: 1, max: 1 },
+        { k: 'contactOwner', ar: 'مراسلة المالك', en: 'Contact the owner', free: 1, pro: 1, max: 1 },
+        { k: 'pro', ar: 'إنشاء وإدارة رومات', en: 'Rooms (Pro)', free: 0, pro: 0, max: 1 }
+      ];
+    }
+    return rows.filter(function (r) { return r && r.k; }).map(function (r) {
+      return { k: String(r.k), ar: r.ar || r.en || String(r.k), en: r.en || r.ar || String(r.k), free: !!r.free, pro: !!r.pro, max: !!r.max };
+    });
+  }
+
+  function sysPermOn(acc, key) {
+    var stored = (acc && acc.perms) || {};
+    if (typeof stored[key] === 'boolean') return stored[key];
+    var tier = acc && (acc.tier === 'pro' || acc.tier === 'max') ? acc.tier : 'free';
+    var row = sysFeatureRows().filter(function (r) { return r.k === key; })[0];
+    if (row) return !!row[tier];
+    return true;
+  }
+
+  function sysMemberLine(acc) {
+    var bits = [sysTierLabel(acc.tier)];
+    if (acc.guest) bits.push(T('ضيف', 'guest'));
+    return bits.join(' · ');
+  }
+
+  function sysMembersScreen() {
+    var rows = sysAccounts();
+    var body = rows.length ? rows.map(function (acc) {
+      var acts = sysBtn(T('سويتشات', 'Switches'), 'mem-switches', { uid: acc.uid }, 'small') +
+        sysBtn(sysTierLabel(acc.tier), 'mem-plan', { uid: acc.uid }, 'small') +
+        sysBtn(T('شيل', 'Remove'), 'mem-remove', { uid: acc.uid }, 'small danger');
+      return sysRow('<strong>' + esc(acc.name) + '</strong><em>' + esc(sysMemberLine(acc)) + '</em>', acts);
+    }).join('') : '<p class="sys-note">' + esc(T('مفيش حسابات غير حسابك.', 'No accounts but yours.')) + '</p>';
+
+    var leftovers = document.getElementById('sysLeftovers');
+    sysScreen('<section class="sys-screen">' +
+      '<header class="sys-screen-head"><strong>' + esc(T('الأعضاء', 'Members')) + '</strong>' +
+      '<span class="sys-count">' + esc(rows.length) + '</span></header>' +
+      '<p class="sys-note">' + esc(T('السويتشات بتقفل ميزة على الحساب ده لوحده. الخطة بتغيّر الباقة. و«شيل» بيطلع الحساب من الموقع.',
+        'The switches turn one feature off for this one account. The plan changes the tier. Remove takes the account off the site.')) + '</p>' +
+      '<div class="sys-rows">' + body + '</div>' +
+      '<div class="sys-leftovers" id="sysLeftovers"></div>' +
+      '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'back') + '</div>' +
+      '</section>', {
+        label: T('الأعضاء', 'Members'),
+        text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
+        buttons: [{ label: T('افتح', 'Open'), act: 'mem-list' }]
+      });
+    sysPaintLeftovers();
+  }
+
+  /* member rows whose account is gone: they still show for everybody who is
+     not the owner, and only he can read both lists and drop one */
+  function sysPaintLeftovers() {
+    var host = document.getElementById('sysLeftovers');
+    if (!host || !state.backend.listMemberRows) return;
+    if (!state.accountsLoaded || !(state.accounts || []).length) return;
+    state.backend.listMemberRows().then(function (members) {
+      var box = document.getElementById('sysLeftovers');
+      if (!box) return;
+      var have = {};
+      (state.accounts || []).forEach(function (a) { if (a && a.uid) have[a.uid] = true; });
+      var left = (members || []).filter(function (m) { return m && m.uid && !have[m.uid]; });
+      if (!left.length) { box.innerHTML = ''; return; }
+      box.innerHTML = '<h4 class="sys-h4">' + esc(T('أسماء في القايمة وملهاش حساب', 'Names with no account')) + '</h4>' +
+        left.map(function (m) {
+          return sysRow('<strong>' + esc(m.name || m.uid) + '</strong><em>' + esc(T('مش في الحسابات', 'no account behind it')) + '</em>',
+            sysBtn(T('شيله', 'Remove'), 'mem-drop', { uid: m.uid, name: m.name || '' }, 'small danger'));
+        }).join('');
+    }).catch(function () {});
+  }
+
+  function sysMemberSwitches(uid) {
+    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+    if (!acc) { sysPush(sysSay(T('الحساب ده مش موجود دلوقتي.', 'That account is not here right now.'))); return; }
+    var rows = sysFeatureRows().map(function (f) {
+      var on = sysPermOn(acc, f.k);
+      return sysRow('<strong>' + esc(T(f.ar, f.en)) + '</strong>',
+        sysBtn(on ? T('شغال', 'On') : T('مقفول', 'Off'), 'feat-toggle', { uid: uid, k: f.k }, 'small' + (on ? '' : ' off')));
+    }).join('');
+    sysScreen('<section class="sys-screen">' +
+      '<header class="sys-screen-head"><strong>' + esc(acc.name) + '</strong>' +
+      '<span class="sys-count">' + esc(sysTierLabel(acc.tier)) + '</span></header>' +
+      '<p class="sys-note">' + esc(T('كل سويتش هنا بيغلب الخطة للحساب ده لوحده. والقواعد بتقراه على طول.',
+        'Each switch here overrides the plan for this one account, and the rules read it at once.')) + '</p>' +
+      '<div class="sys-rows">' + rows + '</div>' +
+      '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'mem-list') + '</div>' +
+      '</section>', {
+        label: T('سويتشات', 'Switches'),
+        text: esc(acc.name),
+        buttons: [{ label: T('الأعضاء', 'Members'), act: 'mem-list' }]
+      });
+  }
+
+  function sysFeatureToggle(uid, key) {
+    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+    if (!acc) return;
+    var on = !sysPermOn(acc, key);
+    state.backend.setPermission(uid, key, on).then(function () {
+      var row = sysFeatureRows().filter(function (r) { return r.k === key; })[0];
+      var label = row ? T(row.ar, row.en) : key;
+      acc.perms = acc.perms || {};
+      acc.perms[key] = on;
+      sysMemberSwitches(uid);
+      sysPush(sysSay(T('«' + label + '» بقت ' + (on ? 'شغالة' : 'مقفولة') + ' لـ ' + acc.name + '.',
+        '“' + label + '” is now ' + (on ? 'on' : 'off') + ' for ' + acc.name + '.')));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysMemberPlan(uid) {
+    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+    if (!acc) return;
+    var next = acc.tier === 'free' ? 'pro' : acc.tier === 'pro' ? 'max' : 'free';
+    state.backend.setTier(uid, next).then(function () {
+      acc.tier = next;
+      sysMembersScreen();
+      sysPush(sysSay(T('خطة ' + acc.name + ' بقت ' + sysTierLabel(next) + '.', acc.name + ' is on ' + sysTierLabel(next) + ' now.')));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysMemberRemoveAsk(uid) {
+    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+    if (!acc) return;
+    sysPush(sysCard({
+      label: T('متأكد؟', 'Are you sure?'),
+      text: acc.name,
+      warn: true,
+      body: '<div class="sys-note">' + esc(T('رسايله في الروم وفي الشاتات الخاصة بتفضل زي ما هي، ومش بتتمسح. اللي بيتمسح هو الحساب، واسمه بيبقى «حساب محذوف» في كل حتة. والاسم واللون بيرجعوا للناس.',
+        'His messages stay exactly as they are, in the room and in every private chat - nothing is deleted. What goes is the account, and his name becomes «Deleted Account» everywhere. The name and the colour go back into the pool.')) + '</div>',
+      buttons: [{ label: T('اشيله', 'Remove'), act: 'mem-remove-yes', data: { uid: uid }, tone: 'danger' },
+        { label: T('الغاء', 'Cancel'), act: 'mem-remove-no' }]
+    }));
+  }
+
+  function sysMemberRemove(uid) {
+    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+    if (!acc) return;
+    state.backend.ownerRemoveAccount(uid, acc.name).then(function () {
+      var gone = acc.name;
+      state.accounts = (state.accounts || []).filter(function (a) { return a && a.uid !== uid; });
+      sysMembersScreen();
+      sysPush(sysCard({ label: T('اتشال', 'Removed'), text: gone }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysDropMemberRow(uid, name) {
+    askRemoveName(name || uid).then(function (go) {
+      if (!go) return null;
+      return state.backend.removeMemberRow(uid).then(function () {
+        sysPush(sysCard({ label: T('اتشال', 'Removed'), text: name || uid }));
+      });
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  /* ---- the plans ---- */
+
+  function sysPlansLoad() {
+    if (SYS.plans) return Promise.resolve(SYS.plans);
+    if (!state.backend.getPlans) { SYS.plans = {}; return Promise.resolve(SYS.plans); }
+    return state.backend.getPlans().then(function (doc) {
+      SYS.plans = doc || {};
+      return SYS.plans;
+    }, function () { SYS.plans = {}; return SYS.plans; });
+  }
+
+  function sysPlanName(tier) {
+    var names = (SYS.plans && SYS.plans.names) || {};
+    if (names[tier]) return String(names[tier]);
+    return sysTierLabel(tier);
+  }
+
+  function sysPlanPrice(tier) {
+    var prices = (SYS.plans && SYS.plans.prices) || {};
+    var v = prices[tier];
+    return (v == null || v === '') ? '—' : String(v);
+  }
+
+  function sysPlansSave(patch) {
+    var base = SYS.plans || {};
+    var prices = base.prices || {};
+    var names = base.names || {};
+    var hidden = base.hidden || {};
+    var rows = (Array.isArray(base.rows) && base.rows.length) ? base.rows
+      : (window.NokvethPlans && window.NokvethPlans.defaults ? window.NokvethPlans.defaults() : []);
+    var data = {
+      rows: rows,
+      prices: {
+        free: prices.free == null ? '' : String(prices.free),
+        pro: prices.pro == null ? '' : String(prices.pro),
+        max: prices.max == null ? '' : String(prices.max),
+        perEn: prices.perEn || 'a year',
+        perAr: prices.perAr || 'في السنة'
+      },
+      showOnUpgrade: !!base.showOnUpgrade,
+      names: { free: names.free || '', pro: names.pro || '', max: names.max || '' },
+      hidden: { free: !!hidden.free, pro: !!hidden.pro, max: !!hidden.max }
+    };
+    if (patch) Object.keys(patch).forEach(function (k) { data[k] = patch[k]; });
+    return state.backend.savePlans(data).then(function () {
+      SYS.plans = {
+        rows: data.rows, prices: data.prices, showOnUpgrade: data.showOnUpgrade,
+        names: data.names, hidden: data.hidden
+      };
+      return SYS.plans;
+    });
+  }
+
+  function sysPlansScreen() {
+    sysPlansLoad().then(function () {
+      var tiers = ['free', 'pro', 'max'];
+      var cards = tiers.map(function (tier) {
+        var hidden = !!(SYS.plans && SYS.plans.hidden && SYS.plans.hidden[tier]);
+        return '<div class="sys-textcard' + (hidden ? ' off' : '') + '">' +
+          '<div class="sys-textcard-head"><strong>' + esc(sysPlanName(tier)) + '</strong>' +
+          '<span class="sys-price">' + esc(sysPlanPrice(tier)) + ' <em>EGP</em></span></div>' +
+          '<div class="sys-acts">' +
+          sysBtn(T('الاسم', 'Name'), 'plan-name', { tier: tier }, 'small') +
+          sysBtn(T('السعر', 'Price'), 'plan-price', { tier: tier }, 'small') +
+          sysBtn(hidden ? T('اظهر', 'Show') : T('اخفي', 'Hide'), 'plan-hide', { tier: tier }, 'small') +
+          '</div></div>';
+      }).join('');
+      var onScreen = !!(SYS.plans && SYS.plans.showOnUpgrade);
+      sysScreen('<section class="sys-screen">' +
+        '<header class="sys-screen-head"><strong>' + esc(T('الخطط', 'Plans')) + '</strong></header>' +
+        '<p class="sys-note">' + esc(T('السعر والاسم بيبانوا في شاشة «رقّي خطتك». الإخفاء بيشيل الخطة من الشاشة دي، ومش بيقفل حاجة لحد.',
+          'The price and the name show on the upgrade screen. Hiding takes that plan off that screen; it locks nothing for anybody.')) + '</p>' +
+        cards +
+        '<div class="sys-acts">' +
+        sysBtn(onScreen ? T('الجدول ظاهر في شاشة الترقية', 'The table is on the upgrade screen') : T('الجدول مش ظاهر — ظهره', 'The table is hidden - show it'),
+          'plan-show-table', null, onScreen ? 'small' : 'small primary') +
+        '</div>' +
+        '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'back') + '</div>' +
+        '</section>', {
+          label: T('الخطط', 'Plans'),
+          text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
+          buttons: [{ label: T('افتح', 'Open'), act: 'plan-list' }]
+        });
+    });
+  }
+
+  function sysPlanEdit(tier, field) {
+    var isName = field === 'name';
+    var current = isName ? sysPlanName(tier) : sysPlanPrice(tier);
+    if (current === '—') current = '';
+    sysScreen('<section class="sys-screen">' +
+      '<header class="sys-screen-head"><strong>' + esc(isName ? T('اسم الخطة', 'Plan name') : T('سعر الخطة', 'Plan price')) +
+      '</strong><span class="sys-count">' + esc(sysTierLabel(tier)) + '</span></header>' +
+      '<input id="sysPlanBox" class="sys-text" type="text" maxlength="' + (isName ? 24 : 9) + '" value="' + esc(current) + '"' +
+      (isName ? '' : ' inputmode="decimal"') + '>' +
+      '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'plan-save', { tier: tier, field: field }, 'primary') +
+      sysBtn(T('الغاء', 'Cancel'), 'plan-list') + '</div>' +
+      '</section>', {
+        label: T('الخطط', 'Plans'),
+        text: esc(sysTierLabel(tier)),
+        buttons: [{ label: T('الخطط', 'Plans'), act: 'plan-list' }]
+      });
+  }
+
+  function sysPlanSave(tier, field) {
+    var box = document.getElementById('sysPlanBox');
+    if (!box) return;
+    var value = String(box.value || '').trim();
+    var patch;
+    if (field === 'name') {
+      patch = { names: { free: '', pro: '', max: '' } };
+      var names = (SYS.plans && SYS.plans.names) || {};
+      patch.names = { free: names.free || '', pro: names.pro || '', max: names.max || '' };
+      patch.names[tier] = value.slice(0, 24);
+    } else {
+      var clean = value.replace(/[^\d.]/g, '').slice(0, 9);
+      var prices = (SYS.plans && SYS.plans.prices) || {};
+      patch = {
+        prices: {
+          free: prices.free == null ? '' : String(prices.free),
+          pro: prices.pro == null ? '' : String(prices.pro),
+          max: prices.max == null ? '' : String(prices.max),
+          perEn: prices.perEn || 'a year',
+          perAr: prices.perAr || 'في السنة'
+        }
+      };
+      patch.prices[tier] = clean;
+    }
+    sysPlansSave(patch).then(function () {
+      sysCloseScreen();
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: sysTierLabel(tier) + ' · ' + (field === 'name' ? sysPlanName(tier) : sysPlanPrice(tier) + ' EGP') }));
+      sysPlansScreen();
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysPlanHide(tier) {
+    var hidden = (SYS.plans && SYS.plans.hidden) || {};
+    var next = { free: !!hidden.free, pro: !!hidden.pro, max: !!hidden.max };
+    next[tier] = !next[tier];
+    sysPlansSave({ hidden: next }).then(function () {
+      sysPush(sysSay(next[tier] ? T(sysTierLabel(tier) + ' اتشالت من شاشة الترقية.', sysTierLabel(tier) + ' is off the upgrade screen.')
+        : T(sysTierLabel(tier) + ' رجعت لشاشة الترقية.', sysTierLabel(tier) + ' is back on the upgrade screen.')));
+      sysPlansScreen();
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysPlanTableToggle() {
+    var on = !(SYS.plans && SYS.plans.showOnUpgrade);
+    sysPlansSave({ showOnUpgrade: on }).then(function () {
+      sysPush(sysSay(on ? T('الجدول بقى ظاهر في شاشة «رقّي خطتك».', 'The table is on the upgrade screen now.')
+        : T('الجدول اتشال من شاشة الترقية، والشاشة رجعت للقايمة اللي في الكود.', 'The table is off the upgrade screen; the list in the code is back.')));
+      sysPlansScreen();
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  /* «خلي سعر pro بكذا 150» and «خلي سعر برو 150» are the same command */
+  function sysPriceCommand(text) {
+    var words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    var tier = '';
+    var amount = '';
+    words.forEach(function (w) {
+      var f = sysFold(w).s;
+      if (!tier && (f === 'free' || f === 'فري' || f === 'مجاني' || f === 'المجاني')) tier = 'free';
+      else if (!tier && (f === 'pro' || f === 'برو')) tier = 'pro';
+      else if (!tier && (f === 'max' || f === 'ماكس' || f === 'بروماكس' || f === 'pro max')) tier = 'max';
+      var n = w.replace(/[^\d.]/g, '');
+      if (n && /\d/.test(w)) amount = n.slice(0, 9);
+    });
+    if (!tier) { sysPush(sysSay(T('قول اسم الخطة: free أو pro أو max.', 'Name the plan: free, pro or max.'))); return; }
+    if (!amount) { sysPush(sysSay(T('قول السعر كام: «خلي سعر pro بكذا 150».', 'Give the price: «set pro to 150».'))); return; }
+    var prices = (SYS.plans && SYS.plans.prices) || {};
+    var next = {
+      free: prices.free == null ? '' : String(prices.free),
+      pro: prices.pro == null ? '' : String(prices.pro),
+      max: prices.max == null ? '' : String(prices.max),
+      perEn: prices.perEn || 'a year',
+      perAr: prices.perAr || 'في السنة'
+    };
+    next[tier] = amount;
+    sysPlansSave({ prices: next }).then(function () {
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: sysTierLabel(tier) + ' · ' + amount + ' EGP' }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  /* ---- the recordings ---- */
+
+  function sysRecRow(rec) {
+    var url = String(rec.url || '');
+    var ok = url.indexOf('https://res.cloudinary.com/') === 0;
+    var secs = Math.max(0, Math.round((Number(rec.duration) || 0) / 1000));
+    var len = Math.floor(secs / 60) + ':' + (secs % 60 < 10 ? '0' : '') + (secs % 60);
+    var names = (rec.names || []).filter(Boolean).join(' · ') || T('مكالمة', 'A call');
+    var download = ok ? url.replace('/upload/', '/upload/fl_attachment/') : '';
+    return '<div class="sys-rec">' +
+      '<div class="sys-rec-head"><strong>' + esc(names) + '</strong><em>' + esc(len) + '</em></div>' +
+      (ok ? '<audio controls preload="none" src="' + esc(url) + '"></audio>' : '<p class="sys-note">' + esc(T('الملف مش متاح.', 'The file is not available.')) + '</p>') +
+      '<div class="sys-acts">' +
+      (download ? '<a class="sys-btn small" href="' + esc(download) + '" target="_blank" rel="noopener">' + esc(T('نزّل', 'Download')) + '</a>' : '') +
+      sysBtn(T('امسح', 'Delete'), 'rec-del', { id: rec.id }, 'small danger') +
+      '</div></div>';
+  }
+
+  function sysRecBody(rec) {
+    return sysRecRow(rec).replace('class="sys-rec"', 'class="sys-rec bare"');
+  }
+
+  function sysRecordingsScreen() {
+    if (!state.backend.watchCallRecordings) {
+      sysPush(sysSay(T('قايمة التسجيلات مش متاحة دلوقتي.', 'The recordings list is not available just now.')));
+      return;
+    }
+    var settled = false, stop = null;
+    function finish() { if (settled) return true; settled = true; try { if (stop) stop(); } catch (e) {} return false; }
+    stop = state.backend.watchCallRecordings(function (list) {
+      if (finish()) return;
+      var rows = (list || []).filter(function (r) { return r && r.url; });
+      sysScreen('<section class="sys-screen">' +
+        '<header class="sys-screen-head"><strong>' + esc(T('التسجيلات', 'Recordings')) + '</strong>' +
+        '<span class="sys-count">' + esc(rows.length) + '</span></header>' +
+        '<p class="sys-note">' + esc(T('تسجيل المكالمات، لك لوحدك. كل مكالمة بتسجل من جهازك إنت، وصوت كل اللي فيها.',
+          'Call recordings, yours alone. Every call is recorded from your own device, with everybody in it.')) + '</p>' +
+        (rows.length ? rows.map(sysRecRow).join('') : '<p class="sys-note">' + esc(T('مفيش تسجيلات لسه.', 'Nothing recorded yet.')) + '</p>') +
+        '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'back') + '</div>' +
+        '</section>', {
+          label: T('التسجيلات', 'Recordings'),
+          text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
+          buttons: [{ label: T('افتح', 'Open'), act: 'rec-list' }]
+        });
+    }, function (err) {
+      if (finish()) return;
+      var code = String((err && err.code) || '') + ' ' + String((err && err.message) || '');
+      sysPush(sysCard({
+        label: T('مش قادر أقرا التسجيلات', 'The recordings cannot be read'),
+        text: /permission|insufficient/i.test(code)
+          ? T('قواعد فايرستور اللي بتسمح بالقايمة لسه متنشرة.', 'The Firestore rules that allow this list are not published yet.')
+          : T('القايمة مش راجعة دلوقتي.', 'The list did not come back just now.'),
+        warn: true
+      }));
+    });
+    setTimeout(function () { finish(); }, 9000);
+  }
+
+  /* ---- a call that opens, and a call that ends ---- */
+
+  function sysCallCard(call) {
+    var names = (call.names || []).filter(Boolean).join(' · ');
+    var where = call.kind === 'room'
+      ? T('مكالمة في الروم العام', 'A call in the public room')
+      : T('مكالمة بين اتنين', 'A call between two people');
+    sysPush(sysCard({
+      label: T('مكالمة شغالة', 'A call is running'),
+      text: where + (names ? ' · ' + names : ''),
+      acts: sysBtn(T('اسمع', 'Listen'), 'call-listen', { call: call.id }, 'primary')
+    }));
+  }
+
+  function sysRecordingCard(callId) {
+    if (!state.backend.watchCallRecordings) return;
+    var settled = false, stop = null;
+    function finish() { if (settled) return true; settled = true; try { if (stop) stop(); } catch (e) {} return false; }
+    stop = state.backend.watchCallRecordings(function (list) {
+      if (finish()) return;
+      var mine = (state.me && state.me.uid) || '';
+      var row = (list || []).filter(function (r) { return r && r.callId === callId && r.by === mine; })[0];
+      if (!row) {
+        sysPush(sysCard({
+          label: T('مكالمة خلصت', 'A call ended'),
+          text: T('مفيش تسجيل للمكالمة دي.', 'There is no recording for that call.'),
+          warn: true
+        }));
+        return;
+      }
+      var rec = {
+        id: String(row.id || ''), url: String(row.url || ''),
+        names: (row.names || []).filter(Boolean).join(' · '), duration: Number(row.duration) || 0
+      };
+      sysPush(sysCard({
+        label: T('مكالمة خلصت', 'A call ended'),
+        text: rec.names || T('مكالمة', 'A call'),
+        view: 'rec', data: rec, body: sysRecBody(rec)
+      }));
+    }, function () { finish(); });
+    setTimeout(function () { finish(); }, 9000);
+  }
+
+  function sysListen(callId) {
+    var seen = SYS.seen[callId];
+    if (!seen || !window.NokvethCalls) return;
+    try {
+      window.NokvethCalls.observe(callId, seen.members || [], seen.names || [], false, seen.kind);
+    } catch (e) {
+      sysPush(sysSay(T('مش قادر أفتح المكالمة دي.', 'That call could not be opened.')));
+    }
+  }
+
+  function sysWatchCalls() {
+    if (SYS.callsUnsub || !state.backend.watchActiveCalls) return;
+    if (!state.me || !(state.me.admin || isOwnerIdentity())) return;
+    SYS.callsUnsub = state.backend.watchActiveCalls(function (list) {
+      var live = {};
+      (list || []).forEach(function (call) {
+        if (!call || !call.id) return;
+        live[call.id] = true;
+        if (SYS.seen[call.id]) return;
+        SYS.seen[call.id] = { members: call.members || [], names: call.names || [], kind: call.kind, at: Date.now() };
+        sysCallCard(call);
+      });
+      Object.keys(SYS.seen).forEach(function (id) {
+        var seen = SYS.seen[id];
+        if (live[id] || seen.ended) return;
+        seen.ended = true;
+        setTimeout(function () { sysRecordingCard(id); }, 2500);
+      });
+    });
+  }
+
+  /* ---- every burned message the site keeps ---- */
+
+  function sysBurnPlace(path) {
+    var p = String(path || '');
+    if (p.indexOf('conversations/') === 0) return T('محادثة خاصة', 'a private chat');
+    if (p.indexOf('rooms/') === 0) {
+      var id = p.split('/')[1] || '';
+      var room = (state.rooms || []).filter(function (r) { return r && r.id === id; })[0];
+      return room && room.name ? T('روم: ' + room.name, 'room: ' + room.name) : T('روم خاص', 'a private room');
+    }
+    return T('الروم العام', 'the public room');
+  }
+
+  function sysBurnBody(b) {
+    return '<div class="sys-burn" dir="auto">' + (b && b.text ? highlightMentions(b.text) : esc(b && b.media ? '[' + b.media + ']' : '')) + '</div>';
+  }
+
+  function sysBurnCard(row) {
+    var who = displayName(row.uid || '', row.author || '') || T('حد', 'someone');
+    var data = {
+      author: who, text: String(row.text || ''),
+      media: row.media && row.media.kind ? String(row.media.kind) : '',
+      place: sysBurnPlace(row.path), at: Number(row.at) || 0
+    };
+    sysPush(sysCard({
+      label: T('رسالة محروقة', 'A burned message'),
+      text: data.author + ' · ' + data.place + ' · ' + formatTime(data.at),
+      view: 'burn', data: data, body: sysBurnBody(data)
+    }));
+  }
+
+  function sysWatchBurned() {
+    if (SYS.burnUnsub || !state.backend.watchBurned) return;
+    if (!state.me || !(state.me.admin || isOwnerIdentity())) return;
+    var first = true;
+    SYS.burnUnsub = state.backend.watchBurned(function (list) {
+      var rows = list || [];
+      if (first) { first = false; return; }   /* the list as it stands is history, not news */
+      rows.forEach(function (row) {
+        if (!row || SYS.seen['burn:' + row.id]) return;
+        SYS.seen['burn:' + row.id] = true;
+        sysBurnCard(row);
+      });
+    });
+  }
+
+  /* ---- one command in, one answer out ---- */
+
+  function sysTextCommand(kind, value) {
+    var map = {
+      'الرفض': 'warning', 'التحذير': 'warning', 'الترحيب': 'greeting',
+      'ترحيب الروم': 'welcome', 'كارت المحادثه': 'ownerChat'
+    };
+    var key = map[kind];
+    if (!key) { sysTextsScreen(); return; }
+    if (!value) { sysTextEdit(key); return; }
+    var def = sysTextDef(key);
+    var fn = state.backend[def.set];
+    if (!fn) return;
+    Promise.resolve(fn.call(state.backend, value)).then(function () {
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T(def.ar, def.en) }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysHandle(raw) {
+    var text = String(raw == null ? '' : raw).trim();
+    if (!text) return;
+    sysPush(sysMe(text));
+    var f = sysFold(text);
+
+    if (sysHas(f, 'الاوامر') || sysHas(f, 'اوامر')) { sysCmdList(); return; }
+    if (sysHas(f, 'القايمه')) { sysListScreen(); return; }
+    if (sysHas(f, 'ضيف كلمه') || sysHas(f, 'ضيف رمز')) { sysAddEntry(sysRest(f, sysHas(f, 'ضيف كلمه') ? 'ضيف كلمه' : 'ضيف رمز'), true); return; }
+    if (sysHas(f, 'شيل كلمه') || sysHas(f, 'شيل رمز')) { sysAddEntry(sysRest(f, sysHas(f, 'شيل كلمه') ? 'شيل كلمه' : 'شيل رمز'), false); return; }
+    if (sysHas(f, 'الرسايل')) { sysTextsScreen(); return; }
+    if (sysHas(f, 'خلي سعر')) { sysPriceCommand(sysRest(f, 'خلي سعر')); return; }
+    if (sysHas(f, 'خلي رساله')) {
+      var rest = sysRest(f, 'خلي رساله');
+      var parts = sysFold(rest);
+      var keys = ['الرفض', 'التحذير', 'الترحيب', 'ترحيب الروم', 'كارت المحادثه'];
+      var hit = '';
+      keys.forEach(function (k) { if (!hit && sysHas(parts, k)) hit = k; });
+      if (hit) sysTextCommand(hit, sysRest(parts, hit));
+      else sysTextsScreen();
+      return;
+    }
+    if (sysHas(f, 'الاعضاء')) { sysMembersScreen(); return; }
+    if (sysHas(f, 'الخطط')) { sysPlansScreen(); return; }
+    if (sysHas(f, 'الارقام') || sysHas(f, 'ارقام')) { sysNumbers(); return; }
+    if (sysHas(f, 'التسجيلات') || sysHas(f, 'تسجيلات')) { sysRecordingsScreen(); return; }
+    if (sysHas(f, 'باك اب') || sysHas(f, 'باكاب') || sysHas(f, 'نسخه احتياطيه')) { sysBackup(); return; }
+    if (sysHas(f, 'رجوع') || sysHas(f, 'الغاء') || sysHas(f, 'قفل')) {
+      if (!sysCloseScreen()) sysPush(sysSay(T('مفيش شاشة مفتوحة.', 'Nothing is open.')));
+      return;
+    }
+    sysPush(sysSay(T('مش فاهم الأمر ده. اكتب «الأوامر» وهتلاقي القايمة كلها.',
+      'That is not a command I know. Type «الأوامر» for the whole list.')));
+  }
+
+  /* ---- what the buttons do ---- */
+
+  function sysClick(ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sys-act]') : null;
+    if (!btn) return;
+    var act = btn.getAttribute('data-sys-act') || '';
+    var uid = btn.getAttribute('data-uid') || '';
+    var tier = btn.getAttribute('data-tier') || '';
+    ev.preventDefault();
+    if (act === 'cmds') { sysCmdList(); return; }
+    if (act === 'back') { sysCloseScreen(); return; }
+    if (act === 'list-save') {
+      var box = document.getElementById('sysListBox');
+      if (!box) return;
+      var words = String(box.value || '').split('\n').map(function (w) { return w.trim(); }).filter(Boolean);
+      sysSaveWords(words).then(function () {
+        sysCloseScreen();
+        sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T('القايمة بقت ' + words.length + ' سطر.', 'The list is ' + words.length + ' entries now.') }));
+      }).catch(function (err) {
+        sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+      });
+      return;
+    }
+    if (act === 'text-edit') { sysTextEdit(btn.getAttribute('data-k') || ''); return; }
+    if (act === 'text-save') { sysTextSave(btn.getAttribute('data-k') || ''); return; }
+    if (act === 'mem-list') { sysMembersScreen(); return; }
+    if (act === 'list-open') { sysListScreen(); return; }
+    if (act === 'texts-open') { sysTextsScreen(); return; }
+    if (act === 'rec-list') { sysRecordingsScreen(); return; }
+    if (act === 'mem-switches') { sysMemberSwitches(uid); return; }
+    if (act === 'feat-toggle') { sysFeatureToggle(uid, btn.getAttribute('data-k') || ''); return; }
+    if (act === 'mem-plan') { sysMemberPlan(uid); return; }
+    if (act === 'mem-remove') { sysMemberRemoveAsk(uid); return; }
+    if (act === 'mem-remove-yes') { sysMemberRemove(uid); return; }
+    if (act === 'mem-remove-no') { sysCloseScreen(); return; }
+    if (act === 'mem-drop') { sysDropMemberRow(uid, btn.getAttribute('data-name') || ''); return; }
+    if (act === 'plan-list') { sysPlansScreen(); return; }
+    if (act === 'plan-name') { sysPlanEdit(tier, 'name'); return; }
+    if (act === 'plan-price') { sysPlanEdit(tier, 'price'); return; }
+    if (act === 'plan-save') { sysPlanSave(tier, btn.getAttribute('data-field') || 'price'); return; }
+    if (act === 'plan-hide') { sysPlanHide(tier); return; }
+    if (act === 'plan-show-table') { sysPlanTableToggle(); return; }
+    if (act === 'call-listen') { sysListen(btn.getAttribute('data-call') || ''); return; }
+    if (act === 'rec-del') {
+      var id = btn.getAttribute('data-id') || '';
+      if (!id || !state.backend.deleteCallRecording) return;
+      state.backend.deleteCallRecording(id).then(function () {
+        sysPush(sysSay(T('التسجيل اتمسح من القايمة. الملف نفسه لسه في مكتبة الوسايط.',
+          'The row is gone from the list. The file itself is still in the media library.')));
+      }).catch(function (err) {
+        sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+      });
+      return;
+    }
+  }
+
+  /* the accounts list is live: while a screen that reads it is open, a change
+     from anywhere redraws it instead of leaving a stale row on the page */
+  function sysAccountsChanged() {
+    var screen = SYS.screen >= 0 ? SYS.log[SYS.screen] : null;
+    if (!screen) return;
+    if (document.getElementById('sysLeftovers')) { sysMembersScreen(); return; }
+    var toggle = document.querySelector('#sysTalk [data-sys-act="feat-toggle"]');
+    if (toggle) sysMemberSwitches(toggle.getAttribute('data-uid') || '');
+  }
+
+  function wireSystem() {
+    var list = $('#dmList');
+    if (list && !list.__nkWiredSys) {
+      list.__nkWiredSys = 1;
+      list.addEventListener('click', sysClick);
+    }
+    var form = $('#sysComposer');
+    var input = $('#sysInput');
+    if (form && !form.__nkWiredSys) {
+      form.__nkWiredSys = 1;
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (!input) return;
+        var text = input.value;
+        if (!String(text || '').trim()) return;
+        input.value = '';
+        sysHandle(text);
+      });
+    }
+    if (input && !input.__nkWiredSys) {
+      input.__nkWiredSys = 1;
+      input.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter' || ev.shiftKey) return;
+        ev.preventDefault();
+        if (form && form.requestSubmit) form.requestSubmit();
+        else if (form) form.dispatchEvent(new Event('submit', { cancelable: true }));
+      });
+    }
+  }
+
+  function sysStart() {
+    if (!state.me || !(state.me.admin || isOwnerIdentity())) return;
+    wireSystem();
+    if (!SYS.hello && !SYS.log.length) {
+      SYS.hello = true;
+      sysPush(sysCard({
+        label: 'System',
+        text: T('اكتب أمر هنا. «الأوامر» بتوريك كل اللي أقدر أعمله.', 'Type a command here. «الأوامر» lists everything I can do.'),
+        acts: sysBtn(T('الأوامر', 'Commands'), 'cmds')
+      }));
+    }
+    sysWatchCalls();
+    sysWatchBurned();
+  }
+
+  function sysCleanup() {
+    if (SYS.callsUnsub) { try { SYS.callsUnsub(); } catch (e) {} }
+    if (SYS.burnUnsub) { try { SYS.burnUnsub(); } catch (e) {} }
+    SYS.callsUnsub = null;
+    SYS.burnUnsub = null;
+    SYS.seen = {};
+    SYS.log = [];
+    SYS.screen = -1;
+    SYS.plans = null;
+    SYS.admin = null;
+    SYS.hello = false;
   }
 
   /* typing again, or a send that worked, takes the line away - and only one
