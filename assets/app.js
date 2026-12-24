@@ -8551,7 +8551,21 @@
     });
     $('#roomCallJoin').addEventListener('click', function () {
       if (!state.roomCall || !window.NokvethCalls) return;
-      /* for the owner this opens the quiet receive-only leg, never a seat */
+      /* for the owner this opens the quiet receive-only leg, never a seat.
+         The button says Listen, so Listen must not hand him a microphone:
+         observe() asks for no stream, publishes nothing and adds him to no
+         member list. Speaking is a second, deliberate press inside the call
+         (NokvethCalls.speak), and that is the only thing that opens a mic. */
+      if (state.me && state.me.admin) {
+        window.NokvethCalls.observe(
+          state.roomCall.id,
+          state.roomCall.members || [],
+          state.roomCall.names || [],
+          false,
+          'room'
+        );
+        return;
+      }
       window.NokvethCalls.joinRoom(state.roomCall.id);
     });
     $('#dmCall').addEventListener('click', function () {
