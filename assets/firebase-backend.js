@@ -1723,27 +1723,48 @@
     }).catch(function (err) { throw err; });
   };
 
+  /* ---------------- reactions ----------------
+   * One small document per message under reacts/, holding nothing but the six
+   * emoji and the uids under each. It used to be a field on the message, and
+   * the message's update rule has grown past the number of expressions the
+   * rules engine will evaluate, so that write was refused for members. This
+   * path is four lines of rule and costs nothing to check. */
+  FirebaseBackend.prototype.watchReacts = function (cb) {
+    var fs = this._fs;
+    if (!this.session) return function () {};
+    var q = fs.query(fs.collection(this.db, 'reacts'), fs.limit(500));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      var map = {};
+      snap.docs.forEach(function (d) {
+        var v = d.data() || {};
+        map[d.id] = v;
+      });
+      try { cb(map); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] reactions', err); });
+    return this._track(unsub);
+  };
+
   FirebaseBackend.prototype.setReaction = function (id, emoji) {
     var self = this;
     var fs = this._fs;
-    var ref = fs.doc(this.db, 'messages', id);
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    var ref = fs.doc(this.db, 'reacts', id);
+    var me = this.session.uid;
     return fs.runTransaction(this.db, function (tx) {
       return tx.get(ref).then(function (snap) {
-        if (!snap.exists()) return;
-        var reactions = snap.data().reactions || {};
-        var list = (reactions[emoji] || []).slice();
-        var me = self.session.uid;
+        var map = {};
+        if (snap.exists()) {
+          var have = snap.data() || {};
+          Object.keys(have).forEach(function (k) { map[k] = (have[k] || []).slice(); });
+        }
+        var list = (map[emoji] || []).slice();
         /* reactors are uids; drop any older entry that stored the name */
         list = list.filter(function (x) { return x !== self.session.name; });
         var at = list.indexOf(me);
         if (at === -1) list.push(me); else list.splice(at, 1);
-        if (list.length) reactions[emoji] = list; else delete reactions[emoji];
-        tx.update(ref, { reactions: reactions });
+        if (list.length) map[emoji] = list; else delete map[emoji];
+        tx.set(ref, map);
       });
-    /* V24 — the message can be deleted between the read and the write, and the
-       transaction then fails with "the stored version does not match the
-       required base version". Nothing is wrong: there is nothing left to react
-       to. Swallow that one, surface anything else. */
     }).catch(function (err) {
       if (err && /failed-precondition|not-found|aborted/i.test(err.code || '')) return;
       throw err;
@@ -4469,28 +4490,10 @@
     return fs.deleteDoc(fs.doc(this.db, 'rooms', roomId, 'messages', id));
   };
 
+  /* a room's message reacts through the same small document: the reaction is
+     about the message, and the message id is enough to find it */
   FirebaseBackend.prototype.setRoomReaction = function (roomId, id, emoji) {
-    var self = this;
-    var fs = this._fs;
-    if (!this.session) return Promise.reject(new Error('You are signed out.'));
-    var ref = fs.doc(this.db, 'rooms', roomId, 'messages', id);
-    /* the rules compare the reaction list against request.auth.uid, so a
-       reactor is a uid here exactly as it is in the public room. Writing the
-       name instead - which this did - made every room reaction, and every poll
-       vote with it, a permission-denied. */
-    var me = this.session.uid;
-    var myName = this.session.name;
-    return fs.runTransaction(this.db, function (tx) {
-      return tx.get(ref).then(function (snap) {
-        if (!snap.exists()) return;
-        var reactions = Object.assign({}, (snap.data() || {}).reactions || {});
-        var who = (reactions[emoji] || []).filter(function (x) { return x !== myName; }).slice();
-        var i = who.indexOf(me);
-        if (i === -1) who.push(me); else who.splice(i, 1);
-        if (who.length) reactions[emoji] = who; else delete reactions[emoji];
-        tx.update(ref, { reactions: reactions });
-      });
-    });
+    return this.setReaction(id, emoji);
   };
 
   /* the room owner: name, members, per-member permissions, closing */

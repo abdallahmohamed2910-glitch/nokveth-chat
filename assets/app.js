@@ -158,6 +158,8 @@
     whisperCache: {},
     burnReveal: {},
     roomCall: null,
+    reacts: {},
+    reactsUnsub: null,
     roomCallUnsub: null,
     rooms: [],
     /* the user room that is open: its own document, messages and waiting
@@ -1021,6 +1023,7 @@
     }
     wireLive();
     watchRoomCall();
+    watchReacts();
     wireLockAndAlerts();
 
     return loadInitial();
@@ -1675,6 +1678,19 @@
 
   /* the room call: one live document everybody can see, so the bar appears
      for everyone the moment somebody starts one */
+  /* one live listener for every reaction map: it is small, and it is the only
+     thing that writes or reads reactions now */
+  function watchReacts() {
+    if (!state.backend || !state.backend.watchReacts) return;
+    if (state.reactsUnsub) { try { state.reactsUnsub(); } catch (e) {} }
+    state.reactsUnsub = state.backend.watchReacts(function (map) {
+      state.reacts = map || {};
+      try { renderMessages({ keepScroll: true }); } catch (e) {}
+      try { if (state.dm && state.dm.open) renderDM(); } catch (e) {}
+      try { if (state.room && state.room.open) renderRoom(); } catch (e) {}
+    });
+  }
+
   function watchRoomCall() {
     if (!state.backend.watchRoomCall) return;
     if (state.roomCallUnsub) { try { state.roomCallUnsub(); } catch (e) {} }
@@ -3223,6 +3239,28 @@
      must not turn the room into a slot machine - and never my own tap, which
      I already know about. */
   var reactSeen = {};
+
+  /* Reactions moved out of the message document and into one small document
+     each under reacts/. A write to a message now costs more than the rules
+     engine will evaluate (the update chain grew past 1000 expressions), so the
+     reaction write lives on a path of its own with a rule of four lines. What a
+     message already carries is the older copy: both are shown, so nothing that
+     was there before disappears. */
+  function reactsOf(m) {
+    var own = (m && m.reactions) || {};
+    var extra = (m && state.reacts && state.reacts[m.id]) || null;
+    if (!extra) return own;
+    var out = {};
+    var keys = {};
+    Object.keys(own).forEach(function (k) { keys[k] = 1; });
+    Object.keys(extra).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var list = (own[k] || []).slice();
+      (extra[k] || []).forEach(function (x) { if (list.indexOf(x) === -1) list.push(x); });
+      if (list.length) out[k] = list;
+    });
+    return out;
+  }
   var bigReactBusy = false;
 
   function bigReaction(emoji) {
@@ -3249,7 +3287,7 @@
     (list || []).forEach(function (m) {
       if (!m || !m.id) return;
       var now = {};
-      var reactions = m.reactions || {};
+      var reactions = reactsOf(m);
       Object.keys(reactions).forEach(function (e) { now[e] = (reactions[e] || []).length; });
       var prev = reactSeen[m.id];
       if (prev) {
@@ -3309,7 +3347,7 @@
     if (!poll) return '';
     /* a vote is stored as the voter's uid, the same as every other reaction */
     var me = (state.me && state.me.uid) || '';
-    var reactions = msg.reactions || {};
+    var reactions = reactsOf(msg);
     var mine = pollVoteOf(reactions, me);
     var total = 0;
     poll.options.forEach(function (label, i) { total += (reactions[EMOJIS[i]] || []).length; });
@@ -3354,7 +3392,7 @@
     var target = EMOJIS[index];
     if (!target) return;
     var me = (state.me && state.me.uid) || '';
-    var now = pollVoteOf(msg.reactions || {}, me);
+    var now = pollVoteOf(reactsOf(msg), me);
     var set = place === 'room'
       ? function (emoji) { return state.backend.setRoomReaction(state.room.id, id, emoji); }
       : function (emoji) { return state.backend.setReaction(id, emoji); };
@@ -7272,7 +7310,7 @@
             '</div></article>';
         }
 
-        var reactions = msg.reactions || {};
+        var reactions = reactsOf(msg);
         var reactionHtml = Object.keys(reactions).map(function (emoji) {
           var people = reactions[emoji] || [];
           if (!people.length) return '';
@@ -7557,7 +7595,7 @@
      reaction with that emoji; the panel itself writes nothing else. */
   function openReactionInfo(anchor, msg) {
     closeReactionInfo();
-    var reactions = msg.reactions || {};
+    var reactions = reactsOf(msg);
     var keys = Object.keys(reactions).filter(function (e) { return (reactions[e] || []).length; });
     if (!keys.length) return;
     var rect = anchor.getBoundingClientRect();
@@ -12334,7 +12372,7 @@
     var room = state.room.data || {};
     var mine = state.me && same(m.author, state.me.name);
     var isSup = same(m.author, room.ownerName);
-    var reactions = m.reactions || {};
+    var reactions = reactsOf(m);
     var reactionHtml = Object.keys(reactions).map(function (emoji) {
       var people = reactions[emoji] || [];
       if (!people.length) return '';

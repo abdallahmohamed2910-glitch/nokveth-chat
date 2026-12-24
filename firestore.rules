@@ -1,6 +1,16 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules (V59)
+// Nokveth Chat — Firestore security rules (V60)
+//   V60  a reaction has a door of its own. The message's update chain had grown
+//        past the expressions the rules engine will evaluate, so a reaction -
+//        which rewrote the message - was refused with "the maximum of 1000
+//        expressions to evaluate has been reached", for members in the public
+//        room and for everybody in a user room. Reactions now live in one small
+//        document per message under reacts/, holding only the six emoji and the
+//        uids under each, on a rule that reads no other document: signed in,
+//        not a guest, and the map only changes by the caller's own uid. The
+//        message document is no longer written for a reaction at all. See the
+//        reacts block below. Everything in V59 is unchanged.
 //   V59  the site has a song. One document, song/site, holds which track is
 //        playing, the instant its clock starts from, the position that
 //        instant refers to, how long the track is, and whether it is
@@ -723,6 +733,31 @@ service cloud.firestore {
       allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
     }
 
+
+    /* ---- reactions ------------------------------------------------------
+       A reaction lives in its own small document, one per message id, holding
+       nothing but the six emoji and the uids under each. It used to be a field
+       on the message, and the message's update chain has grown past the number
+       of expressions the rules engine will evaluate - a member's reaction came
+       back as a permission-denied with "the maximum of 1000 expressions to
+       evaluate has been reached". This door costs almost nothing to check: you
+       are signed in, you are not a guest, and the map may only change by your
+       own uid - add yourself once, or take yourself out. The message itself is
+       not written at all, so nothing on that chain is evaluated. */
+    match /reacts/{docId} {
+      allow get: if member();
+      allow list: if member() && request.query.limit <= 500;
+      allow create: if signedIn()
+        && !isGuest()
+        && request.resource.data.keys().hasOnly(['👍', '❤️', '😂', '😮', '😢', '🔥'])
+        && reactionsOk({}, request.resource.data);
+      allow update: if signedIn()
+        && !isGuest()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['👍', '❤️', '😂', '😮', '😢', '🔥'])
+        && reactionsOk(resource.data, request.resource.data);
+      allow delete: if isOwner();
+    }
     // ---- messages ---------------------------------------------------------
     match /messages/{messageId} {
       allow get: if member();
