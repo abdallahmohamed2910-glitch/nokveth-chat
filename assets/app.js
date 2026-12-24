@@ -2022,15 +2022,25 @@
     });
   }
 
-  /* Alerts only make sense when the person is not already looking at the
-     app. When they are, the message simply appears. */
-  function alertIncoming(author, text, data) {
+  /* A sound belongs to the person a message is for. This is the only place
+     the in-app receive sound is played from, and the caller says whether the
+     message is theirs: a room-level render, somebody else's whisper and
+     activity in a room they are not in never reach it. */
+  function alertIncoming(author, text, data, opts) {
     var Notify = window.NokvethNotify;
     var focused = Notify ? Notify.focused() : (!document.hidden && document.hasFocus());
-    if (focused) return;
+    var sound = !opts || opts.sound !== false;
+    if (focused) {
+      /* looking at the app: their own message lands with its sound, and
+         nothing else is said */
+      if (sound && window.NokvethSound) window.NokvethSound.receive();
+      return;
+    }
     state.titleUnread += 1;
     if (Notify) {
-      Notify.ping(state.titleUnread);
+      /* the banner still says a room moved; only the sound follows the
+         person the message is for */
+      Notify.ping(state.titleUnread, !sound);
       Notify.notify({
         title: author || 'Nokveth Chat',
         body: text || 'New message',
@@ -2038,7 +2048,7 @@
         data: data || {}
       });
     } else {
-      beep();
+      if (sound) beep();
       bumpTitle();
     }
     paintBadge();
@@ -2077,6 +2087,20 @@
     });
   }
 
+  /* the room this person is looking at: not a private chat, not a user room.
+     A sound is only ever for the place they are actually in. */
+  function lookingAtPublicRoom() { return !state.dm.open && !state.room.open; }
+
+  /* a whisper is one pair of eyes. The room document says only that a
+     whisper happened, so the test is the secret underneath it: the words come
+     back for the person it was written for, and for nobody else. */
+  function whisperForMe(msg) {
+    if (!msg || !msg.whisper) return false;
+    if (state.me && same(msg.author, state.me.name)) return true;
+    var secret = whisperContent(msg);
+    return !!(secret && !secret.missing);
+  }
+
   function notifyFor(msg) {
     if (!state.me || same(msg.author, state.me.name) || msg.deleted) return;
     var text = msg.text || '';
@@ -2084,12 +2108,23 @@
     /* a line that names somebody belongs to that person: every other phone
        stays quiet for it, which is the whole point of the @ */
     if (mentionUids(text).length && !mentioned) return;
+    /* somebody else's whisper is not a message for this person: it makes no
+       sound and says nothing on their screen */
+    var myWhisper = whisperForMe(msg);
+    if (msg.whisper && !myWhisper) return;
     if (mentioned) rememberMention(msg, 'room');
     /* a line that lands while the picture is up shows over the picture */
     watchMessageToast(msg);
     var body = msg.burn ? 'Burning message'
       : (snippet(msg.text, 160) || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
-    alertIncoming(msg.author, body, { place: 'room', id: msg.id });
+    if (myWhisper && whisperContent(msg) && whisperContent(msg).text) {
+      body = snippet(whisperContent(msg).text, 160);
+    }
+    /* the sound is the reader's own: a line that names them, a whisper to
+       them, or the room they are looking at. A room they are not in never
+       rings their phone. */
+    alertIncoming(msg.author, body, { place: 'room', id: msg.id },
+      { sound: !!(mentioned || myWhisper || lookingAtPublicRoom()) });
     var replied = msg.replyTo && same(msg.replyTo.author, state.me.name);
     if (mentioned) {
       toast('<strong>' + esc(msg.author) + T('</strong> منشنك', '</strong> mentioned you'), T('شوف', 'View'), function () { scrollToMessage(msg.id); });
@@ -8932,7 +8967,7 @@
     if (!room) return;
     if (state.dm.open) closeDM();
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false, loading: true };
+    state.room = { open: true, id: id, data: room, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, readFailed: false, loading: true, seeded: false };
     state.roomAtBottom = true;
     hideRoomJump();
     /* a room replaces the private chat on screen. The DM panel was only closed
@@ -8980,13 +9015,30 @@
     }));
     state.room.unsubs.push(state.backend.onRoomMessages(id, function (list) {
       var before = (state.room.messages || []).length;
+      var known = {};
+      (state.room.messages || []).forEach(function (m) { known[m.id] = true; });
+      var seeded = !!state.room.seeded;
       var follow = state.roomAtBottom !== false && nearBottom($('#roomMsgs'));
       state.room.readFailed = false;
       state.room.loading = false;
       state.room.messages = list || [];
+      state.room.seeded = true;
       renderRoom();
       var added = Math.max(0, (list || []).length - before);
       if (added && !follow) showRoomJump(state.roomUnread + added);
+      /* the room on screen rings for its own new messages and for nothing
+         else: opening it, or reading it again, is not an event */
+      if (seeded) {
+        var fresh = (list || []).filter(function (m) {
+          return !known[m.id] && !m.deleted && !(state.me && same(m.author, state.me.name));
+        });
+        var roomEl = $('#roomView');
+        var dmEl = $('#dmView');
+        var onScreen = !!(roomEl && !roomEl.hidden && (!dmEl || dmEl.hidden));
+        var Notify = window.NokvethNotify;
+        var focused = Notify ? Notify.focused() : (!document.hidden && document.hasFocus());
+        if (fresh.length && onScreen && focused && window.NokvethSound) window.NokvethSound.receive();
+      }
     }, function () {
       state.room.readFailed = true;
       state.room.loading = false;
@@ -9009,7 +9061,7 @@
     /* back to the public room, which keeps an album of its own */
     if (window.NokvethAlbum && window.NokvethAlbum.roomChanged) window.NokvethAlbum.roomChanged('general');
     state.room.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
-    state.room = { open: false, id: '', data: null, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null };
+    state.room = { open: false, id: '', data: null, messages: [], due: [], mine: [], unsubs: [], replyTo: null, pending: null, seeded: false };
     $('#roomView').hidden = true;
     $('.chat').classList.remove('dm-open');
     var chips = $('#schedChips');
