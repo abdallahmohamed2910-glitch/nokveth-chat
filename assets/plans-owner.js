@@ -27,7 +27,7 @@
   'use strict';
 
   /* ---- the table the site ships with ------------------------------------
-     21 in Free, 16 in Pro, 5 in Pro Max only. `k` is the key the app and the
+     21 in Free, 15 in Pro, 4 in Pro Max only. `k` is the key the app and the
      server rules know the feature by; the rows without one are labels. */
   var SHIPPED = [
     /* Free — 21 */
@@ -63,7 +63,6 @@
     { g: 'Messaging', gAr: 'الرسائل', k: 'summary', en: 'A summary of what was said in the room', ar: 'تلخيص الروم', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'emojiCustom', en: 'Your own emoji, the Nokveth set', ar: 'الإيموجي المخصصة', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'cutout', en: 'Cutting a photo out of its background', ar: 'إزالة خلفية الصورة', free: 0, pro: 1, max: 1 },
-    { g: 'Rooms', gAr: 'الرومات', k: 'watch', en: 'Watching YouTube together in the room', ar: 'مشاهدة يوتيوب مع بعض', free: 0, pro: 1, max: 1 },
     { g: 'Rooms', gAr: 'الرومات', k: '', en: 'A shared music album', ar: 'ألبوم موسيقى مشترك', free: 0, pro: 1, max: 1 },
     { g: 'Look and feel', gAr: 'الشكل', k: 'themes', en: 'Themes and colours for the site', ar: 'الثيمات وألوان الموقع', free: 0, pro: 1, max: 1 },
     { g: 'Look and feel', gAr: 'الشكل', k: 'profile', en: 'A picture and a colour for your profile', ar: 'صورة ولون البروفايل', free: 0, pro: 1, max: 1 },
@@ -83,19 +82,34 @@
      see or move. Video calls went this way: the feature itself was removed, so
      the row goes with it and leaves nothing behind. */
   var RETIRED = [
-    { en: ['Video calls', 'Video calling'], ar: ['مكالمات الفيديو', 'مكالمات فيديو'] }
+    { en: ['Video calls', 'Video calling'], ar: ['مكالمات الفيديو', 'مكالمات فيديو'],
+      /* a row the owner retyped still goes: both words in the same label, in
+         either language, is a video call and nothing else. "الفيديو" on its own
+         is video messages and "المكالمات الصوتية" is voice calls; neither one
+         carries both words, so neither is touched. */
+      both: [['video', 'call'], ['فيديو', 'مكالم']] },
+    { k: ['watch'], en: ['Watching YouTube together in the room'], ar: ['مشاهدة يوتيوب مع بعض'] }
   ];
 
   function normName(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase(); }
 
   function isRetired(row) {
     if (!row) return false;
-    var en = normName(row.en), ar = normName(row.ar);
+    var en = normName(row.en), ar = normName(row.ar), k = normName(row.k);
     return RETIRED.some(function (r) {
-      return r.en.some(function (x) { return normName(x) === en; }) ||
-        r.ar.some(function (x) { return normName(x) === ar; });
+      if (r.k && k && r.k.indexOf(k) !== -1) return true;
+      if (r.en && r.en.some(function (x) { return normName(x) === en; })) return true;
+      if (r.ar && r.ar.some(function (x) { return normName(x) === ar; })) return true;
+      return (r.both || []).some(function (pair) {
+        return (en.indexOf(pair[0]) !== -1 && en.indexOf(pair[1]) !== -1) ||
+          (ar.indexOf(pair[0]) !== -1 && ar.indexOf(pair[1]) !== -1);
+      });
     });
   }
+
+  /* the upgrade screen in app.js reads the table too, and it draws the labels
+     itself. It asks this, so a retired row cannot come back through it. */
+  global.NOKVETH_PLANS_IS_RETIRED = isRetired;
 
   /* the keys the app and the rules know. A stored row whose k is not one of
      these is a label: it is kept, it just gates nothing. */
@@ -227,7 +241,11 @@
      shipped row it came from, so the owner's edits survive the upgrade. */
   function applyDoc(doc) {
     doc = doc || {};
-    var stored = (Array.isArray(doc.rows) ? doc.rows.slice(0, 400).map(sanitizeRow) : [])
+    /* filtered before sanitizeRow as well as after: sanitizeRow blanks a k the
+       shipped table no longer knows, and the k is what retires a watch row */
+    var stored = (Array.isArray(doc.rows) ? doc.rows.slice(0, 400)
+      .filter(function (r) { return !isRetired(r); })
+      .map(sanitizeRow) : [])
       .filter(function (r) { return !isRetired(r); });
     var legacy = stored.length > 0 &&
       !stored.some(function (r) { return r.k; }) &&

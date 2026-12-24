@@ -1320,8 +1320,12 @@
     if (!c || !c.showOnUpgrade || !Array.isArray(c.rows) || !c.rows.length) return null;
     var below = tier === 'pro' ? 'free' : tier === 'max' ? 'pro' : null;
     var out = [];
+    /* a row the site has retired is not drawn here either: the board drops it
+       and the card has to agree with the board, not with an older save */
+    var retired = window.NOKVETH_PLANS_IS_RETIRED;
     c.rows.forEach(function (r) {
       if (!r || !r[tier]) return;
+      if (typeof retired === 'function' && retired(r)) return;
       if (below && r[below]) return;
       /* the card is a promise the code has to keep: when the person reading it
          is on Free and the app refuses them this key, the row does not go on the
