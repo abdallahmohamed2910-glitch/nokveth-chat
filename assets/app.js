@@ -5175,9 +5175,12 @@
   function sysPaint() {
     var box = sysBox();
     if (!box) return;
-    box.innerHTML = SYS.log.map(function (n) { return n.html; }).join('');
     var scroller = $('#dmMessages');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    /* a screen that is already open and is being redrawn keeps the reader's
+       place; anything else lands at the bottom, the way a new message does */
+    var keep = (SYS.keepScroll && scroller) ? scroller.scrollTop : -1;
+    box.innerHTML = SYS.log.map(function (n) { return n.html; }).join('');
+    if (scroller) scroller.scrollTop = keep >= 0 ? keep : scroller.scrollHeight;
   }
 
   function sysMeHtml(text) {
@@ -5280,11 +5283,25 @@
      stored card behind - what it was and a button that opens it again - so a
      reload lands on a card that still works instead of a dead panel. */
   function sysScreen(html, reopen) {
+    var wasOpen = SYS.screen >= 0;
     if (SYS.screen >= 0) { SYS.log.splice(SYS.screen, 1); SYS.screen = -1; }
     SYS.reopen = reopen || null;
     SYS.log.push({ html: html, node: null });
     SYS.screen = SYS.log.length - 1;
+    SYS.keepScroll = wasOpen;
     sysPaint();
+    SYS.keepScroll = false;
+    /* a screen taller than the chat is read from its top, not its last
+       button. Only when it opens: a tap inside it keeps the place. */
+    if (!wasOpen) sysScreenTop();
+  }
+
+  function sysScreenTop() {
+    var scroller = $('#dmMessages');
+    var screen = document.querySelector('#sysTalk .sys-screen');
+    if (!scroller || !screen) return;
+    if (screen.getBoundingClientRect().height <= scroller.clientHeight) return;
+    scroller.scrollTop += screen.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   }
 
   function sysCloseScreen() {
@@ -5789,44 +5806,111 @@
     });
   }
 
+  /* the rows the table is made of: the saved table, or the shipped list when
+     nothing is saved yet. A copy is kept in the draft so a tap only ever
+     changes the draft. */
+  function sysPlanRows() {
+    var rows = (SYS.plans && Array.isArray(SYS.plans.rows) && SYS.plans.rows.length) ? SYS.plans.rows
+      : (window.NokvethPlans && window.NokvethPlans.defaults ? window.NokvethPlans.defaults() : []);
+    return (rows || []).map(function (r, i) {
+      return {
+        id: String(r.id || ('r' + (i + 1))),
+        k: String(r.k || ''),
+        g: String(r.g || ''), gAr: String(r.gAr || ''),
+        en: String(r.en || ''), ar: String(r.ar || ''),
+        free: !!r.free, pro: !!r.pro, max: !!r.max
+      };
+    });
+  }
+
+  /* the rows kept together by the group they belong to, in the order they
+     first appear, so the table reads in blocks instead of one long ladder */
+  function sysPlanGroups(rows) {
+    var order = [], map = {};
+    (rows || []).forEach(function (r) {
+      var key = r.g || '';
+      if (!map[key]) { map[key] = []; order.push(key); }
+      map[key].push(r);
+    });
+    return order.map(function (key) {
+      var first = map[key][0];
+      var label = T(first.gAr || first.g, first.g || first.gAr);
+      return { label: label || T('ميزات', 'Features'), rows: map[key] };
+    });
+  }
+
   function sysPlansScreen() {
     sysPlansLoad().then(function () {
       var hidden = (SYS.plans && SYS.plans.hidden) || {};
+      var prices = (SYS.plans && SYS.plans.prices) || {};
       SYS.draft = {
         kind: 'plans',
+        rows: sysPlanRows(),
+        prices: {
+          free: prices.free == null ? '' : String(prices.free),
+          pro: prices.pro == null ? '' : String(prices.pro),
+          max: prices.max == null ? '' : String(prices.max)
+        },
         hidden: { free: !!hidden.free, pro: !!hidden.pro, max: !!hidden.max },
-        show: !!(SYS.plans && SYS.plans.showOnUpgrade)
+        show: !!(SYS.plans && SYS.plans.showOnUpgrade),
+        editing: null
       };
       sysPaintPlans();
     });
   }
 
+  /* the plans screen is the table people see: a column per plan with its
+     price under the name, a row per feature, one tappable cell each. A tap
+     flips the draft and nothing else; «احفظ» is the only write. */
   function sysPaintPlans() {
     var d = SYS.draft;
     if (!d || d.kind !== 'plans') return;
-    var names = (SYS.plans && SYS.plans.names) || {};
-    var prices = (SYS.plans && SYS.plans.prices) || {};
-    var cards = ['free', 'pro', 'max'].map(function (tier) {
+    /* every tap redraws the whole screen, so the table would jump back to its
+       first row each time. It keeps the place it was scrolled to. */
+    var keepTop = 0;
+    try {
+      var here = document.querySelector('.sys-matrix-scroll');
+      if (here) keepTop = here.scrollTop || 0;
+    } catch (e) { keepTop = 0; }
+    var tiers = ['free', 'pro', 'max'];
+    var head = '<div class="sys-matrix-head"><span class="sys-matrix-corner">' +
+      esc(T('الميزة', 'Feature')) + '</span>' +
+      tiers.map(function (tier) {
+        var shown = (d.prices[tier] === '' || d.prices[tier] == null) ? '0' : String(d.prices[tier]);
+        return '<span class="sys-matrix-col"><strong>' + esc(sysTierLabel(tier)) + '</strong>' +
+          (d.editing === tier
+            ? '<input class="sys-price-in" type="text" inputmode="decimal" maxlength="9" data-plan-price-in="' + esc(tier) +
+              '" value="' + esc(shown) + '" aria-label="' + esc(sysTierLabel(tier) + ' ' + T('السعر', 'price')) + '">'
+            : '<button type="button" class="sys-price" data-sys-act="plan-price" data-tier="' + esc(tier) + '">' +
+              esc(shown) + '<em>' + esc(T('ج.م', 'EGP')) + '</em></button>') +
+          '</span>';
+      }).join('') + '</div>';
+    var body = sysPlanGroups(d.rows).map(function (grp) {
+      return '<div class="sys-matrix-group">' + esc(grp.label) + '</div>' +
+        grp.rows.map(function (r) {
+          var name = T(r.ar || r.en, r.en || r.ar);
+          return '<div class="sys-matrix-row"><span class="sys-matrix-name">' + esc(name) + '</span>' +
+            tiers.map(function (tier) {
+              var on = !!r[tier];
+              return '<button type="button" class="sys-cell' + (on ? ' on' : '') + '" data-sys-act="plan-cell" data-tier="' +
+                esc(tier) + '" data-row="' + esc(r.id) + '" aria-pressed="' + (on ? 'true' : 'false') +
+                '" aria-label="' + esc(sysTierLabel(tier) + ' · ' + name) + '">' + (on ? '✓' : '—') + '</button>';
+            }).join('') + '</div>';
+        }).join('');
+    }).join('');
+    var hides = tiers.map(function (tier) {
       var off = !!d.hidden[tier];
-      return '<div class="sys-textcard' + (off ? ' off' : '') + '">' +
-        '<div class="sys-textcard-head"><strong>' + esc(sysTierLabel(tier)) + '</strong>' +
-        sysBtn(off ? T('اظهر', 'Show') : T('اخفي', 'Hide'), 'plan-hide', { tier: tier }, 'small') + '</div>' +
-        /* the box carries what the plan is called now, so an empty field can
-           never read as "this plan has no name": the stored name is the value,
-           and the name the site falls back to is the placeholder */
-        '<label class="sys-field"><span>' + esc(T('الاسم', 'Name')) + '</span>' +
-        '<input class="sys-text" data-plan-name="' + esc(tier) + '" type="text" maxlength="24" value="' +
-        esc(names[tier] || '') + '" placeholder="' + esc(sysPlanName(tier)) + '"></label>' +
-        '<label class="sys-field"><span>' + esc(T('السعر', 'Price')) + '</span>' +
-        '<input class="sys-text" data-plan-price="' + esc(tier) + '" type="text" inputmode="decimal" maxlength="9" value="' +
-        esc(prices[tier] == null ? '' : prices[tier]) + '" placeholder="' + esc(sysPlanPrice(tier) === '—' ? '0' : sysPlanPrice(tier)) + '"></label>' +
-        '</div>';
+      return sysBtn(sysTierLabel(tier) + (off ? T(' · مخفية', ' · hidden') : ''), 'plan-hide', { tier: tier },
+        'small' + (off ? ' danger' : ''));
     }).join('');
     sysScreen('<section class="sys-screen">' +
       '<header class="sys-screen-head"><strong>' + esc(T('الخطط', 'Plans')) + '</strong></header>' +
-      '<p class="sys-note">' + esc(T('الاسم والسعر بيبانوا في شاشة «رقّي خطتك». الإخفاء بيشيل الخطة من الشاشة دي، ومش بيقفل حاجة لحد. مفيش حاجة بتتحفظ قبل «احفظ».',
-        'The name and the price show on the upgrade screen. Hiding takes that plan off that screen; it locks nothing. Nothing is saved before «احفظ».')) + '</p>' +
-      cards +
+      '<p class="sys-note">' + esc(T('نفس الجدول اللي الناس بتشوفه. دوس على أي خانة تقلبها، ودوس على السعر تغيّره. كله في المسودة، ومفيش حاجة بتتحفظ قبل «احفظ».',
+        'The same table people see. Tap a cell to flip it, tap a price to change it. All of it is the draft, and nothing is saved before «احفظ».')) + '</p>' +
+      '<div class="sys-matrix"><div class="sys-matrix-scroll">' + head + body + '</div></div>' +
+      '<div class="sys-foot"><span class="sys-foot-label">' +
+      esc(T('إخفاء خطة من شاشة الترقية', 'Hide a plan from the upgrade screen')) + '</span>' +
+      '<div class="sys-foot-row">' + hides + '</div></div>' +
       '<div class="sys-acts">' +
       sysBtn(d.show ? T('الجدول ظاهر في شاشة الترقية', 'The table is on the upgrade screen') : T('الجدول مش ظاهر — ظهره', 'The table is hidden - show it'),
         'plan-table', null, d.show ? 'small' : 'small primary') +
@@ -5838,34 +5922,59 @@
         text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
         buttons: [{ label: T('افتح', 'Open'), act: 'plan-list' }]
       });
+    if (keepTop) {
+      try {
+        var next = document.querySelector('.sys-matrix-scroll');
+        if (next) next.scrollTop = keepTop;
+      } catch (e) {}
+    }
+    if (d.editing) sysPriceFocus(d.editing);
+  }
+
+  /* the price opens as a box in place; typing and leaving it (or Enter) puts
+     the number in the draft and closes the box again */
+  function sysPriceFocus(tier) {
+    var box = null;
+    try { box = document.querySelector('[data-plan-price-in="' + tier + '"]'); } catch (e) { box = null; }
+    if (!box) return;
+    var done = false;
+    function commit() {
+      if (done) return;
+      done = true;
+      var v = String(box.value || '').replace(/[^\d.]/g, '').slice(0, 9);
+      if (SYS.draft && SYS.draft.kind === 'plans') {
+        SYS.draft.prices[tier] = v;
+        SYS.draft.editing = null;
+      }
+      sysPaintPlans();
+    }
+    box.addEventListener('blur', commit);
+    box.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); commit(); } });
+    try { box.focus(); if (box.select) box.select(); } catch (e) {}
   }
 
   function sysPlansSaveAll() {
     var d = SYS.draft;
     if (!d || d.kind !== 'plans') return;
-    var names = {}, prices = {};
-    ['free', 'pro', 'max'].forEach(function (tier) {
-      var n = document.querySelector('[data-plan-name="' + tier + '"]');
-      var p = document.querySelector('[data-plan-price="' + tier + '"]');
-      var typed = n ? String(n.value || '').trim().slice(0, 24) : '';
-      names[tier] = typed || (((SYS.plans || {}).names || {})[tier] || '');
-      var amount = p ? String(p.value || '').replace(/[^\d.]/g, '').slice(0, 9) : '';
-      prices[tier] = amount || (((SYS.plans || {}).prices || {})[tier] == null ? '' : String(((SYS.plans || {}).prices || {})[tier]));
-    });
     var current = (SYS.plans && SYS.plans.prices) || {};
-    var patch = {
-      names: names,
+    var prices = {};
+    ['free', 'pro', 'max'].forEach(function (tier) {
+      var v = d.prices[tier];
+      prices[tier] = (v == null || v === '')
+        ? (current[tier] == null ? '' : String(current[tier]))
+        : String(v);
+    });
+    prices.perEn = current.perEn || 'a year';
+    prices.perAr = current.perAr || 'في السنة';
+    sysPlansSave({
+      rows: d.rows,
+      prices: prices,
       hidden: { free: !!d.hidden.free, pro: !!d.hidden.pro, max: !!d.hidden.max },
-      showOnUpgrade: !!d.show,
-      prices: {
-        free: prices.free, pro: prices.pro, max: prices.max,
-        perEn: current.perEn || 'a year', perAr: current.perAr || 'في السنة'
-      }
-    };
-    sysPlansSave(patch).then(function () {
+      showOnUpgrade: !!d.show
+    }).then(function () {
       SYS.draft = null;
       sysCloseScreen();
-      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T('الخطط', 'Plans'), note: T('الاسم والسعر والإخفاء اتكتبوا مرة واحدة.', 'Name, price and hiding were written in one go.') }));
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T('الخطط', 'Plans'), note: T('الجدول والسعر والإخفاء اتكتبوا مرة واحدة.', 'The table, the prices and the hiding were written in one go.') }));
     }).catch(function (err) {
       sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
     });
@@ -6102,6 +6211,7 @@
     var act = btn.getAttribute('data-sys-act') || '';
     var uid = btn.getAttribute('data-uid') || '';
     var tier = btn.getAttribute('data-tier') || '';
+    var tiers = ['free', 'pro', 'max'];
     ev.preventDefault();
     if (act === 'cmds') { sysCmdList(); return; }
     if (act === 'back') { sysCloseScreen(); return; }
@@ -6141,6 +6251,18 @@
     if (act === 'plan-list') { sysPlansScreen(); return; }
     if (act === 'plan-hide') {
       if (SYS.draft && SYS.draft.kind === 'plans') { SYS.draft.hidden[tier] = !SYS.draft.hidden[tier]; sysPaintPlans(); }
+      return;
+    }
+    if (act === 'plan-cell') {
+      var rowId = btn.getAttribute('data-row') || '';
+      if (SYS.draft && SYS.draft.kind === 'plans') {
+        SYS.draft.rows.forEach(function (r) { if (r.id === rowId && tiers.indexOf(tier) !== -1) r[tier] = !r[tier]; });
+        sysPaintPlans();
+      }
+      return;
+    }
+    if (act === 'plan-price') {
+      if (SYS.draft && SYS.draft.kind === 'plans') { SYS.draft.editing = tier; sysPaintPlans(); }
       return;
     }
     if (act === 'plan-table') {

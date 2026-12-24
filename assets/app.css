@@ -395,3 +395,27 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
 
 /* the plan buttons sit in the screen header, at the far end from the name */
 .sys-screen-head .sys-plan-pick{margin:0;margin-inline-start:auto;flex-wrap:nowrap}
+
+/* the plans screen is the table people see: a column per plan with its price
+   under the name, a row per feature, one tappable cell each. Grouped by
+   feature area and scrolled inside the card, so the words stay the size the
+   rest of the app uses on a phone. */
+.sys-matrix{margin:8px 0 10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.sys-matrix-scroll{max-height:min(62vh,480px);overflow:auto;-webkit-overflow-scrolling:touch;box-shadow:inset 0 -14px 12px -12px rgba(0,0,0,.9)}
+.sys-matrix-head{display:grid;grid-template-columns:minmax(0,1fr) 56px 56px 56px;align-items:end;gap:2px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--elevated,var(--panel));position:sticky;top:0;z-index:2}
+.sys-matrix-corner{align-self:end;padding-bottom:4px;font-size:11px;font-weight:600;color:var(--text-2,var(--text))}
+.sys-matrix-col{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center}
+.sys-matrix-col strong{font-size:11.5px;line-height:1.2}
+.sys-price{display:inline-flex;align-items:center;gap:2px;padding:2px 5px;border:1px dashed var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
+.sys-price em{font-style:normal;font-size:9px;color:var(--text-2,var(--text))}
+.sys-price-in{width:100%;padding:3px 4px;border:1px solid var(--accent);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:12px;text-align:center}
+.sys-matrix-group{padding:7px 10px 5px;font-size:11.5px;font-weight:700;color:var(--text-2,var(--text));background:var(--bg);border-top:1px solid var(--line-soft,var(--line))}
+.sys-matrix-head + .sys-matrix-group{border-top:0}
+.sys-matrix-row{display:grid;grid-template-columns:minmax(0,1fr) 56px 56px 56px;align-items:end;gap:2px;padding:4px 10px;border-top:1px solid var(--line-soft,var(--line))}
+.sys-matrix-name{font-size:12.4px;line-height:1.45;padding-inline-end:4px}
+.sys-cell{width:36px;height:32px;margin:0 auto;display:inline-flex;align-items:center;justify-content:center;border:1px dashed var(--line);border-radius:8px;background:transparent;color:var(--text-2,var(--text));font:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:0}
+.sys-cell.on{background:rgba(255,43,61,.24);border:1px solid rgba(255,43,61,.6);color:#fff}
+.sys-foot{margin-top:10px}
+.sys-foot-label{display:block;margin-bottom:6px;font-size:11.5px;color:var(--text-2,var(--text))}
+.sys-foot-row{display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:520px){.sys-matrix-head,.sys-matrix-row{grid-template-columns:minmax(0,1fr) 46px 46px 46px}.sys-cell{width:34px;height:30px}}
