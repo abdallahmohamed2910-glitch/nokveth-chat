@@ -351,6 +351,24 @@
     });
   };
 
+  /* One initialisation, shared by everybody who needs the SDK. Nothing may
+     assume init() has already run: boot asks for the front door (hasOwner)
+     before the SDK has loaded, and `_fs` is simply not there yet, which threw
+     a TypeError out of a synchronous path and took the whole boot with it.
+     Calling init() twice would be worse - initializeApp throws
+     app/duplicate-app - so the promise is kept and handed to every caller. A
+     failure clears it, so a second press can try again instead of inheriting
+     a rejection for the life of the page. */
+  FirebaseBackend.prototype.ready = function () {
+    var self = this;
+    if (!this._readyPromise) {
+      this._readyPromise = Promise.resolve().then(function () { return self.init(); })
+        .then(function () { return self; })
+        .catch(function (err) { self._readyPromise = null; throw err; });
+    }
+    return this._readyPromise;
+  };
+
   /* ---------------- auth ---------------- */
 
   /* accounts/<uid> is the profile. nameClaims/<nameKey> reserves a name and can
@@ -481,9 +499,12 @@
      rules are not published yet), the configured owner id decides. */
   FirebaseBackend.prototype.hasOwner = function () {
     var self = this;
-    return this._fs.getDoc(this._fs.doc(this.db, 'settings', 'setup'))
-      .then(function (snap) { return snap.exists(); })
-      .catch(function () { return !!self.ownerUid; });
+    /* the answer needs the SDK, so it waits for it instead of reading a
+       property that boot may not have filled in yet */
+    return this.ready().then(function () {
+      return self._fs.getDoc(self._fs.doc(self.db, 'settings', 'setup'))
+        .then(function (snap) { return snap.exists(); });
+    }).catch(function () { return !!self.ownerUid; });
   };
 
   /* The site counts as set up when settings/setup exists. The owner's sign-up

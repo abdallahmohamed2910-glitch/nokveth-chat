@@ -578,14 +578,17 @@
     if (seen) showHero();
     else {
       /* a first visit has no opening to cover the check, so the sign-in panel
-         goes up now instead of after it: the same blank screen would otherwise
-         wait for Firestore on a brand new device */
+         is already on screen from the markup and needs no help to paint. What
+         it cannot do is decide which panel it is before the SDK is there:
+         that read used to run here, before init(), threw on an undefined _fs,
+         and took the whole boot with it - a sign-in form whose every press
+         was swallowed. The decision waits for the SDK below, like everything
+         else that needs it. */
       heroDone = true;
       heroSessionReady = true;
-      showAuth();
     }
     wipeStaleCache().then(function () {
-      return state.backend.init();
+      return backendReady();
     }).then(function () {
       return state.backend.restore();
     }).then(function (session) {
@@ -686,12 +689,28 @@
     heroTimer = setTimeout(finishHero, HERO_MS);
   }
 
+  /* the SDK is loaded by the backend's own promise; every call that needs it
+     waits for that instead of assuming it is already there. The typeof check
+     is for the one case where a cached app.js meets an older
+     firebase-backend.js: no ready(), nothing to wait for. */
+  function backendReady() {
+    var b = state.backend;
+    if (b && typeof b.ready === 'function') return b.ready();
+    return Promise.resolve();
+  }
+
   function showAuth() {
     var hero = $('#heroScreen');
     if (hero) hero.hidden = true;
     $('#authScreen').hidden = false;
     $('#app').hidden = true;
-    state.backend.hasOwner().then(function (hasOwner) {
+    if (!state.backend) { $('#authForms').hidden = false; return; }
+    /* a front door that cannot be read is still a front door: whatever this
+       throws or rejects with, the sign-in form stays usable rather than the
+       page being left with nothing */
+    var ask;
+    try { ask = state.backend.hasOwner(); } catch (e) { ask = Promise.reject(e); }
+    Promise.resolve(ask).then(function (hasOwner) {
       $('#ownerSetup').hidden = !!hasOwner;
       $('#authForms').hidden = !hasOwner;
       if (!hasOwner) {
@@ -700,6 +719,10 @@
       } else {
         setTimeout(function () { $('#inName').focus(); }, 60);
       }
+    }).catch(function () {
+      $('#ownerSetup').hidden = true;
+      $('#authForms').hidden = false;
+      setTimeout(function () { $('#inName').focus(); }, 60);
     });
   }
 
@@ -710,7 +733,7 @@
     if (pass !== pass2) return showAuthError('The two passwords do not match.');
     showAuthError('');
     $('#ownerCreate').disabled = true;
-    state.backend.createOwner(OWNER, pass)
+    backendReady().then(function () { return state.backend.createOwner(OWNER, pass); })
       .then(enterApp)
       .catch(function (err) { showAuthError(friendlyError(err)); })
       .then(function () { $('#ownerCreate').disabled = false; });
@@ -721,7 +744,7 @@
     var pass = $('#inPass').value;
     if (!name || !pass) return showAuthError(T('اكتب الاسم والباسورد.', 'Enter your name and password.'));
     showAuthError('');
-    state.backend.signIn(name, pass)
+    backendReady().then(function () { return state.backend.signIn(name, pass); })
       .then(enterApp)
       .catch(function (err) { showAuthError(friendlyError(err)); });
   }
@@ -739,7 +762,7 @@
       return showAuthError(T('الباسوردين مش زي بعض. اكتب التأكيد تاني.', 'The two passwords do not match.'));
     }
     showAuthError('');
-    state.backend.signUp(name, pass)
+    backendReady().then(function () { return state.backend.signUp(name, pass); })
       .then(enterApp)
       .catch(function (err) { showAuthError(friendlyError(err)); });
   }
@@ -9592,9 +9615,33 @@
     });
   }
 
+  /* The worst state this page can be in is a sign-in form whose every press is
+     swallowed: a person presses sign in, gets no answer, and presses again.
+     Nothing that throws during boot may leave it that way, so a boot that dies
+     says so in Arabic in the form itself, and splash.js offers the reload. */
+  function bootFailed() {
+    try { var hero = $('#heroScreen'); if (hero) hero.hidden = true; } catch (e) {}
+    try { $('#authScreen').hidden = false; } catch (e) {}
+    try { showAuth(); } catch (e) {}
+    try {
+      var form = $('#signinForm');
+      if (form) form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        showAuthError(T('التطبيق مكملش التحميل. حدّث الصفحة وجرّب تاني.',
+          'The app did not finish loading. Reload the page and try again.'));
+      });
+    } catch (e) {}
+    try {
+      showAuthError(T('التطبيق مكملش التحميل. حدّث الصفحة وجرّب تاني.',
+        'The app did not finish loading. Reload the page and try again.'));
+    } catch (e) {}
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
+    document.addEventListener('DOMContentLoaded', function () {
+      try { boot(); } catch (e) { bootFailed(); }
+    });
   } else {
-    boot();
+    try { boot(); } catch (e) { bootFailed(); }
   }
 })();
