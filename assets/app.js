@@ -1749,8 +1749,14 @@
     if (!bar) return;
     var call = state.roomCall;
     var inCall = window.NokvethCalls && window.NokvethCalls.isOpen();
-    if (!call || inCall) { bar.hidden = true; return; }
-    var count = (call.members || []).length;
+    /* a call document with nobody in it is not a call. It is what a tab that
+       closed, or a session whose last exit did not land, leaves behind - and it
+       used to draw this strip with "0 people in the call" over a Join button
+       that could do nothing. The strip exists only while somebody is actually
+       in the call, and it goes on the same snapshot the moment the last person
+       leaves. */
+    var count = call ? (call.members || []).filter(Boolean).length : 0;
+    if (!call || inCall || count < 1) { bar.hidden = true; return; }
     $('#roomCallSub').textContent = count === 1 ? '1 person in the call' : count + ' people in the call';
     var btn = $('#roomCallJoin');
     /* the owner is never a participant: his button says Listen, and it opens a
@@ -6132,6 +6138,9 @@
       var live = {};
       (list || []).forEach(function (call) {
         if (!call || !call.id) return;
+        /* a call with nobody in it is a document left behind, not a call: it
+           must never push a card that says a call is running */
+        if (!(call.members || []).filter(Boolean).length) return;
         live[call.id] = true;
         if (SYS.seen[call.id]) return;
         SYS.seen[call.id] = { members: call.members || [], names: call.names || [], kind: call.kind, at: Date.now() };
@@ -10396,10 +10405,17 @@
         if (state.adminCallsUnsub) { try { state.adminCallsUnsub(); } catch (e) {} state.adminCallsUnsub = null; }
         return;
       }
-      state.liveCalls = list || [];
-      $('#adminCalls').innerHTML = (list || []).map(function (c) {
+      /* the same rule as the room's strip: a call nobody is in is not a call,
+         so it is not listed and it cannot be listened to */
+      var calls = (list || []).filter(function (c) {
+        return c && (c.members || []).filter(Boolean).length;
+      });
+      state.liveCalls = calls;
+      $('#adminCalls').innerHTML = calls.map(function (c) {
         var names = (c.names || []).filter(Boolean);
-        var who = names.length ? names.join('  /  ') : 'Two members';
+        var inThere = (c.members || []).filter(Boolean).length;
+        var who = names.length ? names.join('  /  ')
+          : (inThere === 1 ? 'One member' : inThere + ' members');
         return '<div class="admin-acc" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">' +
           '<span>' + esc(who) + '</span>' +
           '<span style="display:flex;gap:6px">' +
