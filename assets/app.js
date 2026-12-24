@@ -562,7 +562,9 @@
     var code = String((err && (err.code || err.name)) || '');
     var msg = String((err && err.message) || '');
     var both = code + ' ' + msg;
-    if (/permission-denied|insufficient permissions/i.test(both)) return 'You do not have permission to do that.';
+    /* a shutter refused it: the person is told the owner's words and his
+       reason, not the developer's sentence */
+    if (/permission-denied|insufficient permissions/i.test(both)) return nkShutWords() || 'You do not have permission to do that.';
     if (/unauthenticated|user-not-found|requires-recent-login/i.test(both)) return 'Your session ended. Sign in again.';
     if (/network-request-failed|unavailable|offline|network/i.test(both)) return 'The connection dropped. Try again.';
     if (/resource-exhausted|too-many-requests|quota/i.test(both)) return 'Too many tries right now. Wait a moment.';
@@ -909,6 +911,7 @@
     paintPlanGates();
     runSessionReady();
     startWatch();
+    nkShutStart();
 
     $('#meName').textContent = state.me.name;
     var meChipAvatar = $('#meAvatar');
@@ -4809,6 +4812,9 @@
     return list.filter(function (a) {
       if (!a || !a.id || !a.text) return false;
       if (floor && (a.at || 0) < floor) return false;
+      /* a prayer announcement never reaches the people it never paused: the
+         owner and the uids on the freeze's exempt list */
+      if (SHUT.freeze && SHUT.freeze.on && SHUT.freeze.text && a.text === SHUT.freeze.text && nkExempt(SHUT.freeze)) return false;
       return true;
     }).map(function (a) {
       return {
@@ -5326,6 +5332,10 @@
     ['الأعضاء', 'كل حساب وأزراره: سويتشات، خطة، شيل'],
     ['الخطط', 'Free و Pro و Pro Max: الاسم والسعر والإخفاء'],
     ['اعلن …', 'إعلان لكل الناس، بينزل كارت في الروم'],
+    ['الصلاة', 'وقفة الصلاة: تشغيل، الرسالة، المدة، والصلوات اللي بتوقف'],
+    ['قفل الموقع', 'قفل من وقت لوقت: رسالة القفل والسبب، ورسالة الفتح'],
+    ['المحادثات', 'كل محادثة خاصة: مين مع مين، آخر رسالة، وإمتى. قراءة بس'],
+    ['الرومات', 'كل روم: الاسم، صاحب الروم، الأعضاء، والحالة. قراءة بس'],
     ['الأرقام', 'الحسابات، الأونلاين، رسايل الروم'],
     ['التسجيلات', 'تسجيلات المكالمات'],
     ['باك اب', 'كل حاجة في أربع ملفات'],
@@ -6183,6 +6193,583 @@
     });
   }
 
+  /* ---- the two timed shutters: the prayer freeze and the site lock -------
+     Both are timestamps in settings, never a flag a client has to clear: the
+     prayer freeze runs to settings/freeze.until and the site lock to
+     settings/lock.to, so neither can leave the site shut behind a tab that was
+     closed. firestore.rules refuses the writes; this page writes the two
+     documents, draws the two screens that set them, fires the prayers, and
+     says the owner's own words when a send is refused.
+     The people who are never shut out are uids on the document, because a rule
+     cannot read a name: the screen takes names, this page turns them into uids
+     when he saves, and keeps the names too so the screen reads back the way he
+     wrote it. */
+
+  var NK_PRAYERS = [
+    ['fajr', 'الفجر', 'Fajr'], ['dhuhr', 'الظهر', 'Dhuhr'], ['asr', 'العصر', 'Asr'],
+    ['maghrib', 'المغرب', 'Maghrib'], ['isha', 'العشاء', 'Isha']
+  ];
+  /* Suez, and the Egyptian General Authority's angles: the same numbers the
+     source answers with when it is asked by city */
+  var NK_SUEZ = { lat: 29.9668, lon: 32.5498 };
+  var SHUT = { freeze: null, lock: null, loaded: false, timer: null, times: null, timesDate: '' };
+
+  function nkFs() {
+    var be = state.backend || {};
+    return (be._fs && be.db) ? { fs: be._fs, db: be.db } : null;
+  }
+  /* one document holds both shutters. Every exists() and get() in a rule
+     spends one of the ten document reads a write is allowed, and the message
+     rules already spend most of that; two documents would spend four here and
+     risk refusing ordinary sends. One document, one read, both windows. */
+  function nkShutRef() { var h = nkFs(); return h ? h.fs.doc(h.db, 'settings', 'shutters') : null; }
+  function nkMs(v) {
+    if (v && typeof v.toMillis === 'function') return v.toMillis();
+    if (v instanceof Date) return v.getTime();
+    if (v && v.seconds) return v.seconds * 1000;
+    return typeof v === 'number' ? v : 0;
+  }
+  function nkMyUid() { return (state.me && state.me.uid) || ''; }
+  function nkExempt(doc) {
+    var me = nkMyUid();
+    return !!(doc && me && (doc.exempt || []).indexOf(me) >= 0);
+  }
+  function nkNum(v, d) { var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n : d; }
+
+  /* the words a refused send shows. The rules refused it; this is what the
+     person is told instead of "you do not have permission". */
+  function nkShutWords() {
+    var now = Date.now();
+    var l = SHUT.lock, f = SHUT.freeze;
+    if (l && l.on === true && now >= nkMs(l.from) && now < nkMs(l.to) && !nkExempt(l)) {
+      var words = String(l.closeText || '').trim() || T('الموقع مقفول دلوقتي.', 'The site is closed just now.');
+      var why = String(l.reason || '').trim();
+      return why ? words + ' · ' + why : words;
+    }
+    if (f && f.on === true && nkMs(f.until) > now && !nkExempt(f)) {
+      return String(f.text || '').trim() || T('الموقع واقف مؤقتًا.', 'The site is paused for a moment.');
+    }
+    return '';
+  }
+
+  /* both documents, live: the words have to be right the moment he saves them,
+     and the strip above the composer has to go when the window ends */
+  function nkShutRead(snap) {
+    var d = (snap && snap.exists && snap.exists()) ? (snap.data() || {}) : {};
+    SHUT.freeze = {
+      on: d.freezeOn === true,
+      text: String(d.text || ''),
+      minutes: nkNum(d.minutes, 10),
+      prayers: d.prayers || {},
+      exempt: d.freezeExempt || [],
+      exceptNames: d.freezeNames == null ? 'روكا' : String(d.freezeNames),
+      until: d.until || null
+    };
+    SHUT.lock = {
+      on: d.lockOn === true,
+      from: d.from || null,
+      to: d.to || null,
+      closeText: String(d.closeText || ''),
+      reason: String(d.reason || ''),
+      openText: String(d.openText || ''),
+      exempt: d.lockExempt || [],
+      exceptNames: d.lockNames == null ? 'روكا' : String(d.lockNames)
+    };
+  }
+
+  function nkShutWatch() {
+    var h = nkFs();
+    if (!h || SHUT.loaded) return;
+    SHUT.loaded = true;
+    try {
+      h.fs.onSnapshot(nkShutRef(), function (snap) {
+        nkShutRead(snap);
+        nkPaintShutStrip();
+      }, function () {});
+    } catch (e) {}
+  }
+
+  /* the strip above the composer: while a shutter is running the person is
+     told before they type, not after the send fails */
+  function nkEnsureShutStrip() {
+    var forms = document.querySelectorAll ? document.querySelectorAll('.composer') : [];
+    for (var i = 0; i < forms.length; i++) {
+      var f = forms[i];
+      if (!f || !f.parentNode) continue;
+      if (f.parentNode.querySelector('.shut-strip')) continue;
+      var el = document.createElement('div');
+      el.className = 'shut-strip';
+      el.hidden = true;
+      f.parentNode.insertBefore(el, f);
+    }
+  }
+
+  function nkPaintShutStrip() {
+    var said = nkShutWords();
+    try { nkDmAnnounceCard(); } catch (e) {}
+    nkEnsureShutStrip();
+    var all = document.querySelectorAll ? document.querySelectorAll('.shut-strip') : [];
+    for (var i = 0; i < all.length; i++) {
+      all[i].textContent = said;
+      all[i].hidden = !said;
+    }
+  }
+
+  /* ---- prayer times: one request a day, kept for that day ---- */
+
+  function nkDateKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function nkTwo(n) { return ('0' + n).slice(-2); }
+
+  function nkPrayerTimes() {
+    var key = nkDateKey(new Date());
+    if (SHUT.times && SHUT.timesDate === key) return Promise.resolve(SHUT.times);
+    var cached = null;
+    try { cached = JSON.parse(localStorage.getItem('nokveth.prayer.' + key) || 'null'); } catch (e) {}
+    if (cached && cached.Fajr) { SHUT.times = cached; SHUT.timesDate = key; return Promise.resolve(cached); }
+    var d = new Date();
+    var day = nkTwo(d.getDate()) + '-' + nkTwo(d.getMonth() + 1) + '-' + d.getFullYear();
+    var url = 'https://api.aladhan.com/v1/timings/' + day +
+      '?latitude=' + NK_SUEZ.lat + '&longitude=' + NK_SUEZ.lon + '&method=5&timezonestring=Africa%2FCairo';
+    return fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      var t = (j && j.data && j.data.timings) || null;
+      if (!t || !t.Fajr) throw new Error('no times');
+      try { localStorage.setItem('nokveth.prayer.' + key, JSON.stringify(t)); } catch (e) {}
+      SHUT.times = t;
+      SHUT.timesDate = key;
+      return t;
+    });
+  }
+
+  function nkFiredKey(key) { return 'nokveth.prayer.fired.' + key; }
+  function nkFiredList(key) {
+    try { return JSON.parse(localStorage.getItem(nkFiredKey(key)) || '[]') || []; } catch (e) { return []; }
+  }
+  function nkMarkFired(key, id, list) {
+    if (list.indexOf(id) < 0) list.push(id);
+    try { localStorage.setItem(nkFiredKey(key), JSON.stringify(list)); } catch (e) {}
+  }
+
+  /* one page fires it, and that page is the owner's: a member who happens to
+     have the site open does not get to announce anything */
+  function nkPrayerTick() {
+    var p = SHUT.freeze;
+    if (!p || p.on !== true) return;
+    if (!(state.me && state.me.admin)) return;
+    var now = new Date();
+    var key = nkDateKey(now);
+    nkPrayerTimes().then(function (t) {
+      var done = nkFiredList(key);
+      var on = p.prayers || {};
+      NK_PRAYERS.forEach(function (row) {
+        if (on[row[0]] === false) return;
+        var hhmm = String(t[row[2]] || '');
+        if (!/^\d{1,2}:\d{2}/.test(hhmm)) return;
+        var bits = hhmm.split(':');
+        var at = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
+          parseInt(bits[0], 10), parseInt(bits[1], 10), 0, 0);
+        var id = key + ':' + row[0];
+        if (done.indexOf(id) >= 0) return;
+        if (now.getTime() < at.getTime()) return;
+        /* a page opened long after the time does not announce a prayer that
+           has passed: it marks it and waits for the next one */
+        if (now.getTime() - at.getTime() > 15 * 60000) { nkMarkFired(key, id, done); return; }
+        nkMarkFired(key, id, done);
+        nkPrayerFire(p, row);
+      });
+    }).catch(function () {});
+  }
+
+  function nkPrayerFire(p, row) {
+    var h = nkFs();
+    if (!h) return;
+    var minutes = nkNum(p.minutes, 10);
+    var words = String(p.text || '').trim() ||
+      T('حان وقت صلاة ' + row[1] + '، والموقع واقف ' + minutes + ' دقايق.',
+        'It is ' + row[2] + ' time. The site pauses for ' + minutes + ' minutes.');
+    var doc = {
+      freezeOn: true, text: words, minutes: minutes, prayers: p.prayers || {},
+      freezeExempt: p.exempt || [], freezeNames: p.exceptNames || '',
+      until: new Date(Date.now() + minutes * 60000), at: new Date()
+    };
+    h.fs.setDoc(nkShutRef(), doc, { merge: true }).catch(function () {});
+    if (state.backend.sendAnnouncement) {
+      Promise.resolve(state.backend.sendAnnouncement(words)).catch(function () {});
+    }
+  }
+
+  /* the prayer announcement is one row in announcements, which the room draws
+     as its own card. A private chat has no card of its own, so the words are
+     put at the top of the thread while the pause is running - and taken away
+     when it ends. The owner and the people on the exempt list never see it,
+     the same people the pause never touched. */
+  function nkDmAnnounceCard() {
+    var host = document.getElementById('dmMessages');
+    if (!host) return;
+    var old = document.getElementById('nkDmAnnounce');
+    var f = SHUT.freeze;
+    var words = String((f && f.text) || '').trim();
+    var live = !!(f && f.on === true && words && nkMs(f.until) > Date.now() && !nkExempt(f));
+    if (!live) {
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      return;
+    }
+    if (old) {
+      if (old.textContent !== words) old.textContent = words;
+      return;
+    }
+    var el = document.createElement('div');
+    el.id = 'nkDmAnnounce';
+    el.className = 'shut-strip';
+    el.textContent = words;
+    host.insertBefore(el, host.firstChild);
+  }
+
+  function nkShutStart() {
+    nkShutWatch();
+    if (SHUT.timer) return;
+    SHUT.timer = setInterval(function () { nkPrayerTick(); nkDmAnnounceCard(); }, 20000);
+    setTimeout(function () { nkPrayerTick(); nkDmAnnounceCard(); }, 4000);
+  }
+
+  /* ---- names to uids: the screen speaks names, the rules read uids ---- */
+
+  function nkUidsFor(names) {
+    var wanted = String(names || '').split(/[\n,،]+/).map(function (s) {
+      var f = sysFold(s.trim());
+      return f && f.s ? f.s : '';
+    }).filter(Boolean);
+    var out = [];
+    if (!wanted.length) return out;
+    var rows = [];
+    try { rows = sysAccounts() || []; } catch (e) { rows = []; }
+    rows.forEach(function (acc) {
+      if (!acc || !acc.uid) return;
+      var folded = sysFold(acc.name || '');
+      var n = folded && folded.s ? folded.s : '';
+      if (n && wanted.indexOf(n) >= 0 && out.indexOf(acc.uid) < 0) out.push(acc.uid);
+    });
+    return out;
+  }
+
+  /* ---- the prayer screen ---- */
+
+  function sysPrayerDraftNow() {
+    var p = SHUT.freeze || {};
+    return {
+      on: p.on === true,
+      text: String(p.text || ''),
+      minutes: nkNum(p.minutes, 10),
+      prayers: p.prayers || { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
+      exceptNames: String(p.exceptNames || 'روكا')
+    };
+  }
+
+  function sysShutReadPrayer() {
+    var d = SYS.prayerDraft;
+    if (!d) return;
+    var t = document.getElementById('pText');
+    if (t) d.text = t.value;
+    var m = document.getElementById('pMin');
+    if (m) d.minutes = nkNum(m.value, 10);
+    var e = document.getElementById('pExcept');
+    if (e) d.exceptNames = e.value;
+  }
+
+  function sysPrayerBody() {
+    var d = SYS.prayerDraft;
+    var chips = NK_PRAYERS.map(function (row) {
+      var on = d.prayers[row[0]] !== false;
+      return sysBtn(T(row[1], row[2]) + (on ? ' ✓' : ''), 'p-prayer', { k: row[0] }, on ? 'primary small' : 'off small');
+    }).join('');
+    return '<div class="sys-form">' +
+      '<div class="sys-row"><span class="sys-who">' + esc(T('التشغيل', 'On')) + '</span>' +
+        '<span class="sys-row-acts">' + sysBtn(d.on ? T('شغال', 'On') : T('مقفول', 'Off'), 'p-on', null, d.on ? 'primary small' : 'off small') + '</span></div>' +
+      '<label class="sys-field"><span>' + esc(T('الرسالة اللي تتنشر', 'The message sent out')) + '</span>' +
+        '<textarea id="pText" rows="2" dir="auto">' + esc(d.text) + '</textarea></label>' +
+      '<label class="sys-field"><span>' + esc(T('مدة الوقفة بالدقايق', 'Minutes the site pauses')) + '</span>' +
+        '<input id="pMin" type="number" min="1" max="180" value="' + esc(String(d.minutes)) + '"></label>' +
+      '<div class="sys-field"><span>' + esc(T('بتوقف على', 'Fires on')) + '</span><div class="sys-chips">' + chips + '</div></div>' +
+      '<label class="sys-field"><span>' + esc(T('مش بيتوقفش عليهم (أسماء)', 'Never paused for (names)')) + '</span>' +
+        '<input id="pExcept" type="text" dir="auto" value="' + esc(d.exceptNames) + '"></label>' +
+      '<div class="sys-note">' + esc(T('الوقفة نفسها القواعد بتطبّقها: السيرفر بيرفض الكتابة لحد ما الميعاد يخلص، فمفيش حاجة تفضل مقفولة. لكن الإعلان بيتنشر من صفحتك وهي مفتوحة: لو الصفحة كانت مقفولة في ميعاد الصلاة، الصلاة دي بتفوت من غير إعلان. المواعيد من aladhan، مرة كل يوم.',
+        'The pause itself is enforced on the server: the rules refuse writes until the time runs out, so nothing stays shut. The announcement is posted from your page while it is open: if the page is closed at the prayer time, that prayer passes without an announcement. Times come from aladhan, once a day.')) + '</div>' +
+      '</div>' +
+      '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'prayer-save', null, 'primary') + sysBtn(T('رجوع', 'Back'), 'back') + '</div>';
+  }
+
+  function sysPrayerPaint() {
+    sysScreen('<section class="sys-screen" id="prayerScreen">' +
+      '<header class="sys-screen-head"><strong>' + esc(T('الصلاة', 'Prayer')) + '</strong></header>' +
+      sysPrayerBody() + '</section>', { label: T('الصلاة', 'Prayer') });
+  }
+
+  function sysPrayerScreen() {
+    SYS.prayerDraft = sysPrayerDraftNow();
+    sysPrayerPaint();
+  }
+
+  function sysPrayerSave() {
+    sysShutReadPrayer();
+    var d = SYS.prayerDraft || sysPrayerDraftNow();
+    var h = nkFs();
+    if (!h) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: T('الصفحة مش موصولة بالسيرفر.', 'The page is not connected to the server.'), warn: true }));
+      return;
+    }
+    var doc = {
+      freezeOn: d.on === true,
+      text: String(d.text || '').trim(),
+      minutes: nkNum(d.minutes, 10),
+      prayers: d.prayers || {},
+      freezeExempt: nkUidsFor(d.exceptNames),
+      freezeNames: String(d.exceptNames || ''),
+      until: (SHUT.freeze && SHUT.freeze.until) || null,
+      at: new Date()
+    };
+    h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
+      sysCloseScreen();
+      sysPush(sysCard({
+        label: T('اتحفظ', 'Saved'),
+        text: d.on ? T('الصلاة شغالة: ' + doc.minutes + ' دقايق وقفة، ومش بيتوقفش عليهم ' + (doc.exceptNames || 'مفيش') + '.',
+          'Prayer is on: a ' + doc.minutes + ' minute pause, and never paused for ' + (doc.exceptNames || 'nobody') + '.')
+          : T('الصلاة مقفولة.', 'Prayer is off.')
+      }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  /* ---- the site lock screen ---- */
+
+  function nkHHMM(d) { return nkTwo(d.getHours()) + ':' + nkTwo(d.getMinutes()); }
+
+  function sysLockDraftNow() {
+    var l = SHUT.lock || {};
+    var from = l.from ? new Date(nkMs(l.from)) : null;
+    var to = l.to ? new Date(nkMs(l.to)) : null;
+    return {
+      on: l.on === true,
+      from: from ? nkHHMM(from) : '22:00',
+      to: to ? nkHHMM(to) : '06:00',
+      closeText: String(l.closeText || T('الموقع قافل دلوقتي.', 'The site is closed right now.')),
+      reason: String(l.reason || ''),
+      openText: String(l.openText || T('الموقع فتح تاني.', 'The site is open again.')),
+      exceptNames: String(l.exceptNames || 'روكا')
+    };
+  }
+
+  function sysShutReadLock() {
+    var d = SYS.lockDraft;
+    if (!d) return;
+    ['lFrom:from', 'lTo:to', 'lClose:closeText', 'lReason:reason', 'lOpen:openText', 'lExcept:exceptNames'].forEach(function (pair) {
+      var bits = pair.split(':');
+      var el = document.getElementById(bits[0]);
+      if (el) d[bits[1]] = el.value;
+    });
+  }
+
+  function sysLockBody() {
+    var d = SYS.lockDraft;
+    return '<div class="sys-form">' +
+      '<div class="sys-row"><span class="sys-who">' + esc(T('التشغيل', 'On')) + '</span>' +
+        '<span class="sys-row-acts">' + sysBtn(d.on ? T('شغال', 'On') : T('مقفول', 'Off'), 'l-on', null, d.on ? 'primary small' : 'off small') + '</span></div>' +
+      '<div class="sys-field"><span>' + esc(T('من / لـ', 'From / to')) + '</span>' +
+        '<div class="sys-pair"><input id="lFrom" type="time" value="' + esc(d.from) + '">' +
+        '<input id="lTo" type="time" value="' + esc(d.to) + '"></div></div>' +
+      '<label class="sys-field"><span>' + esc(T('رسالة القفل', 'The message when it closes')) + '</span>' +
+        '<textarea id="lClose" rows="2" dir="auto">' + esc(d.closeText) + '</textarea></label>' +
+      '<label class="sys-field"><span>' + esc(T('السبب', 'The reason')) + '</span>' +
+        '<input id="lReason" type="text" dir="auto" value="' + esc(d.reason) + '"></label>' +
+      '<label class="sys-field"><span>' + esc(T('رسالة الفتح', 'The message when it reopens')) + '</span>' +
+        '<textarea id="lOpen" rows="2" dir="auto">' + esc(d.openText) + '</textarea></label>' +
+      '<label class="sys-field"><span>' + esc(T('مش بيتقفل عليهم (أسماء)', 'Never locked for (names)')) + '</span>' +
+        '<input id="lExcept" type="text" dir="auto" value="' + esc(d.exceptNames) + '"></label>' +
+      '<div class="sys-note">' + esc(T('القفل بيفتح لوحده في الميعاد: نافذة وقت على السيرفر، مش سويتش.',
+        'The lock opens by itself at the time: a window on the server, not a switch.')) + '</div>' +
+      '</div>' +
+      '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'lock-save', null, 'primary') + sysBtn(T('رجوع', 'Back'), 'back') + '</div>';
+  }
+
+  function sysLockPaint() {
+    sysScreen('<section class="sys-screen" id="lockScreen">' +
+      '<header class="sys-screen-head"><strong>' + esc(T('قفل الموقع', 'Site lock')) + '</strong></header>' +
+      sysLockBody() + '</section>', { label: T('قفل الموقع', 'Site lock') });
+  }
+
+  function sysLockScreen() {
+    SYS.lockDraft = sysLockDraftNow();
+    sysLockPaint();
+  }
+
+  function sysLockSave() {
+    sysShutReadLock();
+    var d = SYS.lockDraft || sysLockDraftNow();
+    var h = nkFs();
+    if (!h) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: T('الصفحة مش موصولة بالسيرفر.', 'The page is not connected to the server.'), warn: true }));
+      return;
+    }
+    var now = new Date();
+    function at(hhmm, dayOffset) {
+      var bits = String(hhmm || '00:00').split(':');
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate() + (dayOffset || 0),
+        parseInt(bits[0], 10) || 0, parseInt(bits[1], 10) || 0, 0, 0);
+    }
+    var from = at(d.from, 0);
+    var to = at(d.to, 0);
+    if (to.getTime() <= from.getTime()) to = at(d.to, 1);
+    /* a window that has already gone by is the next one, not a lock in the
+       past that does nothing */
+    if (to.getTime() <= now.getTime()) { from = at(d.from, 1); to = at(d.to, 1); if (to.getTime() <= from.getTime()) to = at(d.to, 2); }
+    var doc = {
+      lockOn: d.on === true,
+      from: from, to: to,
+      closeText: String(d.closeText || '').trim(),
+      reason: String(d.reason || '').trim(),
+      openText: String(d.openText || '').trim(),
+      lockExempt: nkUidsFor(d.exceptNames),
+      lockNames: String(d.exceptNames || ''),
+      at: new Date()
+    };
+    h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
+      sysCloseScreen();
+      sysPush(sysCard({
+        label: T('اتحفظ', 'Saved'),
+        text: d.on ? T('القفل شغال من ' + d.from + ' لـ ' + d.to + '.', 'The lock runs from ' + d.from + ' to ' + d.to + '.')
+          : T('القفل مقفول.', 'The lock is off.')
+      }));
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  /* ---- the two read-only lists the dashboard used to carry --------------
+     The rules have always let the owner read every thread and every room; what
+     they never allowed is writing into one he is not in, and nothing here
+     does. Every read below is a plain get: no read mark, no unread counter, no
+     presence, no typing. The thread opens in the System chat and «رجوع» takes
+     it away again. */
+
+  function nkList(ref, opts) {
+    var h = nkFs();
+    if (!h) return Promise.reject(new Error('offline'));
+    var q = ref;
+    if (opts && opts.order) q = h.fs.query(q, h.fs.orderBy(opts.order, opts.dir || 'desc'));
+    if (opts && opts.limit) q = h.fs.query(q, h.fs.limit(opts.limit));
+    return h.fs.getDocs(q).then(function (snap) {
+      var out = [];
+      snap.forEach(function (d) { out.push({ id: d.id, data: d.data() || {} }); });
+      return out;
+    });
+  }
+
+  function nkWhen(ms) {
+    if (!ms) return '';
+    try { return formatTime(ms); } catch (e) { return ''; }
+  }
+
+  function sysChatsScreen() {
+    var h = nkFs();
+    if (!h) { sysPush(sysSay(T('الصفحة مش موصولة بالسيرفر.', 'The page is not connected to the server.'))); return; }
+    nkList(h.fs.collection(h.db, 'conversations')).then(function (rows) {
+      rows.sort(function (a, b) { return (nkMs(b.data.lastAt) || 0) - (nkMs(a.data.lastAt) || 0); });
+      var body = rows.length ? '<div class="sys-rows">' + rows.map(function (row) {
+        var names = (row.data.names || []).filter(Boolean).join(' · ');
+        var last = String(row.data.lastText || '').slice(0, 140);
+        var when = nkWhen(nkMs(row.data.lastAt));
+        var acts = sysBtn(T('افتح', 'Open'), 'conv-open', { id: row.id }, 'small');
+        return sysRow('<strong>' + esc(names || row.id) + '</strong><em>' +
+          esc(last || T('مفيش رسايل', 'no messages')) + (when ? ' · ' + esc(when) : '') + '</em>', acts);
+      }).join('') + '</div>' : '<p class="sys-note">' + esc(T('مفيش محادثات.', 'No conversations.')) + '</p>';
+      sysScreen('<section class="sys-screen"><header class="sys-screen-head"><strong>' +
+        esc(T('المحادثات', 'Conversations')) + '</strong><span class="sys-count">' + esc(String(rows.length)) +
+        '</span></header><p class="sys-note">' +
+        esc(T('قراءة بس: مفيش علامة قراءة، ولا كتابة، ولا تايبينج.', 'Read only: no read mark, no write, no typing.')) +
+        '</p>' + body + '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'back') + '</div></section>',
+        { label: T('المحادثات', 'Conversations') });
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysChatOpen(convId) {
+    var h = nkFs();
+    if (!h || !convId) return;
+    nkList(h.fs.collection(h.db, 'conversations', convId, 'messages'),
+      { order: 'createdAt', dir: 'asc', limit: 200 }).then(function (rows) {
+      var body = rows.length ? rows.map(function (row) {
+        var d = row.data || {};
+        var who = String(d.author || d.uid || '');
+        var when = nkWhen(nkMs(d.createdAt));
+        var text = String(d.text || '');
+        if (d.media && d.media.kind) text = (text ? text + ' ' : '') + '[' + d.media.kind + ']';
+        return '<div class="sys-line-row"><strong>' + esc(who) + '</strong>' +
+          (when ? ' <span class="sys-when">' + esc(when) + '</span>' : '') +
+          '<div class="sys-line" dir="auto">' + highlightMentions(text) + '</div></div>';
+      }).join('') : '<p class="sys-note">' + esc(T('مفيش رسايل في المحادثة دي.', 'No messages in this thread.')) + '</p>';
+      sysScreen('<section class="sys-screen"><header class="sys-screen-head"><strong>' +
+        esc(T('محادثة', 'A conversation')) + '</strong><span class="sys-count">' + esc(String(rows.length)) +
+        '</span></header><p class="sys-note">' +
+        esc(T('قراءة بس. اللي بيتقري هنا مش بيتعلّم مقروء، ومش بيوصل صاحبه حاجة.',
+          'Read only. Reading here marks nothing read, and the other side is told nothing.')) +
+        '</p><div class="sys-thread">' + body + '</div><div class="sys-acts">' +
+        sysBtn(T('رجوع للمحادثات', 'Back to the list'), 'conv-list') + sysBtn(T('رجوع', 'Back'), 'back') +
+        '</div></section>', { label: T('محادثة', 'A conversation') });
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysRoomsScreen() {
+    var h = nkFs();
+    if (!h) { sysPush(sysSay(T('الصفحة مش موصولة بالسيرفر.', 'The page is not connected to the server.'))); return; }
+    nkList(h.fs.collection(h.db, 'rooms')).then(function (rows) {
+      rows.sort(function (a, b) { return String(a.data.name || '').localeCompare(String(b.data.name || '')); });
+      var body = rows.length ? '<div class="sys-rows">' + rows.map(function (row) {
+        var d = row.data || {};
+        var bits = [String(d.ownerName || ''), T((d.members || []).length + ' عضو', (d.members || []).length + ' members')];
+        if (d.closed === true) bits.push(T('مقفول', 'closed'));
+        var acts = sysBtn(T('افتح', 'Open'), 'room-open', { id: row.id }, 'small');
+        return sysRow('<strong>' + esc(String(d.name || row.id)) + '</strong><em>' + esc(bits.filter(Boolean).join(' · ')) + '</em>', acts);
+      }).join('') + '</div>' : '<p class="sys-note">' + esc(T('مفيش رومات.', 'No rooms.')) + '</p>';
+      sysScreen('<section class="sys-screen"><header class="sys-screen-head"><strong>' +
+        esc(T('الرومات', 'Rooms')) + '</strong><span class="sys-count">' + esc(String(rows.length)) +
+        '</span></header><p class="sys-note">' +
+        esc(T('قراءة بس: الاسم، صاحب الروم، الأعضاء، والحالة.', 'Read only: name, supervisor, members, state.')) +
+        '</p>' + body + '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'back') + '</div></section>',
+        { label: T('الرومات', 'Rooms') });
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
+  function sysRoomOpen(roomId) {
+    var h = nkFs();
+    if (!h || !roomId) return;
+    nkList(h.fs.collection(h.db, 'rooms', roomId, 'messages'),
+      { order: 'createdAt', dir: 'asc', limit: 200 }).then(function (rows) {
+      var body = rows.length ? rows.map(function (row) {
+        var d = row.data || {};
+        var who = String(d.author || d.uid || '');
+        var when = nkWhen(nkMs(d.createdAt));
+        var text = String(d.text || '');
+        if (d.media && d.media.kind) text = (text ? text + ' ' : '') + '[' + d.media.kind + ']';
+        return '<div class="sys-line-row"><strong>' + esc(who) + '</strong>' +
+          (when ? ' <span class="sys-when">' + esc(when) + '</span>' : '') +
+          '<div class="sys-line" dir="auto">' + highlightMentions(text) + '</div></div>';
+      }).join('') : '<p class="sys-note">' + esc(T('مفيش رسايل في الروم ده.', 'No messages in this room.')) + '</p>';
+      sysScreen('<section class="sys-screen"><header class="sys-screen-head"><strong>' +
+        esc(T('روم', 'A room')) + '</strong><span class="sys-count">' + esc(String(rows.length)) +
+        '</span></header><p class="sys-note">' +
+        esc(T('قراءة بس. مفيش كتابة ولا علامة قراءة.', 'Read only. Nothing written, nothing marked read.')) +
+        '</p><div class="sys-thread">' + body + '</div><div class="sys-acts">' +
+        sysBtn(T('رجوع للرومات', 'Back to the list'), 'room-list') + sysBtn(T('رجوع', 'Back'), 'back') +
+        '</div></section>', { label: T('روم', 'A room') });
+    }).catch(function (err) {
+      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    });
+  }
+
   function sysHandle(raw) {
     var text = String(raw == null ? '' : raw).trim();
     if (!text) return;
@@ -6196,6 +6783,10 @@
     if (sysHas(f, 'الخطط')) { sysPlansScreen(); return; }
     if (sysHas(f, 'اعلن')) { sysAnnounce(sysRest(f, 'اعلن')); return; }
     if (sysHas(f, 'اعلان')) { sysAnnounce(sysRest(f, 'اعلان')); return; }
+    if (sysHas(f, 'الصلاه')) { sysPrayerScreen(); return; }
+    if (sysHas(f, 'المحادثات')) { sysChatsScreen(); return; }
+    if (sysHas(f, 'الرومات')) { sysRoomsScreen(); return; }
+    if (sysHas(f, 'قفل الموقع')) { sysLockScreen(); return; }
     if (sysHas(f, 'الارقام') || sysHas(f, 'ارقام')) { sysNumbers(); return; }
     if (sysHas(f, 'التسجيلات') || sysHas(f, 'تسجيلات')) { sysRecordingsScreen(); return; }
     if (sysHas(f, 'باك اب') || sysHas(f, 'باكاب') || sysHas(f, 'نسخه احتياطيه')) { sysBackup(); return; }
@@ -6214,6 +6805,35 @@
     var tiers = ['free', 'pro', 'max'];
     ev.preventDefault();
     if (act === 'cmds') { sysCmdList(); return; }
+    if (act === 'prayer-open') { sysPrayerScreen(); return; }
+    if (act === 'lock-open') { sysLockScreen(); return; }
+    if (act === 'p-on') {
+      sysShutReadPrayer();
+      SYS.prayerDraft.on = !SYS.prayerDraft.on;
+      sysPrayerPaint();
+      return;
+    }
+    if (act === 'p-prayer') {
+      sysShutReadPrayer();
+      var pKey = btn.getAttribute('data-k') || '';
+      var pOn = SYS.prayerDraft.prayers || {};
+      pOn[pKey] = pOn[pKey] === false;
+      SYS.prayerDraft.prayers = pOn;
+      sysPrayerPaint();
+      return;
+    }
+    if (act === 'prayer-save') { sysPrayerSave(); return; }
+    if (act === 'l-on') {
+      sysShutReadLock();
+      SYS.lockDraft.on = !SYS.lockDraft.on;
+      sysLockPaint();
+      return;
+    }
+    if (act === 'lock-save') { sysLockSave(); return; }
+    if (act === 'conv-list') { sysChatsScreen(); return; }
+    if (act === 'conv-open') { sysChatOpen(btn.getAttribute('data-id') || ''); return; }
+    if (act === 'room-list') { sysRoomsScreen(); return; }
+    if (act === 'room-open') { sysRoomOpen(btn.getAttribute('data-id') || ''); return; }
     if (act === 'back') { sysCloseScreen(); return; }
     if (act === 'list-save') {
       var box = document.getElementById('sysListBox');
