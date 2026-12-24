@@ -489,7 +489,10 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .song-add input{flex:1;min-width:0;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);font-size:13px}
 .song-add-btn{padding:9px 14px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;font-size:13px;border:0}
 .song-empty{margin:0;color:var(--text-3);font-size:12.5px}
-#songStage{position:fixed;left:-9999px;top:0;width:2px;height:2px;overflow:hidden}
+/* the players stay inside the page, not parked off-screen: a frame outside the
+   viewport is the one case a browser may treat as not visible and refuse to
+   play, and this is the sound, so it has to look playable to the browser */
+#songStage{position:fixed;left:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none}
 
 /* while a recording runs the composer is not there at all: the bar takes the
    row and the red button beside it is the send. The bar stops being an overlay

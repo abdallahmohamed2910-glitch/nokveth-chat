@@ -190,6 +190,10 @@
     el.addEventListener('click', function (ev) {
       var b = ev.target && ev.target.closest ? ev.target.closest('button') : null;
       if (b && b.id !== 'songOpen') return;
+      /* a device that was silent joins on the same press that opens the list:
+         the song is there, the person asked for it, and a tap that leaves them
+         silent is the same defect as a play button that does not play */
+      if (!st.hear || st.muted) joinHere(pos(st.doc));
       openSheet();
     });
     return el;
@@ -413,7 +417,8 @@
           onError: function (ev) { onError(which, ev && ev.data); }
         }
       });
-      if (which === 'main') st.main = p; else st.pre = p;
+      if (which === 'main') { st.main = p; }
+      else { st.pre = p; try { p.mute(); } catch (e) {} }
       return p;
     });
   }
@@ -521,7 +526,7 @@
     if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
     st.preFor = id;
     if (!st.pre) { makePlayer('songPlayerB', 'pre').then(function () { preload(doc); }); return; }
-    try { st.pre.cueVideoById({ videoId: id }); } catch (e) { st.preFor = ''; }
+    try { st.pre.mute(); st.pre.cueVideoById({ videoId: id }); } catch (e) { st.preFor = ''; }
   }
 
   /* ---- following the document ------------------------------------------- */
@@ -571,7 +576,19 @@
     paint();
   }
 
-  /* ---- the two verbs that are everyone's -------------------------------- */
+  /* ---- joining, and the two verbs that are everyone's -------------------
+   * The write is for everyone; the sound is the person's. A control that leaves
+   * the person who pressed it silent is a control that does not work, so every
+   * transport press joins this device in the same action, before the write. */
+  function joinHere(at) {
+    st.hear = true;
+    st.muted = false;
+    if (st.main) {
+      try { st.main.unMute(); st.main.setVolume(100); } catch (e) {}
+    }
+    if (at != null) seek(at);
+  }
+
   function currentAlbumId() {
     var doc = st.doc || {};
     return String(doc.albumId || st.albumId || (st.albums[0] && st.albums[0].id) || '');
@@ -586,7 +603,13 @@
     if (!b || !b.songSet) { toast(T('الصفحة مش موصولة بالسيرفر.', 'The page is not connected to the server.')); return; }
     var it = fromAlbum(id);
     var doc = st.doc || {};
-    if (!force && doc.videoId === id && doc.playing) return;
+    if (!force && doc.videoId === id && doc.playing) { joinHere(pos(doc)); paint(); return; }
+    /* the press is the gesture the browser wants, so the sound starts here and
+       not a promise later: a player started after the gesture is over is the
+       silence this used to leave behind */
+    var already = !!st.main && st.video === id;
+    joinHere(already ? null : 0);
+    if (already) { try { st.main.playVideo(); } catch (e) {} }
     var payload = {
       videoId: id,
       title: it && it.title ? String(it.title).slice(0, 120) : '',
@@ -642,6 +665,8 @@
     var b = backend();
     if (!b || !b.songSet) return;
     var at = pos(doc);
+    joinHere(at);
+    if (st.main && st.video === doc.videoId) { try { st.main.playVideo(); } catch (e) {} }
     b.songSet({
       videoId: doc.videoId, title: doc.title || '', dur: num(doc.dur),
       at: at, playing: true, albumId: doc.albumId || ''
