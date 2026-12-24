@@ -8401,6 +8401,8 @@
   /* ---------------- voice notes ---------------- */
 
   var recorder = null, recChunks = [], recTimer = null, recStart = 0, recStream = null, recStopTimer = null;
+  /* a recording that is locked keeps going with the finger off the screen */
+  var recLocked = false;
   var recAudio = null, recAnalyser = null, recRaf = null, recCap = null;
   var recSpeech = null, recTranscript = '';
   var REC_MAX = 300;      /* five minutes */
@@ -8514,6 +8516,9 @@
       bar.classList.remove('dragging');
       if (hint) hint.hidden = true;
       if (away) stopRecording(false);
+      /* a locked note keeps its words on the bar when the drag ends without
+         throwing it away */
+      else if (recLocked && hint) hint.hidden = false;
     };
     bar.onpointercancel = function () {
       dragging = false;
@@ -8639,7 +8644,19 @@
     recTarget = 'main';
     $('#voiceBtn').classList.remove('live');
     $('#recTime').textContent = '0:00';
+    /* the lock ends with the recording: the bar goes and the button goes back
+       to meaning "record" */
+    recLocked = false;
+    var lockBar = $('#recording');
+    if (lockBar) { lockBar.classList.remove('locked'); lockBar.setAttribute('data-away', 'no'); }
+    var lockHint = $('#recHint');
+    if (lockHint) {
+      lockHint.hidden = true;
+      lockHint.setAttribute('data-i18n', 'rec.dragCancel');
+      lockHint.textContent = T('اسحب برة تلغي', 'Drag away to cancel');
+    }
     recorder = null;
+    paintSendMode();
 
     /* some browsers hand over the last chunk a moment after stop() */
     clearTimeout(recStopTimer);
@@ -11374,6 +11391,8 @@
   }
 
   function sendModeNow() {
+    /* a locked recording is sent by this button, whatever the box holds */
+    if (recLocked) return 'send';
     if (sendHasContent()) { sendVideoMode = false; return 'send'; }
     return sendVideoMode ? 'cam' : 'mic';
   }
@@ -11406,13 +11425,43 @@
     window.addEventListener('pointercancel', sendPressEnd, true);
   }
 
+  /* lifting the finger up locks the recording hands-free: it keeps recording
+     with nobody touching the screen, the bar stays, and the send button becomes
+     the way to send it. The lift is measured up the screen and has to be the
+     bigger of the two movements, so a sideways drag towards cancel never locks
+     by accident. */
+  var LOCK_LIFT = 56;
+
+  function lockRecording(press) {
+    if (!recorder || recorder.state === 'inactive') return;
+    recLocked = true;
+    if (press) { press.locked = true; press.away = false; }
+    var bar = $('#recording');
+    if (bar) { bar.classList.add('locked'); bar.setAttribute('data-away', 'no'); }
+    var hint = $('#recHint');
+    if (hint) {
+      hint.setAttribute('data-i18n', 'rec.locked');
+      hint.textContent = T('مسكت · اضغط إرسال', 'Locked · press Send');
+      hint.hidden = false;
+    }
+    /* the button changes meaning here, from record to send */
+    paintSendMode();
+  }
+
   /* dragging away throws the note away, at the same 90px the recorder's own bar
      uses, with the same hint, so it looks like the thing people already know */
   function sendPressMove(ev) {
     var press = sendPress;
     if (!press || !press.live) return;
+    /* a locked note is no longer under the finger: the bar's cancel button and
+       its own drag are what throw it away now */
+    if (press.locked || recLocked) return;
     var dx = Math.abs(ev.clientX - press.x);
     if (dx > 90) press.away = true;
+    if (press.y - ev.clientY > LOCK_LIFT && press.y - ev.clientY > dx) {
+      lockRecording(press);
+      return;
+    }
     var bar = $('#recording');
     var hint = $('#recHint');
     if (bar) {
@@ -11430,11 +11479,14 @@
     if (!press) return;
     press.up = true;
     if (press.live) {
-      stopRecording(ev.type !== 'pointercancel' && !press.away);
       var bar = $('#recording');
       if (bar) { bar.classList.remove('dragging'); bar.setAttribute('data-away', 'no'); }
-      var hint = $('#recHint');
-      if (hint) hint.hidden = true;
+      /* locked: the finger comes up and the note keeps recording */
+      if (!recLocked) {
+        stopRecording(ev.type !== 'pointercancel' && !press.away);
+        var hint = $('#recHint');
+        if (hint) hint.hidden = true;
+      }
     }
     sendLast = { mode: press.mode, held: press.held };
     sendPress = null;
@@ -11478,29 +11530,21 @@
     return true;
   };
 
-  /* whisper, burning and send-later are behind a long press on Send and nowhere
-     else now, so the button says so twice: a small mark that is always there, and
-     one tip on the first visit that does not come back. The mark is a child of the
-     button and composer.js rewrites that button's HTML when it loads, so it is put
-     back if it disappears - the same guard composer.js uses on its own arrow. */
-  function markSendHold() {
+  /* whisper, burning and send-later are behind a long press on Send, and one tip
+     on the first visit says so. The button itself carries no mark any more: the
+     small dot in its corner read as a dot on the record button, and it is gone.
+     What stays is the guard under it - composer.js rewrites this button's HTML
+     when it loads, which takes the mode icon with it, so the icon is put back. */
+  function guardSendMode() {
     $$('.send-btn').forEach(function (btn) {
-      if (btn.__nkDot) return;
-      btn.__nkDot = 1;
+      if (btn.__nkGuard) return;
+      btn.__nkGuard = 1;
       var paint = function () {
         /* a rewrite by composer.js takes the icon with it: put the mode back */
         if (btn.id === 'sendBtn' && !btn.querySelector('svg[data-nk-mode]')) {
           btn.__nkMode = null;
           paintSendMode();
         }
-        if (btn.querySelector('.hold-dot')) return;
-        try { if (window.getComputedStyle(btn).position === 'static') btn.style.position = 'relative'; } catch (e) {}
-        var dot = document.createElement('span');
-        dot.className = 'hold-dot';
-        dot.setAttribute('aria-hidden', 'true');
-        dot.style.cssText = 'position:absolute;top:5px;inset-inline-start:6px;width:4px;height:4px;' +
-          'border-radius:99px;background:currentColor;opacity:.6;pointer-events:none';
-        btn.appendChild(dot);
       };
       paint();
       if (window.MutationObserver) new MutationObserver(paint).observe(btn, { childList: true });
@@ -11520,8 +11564,14 @@
       'Press and hold Send for whisper, burning and send later'), btn);
   }
 
-  $('#composer').addEventListener('submit', function (e) { e.preventDefault(); sendMessage(); });
-  markSendHold();
+  $('#composer').addEventListener('submit', function (e) {
+    e.preventDefault();
+    /* a locked voice note is sent by this button: it is the send for the
+       recording that is still running, not for an empty box */
+    if (recLocked) { stopRecording(true); return; }
+    sendMessage();
+  });
+  guardSendMode();
   var composerForm = $('#composer');
   if (composerForm) {
     composerForm.addEventListener('focusin', holdTipOnce, { once: true });
