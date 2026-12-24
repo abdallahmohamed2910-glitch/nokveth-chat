@@ -1,6 +1,16 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules (V58)
+// Nokveth Chat — Firestore security rules (V59)
+//   V59  the site has a song. One document, song/site, holds which track is
+//        playing, the instant its clock starts from, the position that
+//        instant refers to, how long the track is, and whether it is
+//        playing. Any member may write it - anyone may start, stop or
+//        change the song for everybody - under a fixed field list and a
+//        bound on every field, and the track id is the eleven characters
+//        YouTube uses so the address built from it cannot be bent into
+//        anything else. Nothing here records a heartbeat: a position is
+//        derived from startedAt and the reader's own clock. See the song
+//        block below. Everything in V58 is unchanged.
 //   V58  a member's features come from the plans table as it stands, never from
 //        a copy kept on the account. permOf() answers from a switch the owner
 //        set by hand on that one account and otherwise from the plan, read in
@@ -1997,6 +2007,56 @@ service cloud.firestore {
       allow read: if member();
       allow create, update: if allowedHere() && valid();
       allow delete: if allowedHere();
+    }
+
+    /* ---------- the site's song ------------------------------------------
+       One document, song/site, is the whole state of the song the site is
+       playing: which track, the instant the clock starts from, the position
+       that instant refers to, how long the track is, and whether it is
+       playing. Every screen derives its position from this document and its
+       own clock, so nothing here records a heartbeat and a tab that closes
+       costs nothing.
+
+       Any member may write it, because anyone may start, stop or change the
+       song for everybody - that is the feature. A guest may not: his door is
+       the owner's chat, and this is the public site. The field list is the
+       whole vocabulary and the sizes are bounds, not hopes: the track id is
+       the eleven characters YouTube uses, so the address the page builds from
+       it cannot be bent into something else, and the name and the album are
+       capped so this document stays small enough to be one small document.
+
+       `startedAt` is a timestamp and nothing more: it says when, it does not
+       grant anything. A client that writes it badly can only make its own
+       screen seek; it cannot reach any other document through it. */
+    match /song/{docId} {
+      function shapeOk() {
+        return request.resource.data.keys().hasOnly(['videoId', 'title', 'dur', 'at', 'startedAt', 'playing', 'albumId', 'by', 'byName', 'updatedAt'])
+          && request.resource.data.videoId is string
+          && request.resource.data.videoId.matches('^[A-Za-z0-9_-]{11}$')
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 120
+          && request.resource.data.dur is number
+          && request.resource.data.dur >= 0
+          && request.resource.data.dur <= 86400
+          && request.resource.data.at is number
+          && request.resource.data.at >= 0
+          && request.resource.data.at <= 86400
+          /* a position inside the track: without this a member, or a client
+             left on an old build, can write a second past the end and every
+             screen then skips forward on its own. A track whose length is not
+             known yet (0) is the one case where there is nothing to compare to */
+          && (request.resource.data.dur == 0 || request.resource.data.at <= request.resource.data.dur)
+          && request.resource.data.startedAt is timestamp
+          && request.resource.data.playing is bool
+          && request.resource.data.albumId is string
+          && request.resource.data.albumId.size() <= 40
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.byName == myName()
+          && request.resource.data.updatedAt == request.time;
+      }
+      allow read: if member();
+      allow create, update: if member() && docId == 'site' && shapeOk();
+      allow delete: if isOwner() && docId == 'site';
     }
 
     /* ---------- the shared album ------------------------------------------

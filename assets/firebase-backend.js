@@ -319,6 +319,121 @@
     return fs.deleteDoc(fs.doc(this.db, 'watch', String(key))).catch(function () {});
   };
 
+  /* ---------------- the site's song ----------------
+     One document, song/site, is the whole state: which track, the instant the
+     clock starts from, the position that instant refers to, how long the track
+     is, and whether it is playing. Any member may write it, because anyone may
+     start, stop or change the song for everybody; the rules hold the field
+     list and the sizes. Nothing here counts seconds: the document and each
+     screen's own clock are the position. */
+  FirebaseBackend.prototype.songRef = function () {
+    var fs = this._fs;
+    if (!fs || !this.db) return null;
+    return fs.doc(this.db, 'song', 'site');
+  };
+
+  FirebaseBackend.prototype.onSong = function (cb) {
+    var fs = this._fs;
+    var ref = this.songRef();
+    if (!fs || !ref) return null;
+    return fs.onSnapshot(ref, function (snap) {
+      cb(snap && typeof snap.exists === 'function' && snap.exists() ? snap.data() : null);
+    }, function (err) { cb(null, err || true); });
+  };
+
+  FirebaseBackend.prototype.getSong = function () {
+    var fs = this._fs;
+    var ref = this.songRef();
+    if (!fs || !ref) return Promise.resolve(null);
+    return fs.getDoc(ref).then(function (snap) {
+      return snap && snap.exists() ? snap.data() : null;
+    }).catch(function () { return null; });
+  };
+
+  /* the shape every write of this document has: the field list the rules
+     allow, nothing else. `startedAtMs` is the instant the document's `at` was
+     true; without one the server's own clock is used, which is right for a
+     play or a stop and wrong for an advance, because an advance has to start
+     where the last track ended. */
+  FirebaseBackend.prototype._songDoc = function (p) {
+    var fs = this._fs;
+    var clamp = function (v) { var n = Number(v) || 0; return Math.max(0, Math.min(86400, n)); };
+    var started = (p && p.startedAtMs) ? fs.Timestamp.fromMillis(Math.round(Number(p.startedAtMs))) : fs.serverTimestamp();
+    return {
+      videoId: String((p && p.videoId) || '').slice(0, 11),
+      title: String((p && p.title) || '').slice(0, 120),
+      dur: clamp(p && p.dur),
+      at: clamp(p && p.at),
+      startedAt: started,
+      playing: !!(p && p.playing),
+      albumId: String((p && p.albumId) || '').slice(0, 40),
+      by: this.session.uid,
+      byName: String(this.session.name || '').slice(0, 60),
+      updatedAt: fs.serverTimestamp()
+    };
+  };
+
+  FirebaseBackend.prototype.songSet = function (patch) {
+    var fs = this._fs;
+    var ref = this.songRef();
+    if (!fs || !ref) return Promise.reject(new Error('Not ready.'));
+    return fs.setDoc(ref, this._songDoc(patch));
+  };
+
+  /* A change that has to be decided against the document as it stands. The
+     caller returns the fields to write, or null to leave the site exactly as
+     it is - which is how two screens that reach the end of a track at the same
+     moment cannot skip two tracks: the second one finds a document that no
+     longer holds the track it was advancing from, and writes nothing. */
+  FirebaseBackend.prototype.songAdvance = function (expectedVideoId, expectedStartMs, next) {
+    var fs = this._fs;
+    var self = this;
+    var ref = this.songRef();
+    if (!fs || !ref) return Promise.reject(new Error('Not ready.'));
+    return fs.runTransaction(this.db, function (tx) {
+      return tx.get(ref).then(function (snap) {
+        var cur = snap && snap.exists() ? snap.data() : null;
+        if (!cur) return 'skipped';
+        if (String(cur.videoId || '') !== String(expectedVideoId || '')) return 'skipped';
+        var curStart = 0;
+        var stamp = cur.startedAt;
+        if (stamp && typeof stamp.toMillis === 'function') curStart = stamp.toMillis() || 0;
+        else if (stamp && typeof stamp.seconds === 'number') curStart = stamp.seconds * 1000;
+        if (Math.round(curStart) !== Math.round(Number(expectedStartMs) || 0)) return 'skipped';
+        tx.set(ref, self._songDoc(next));
+        return 'written';
+      });
+    });
+  };
+
+  /* the length of the track, written once by the first screen that measured
+     it, guarded the same way so it can never land on a different song */
+  FirebaseBackend.prototype.songDur = function (expectedVideoId, expectedStartMs, dur) {
+    var fs = this._fs;
+    var self = this;
+    var ref = this.songRef();
+    if (!fs || !ref) return Promise.reject(new Error('Not ready.'));
+    return fs.runTransaction(this.db, function (tx) {
+      return tx.get(ref).then(function (snap) {
+        var cur = snap && snap.exists() ? snap.data() : null;
+        if (!cur) return 'skipped';
+        if (String(cur.videoId || '') !== String(expectedVideoId || '')) return 'skipped';
+        var curStart = 0;
+        var stamp = cur.startedAt;
+        if (stamp && typeof stamp.toMillis === 'function') curStart = stamp.toMillis() || 0;
+        else if (stamp && typeof stamp.seconds === 'number') curStart = stamp.seconds * 1000;
+        if (Math.round(curStart) !== Math.round(Number(expectedStartMs) || 0)) return 'skipped';
+        var doc = self._songDoc({
+          videoId: cur.videoId, title: cur.title, dur: dur, at: cur.at,
+          playing: cur.playing, albumId: cur.albumId,
+          startedAtMs: curStart || Date.now()
+        });
+        tx.set(ref, doc);
+        return 'written';
+      });
+    });
+  };
+
   /* ---------------- the shared album ----------------
      An album is one document with a name and a room, and one document per song
      underneath it. The songs are documents rather than a list on the album for

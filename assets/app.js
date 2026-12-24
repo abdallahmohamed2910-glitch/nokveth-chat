@@ -974,7 +974,17 @@
           backend: function () { return state.backend; },
           me: function () { return state.me; },
           toast: toast,
-          playSong: playAlbumSong,
+          /* the public room's album is the site's album: a press on one of its
+             songs starts the site's song, which is one strip and one player
+             for everybody. A private room's album keeps playing in that room,
+             where nobody outside it can hear it. */
+          playSong: function (albumId, videoId) {
+            if (albumKey() === 'general' && window.NokvethSong && window.NokvethSong.playTrack) {
+              window.NokvethSong.playTrack(videoId, true);
+              return;
+            }
+            playAlbumSong(albumId, videoId);
+          },
           toggleWatch: toggleWatchPlay,
           nextWatch: nextInQueue,
           /* the strip names the song from the album's own list, and that list
@@ -996,6 +1006,19 @@
       var btn = $(sel);
       if (btn) btn.addEventListener('click', openAlbum);
     });
+    /* the site's song: one document, one strip, one player. It owns its own
+       state and asks this file for nothing but the backend, who is looking,
+       and the System chat's screen builders. */
+    if (window.NokvethSong && window.NokvethSong.init) {
+      try {
+        window.NokvethSong.init({
+          backend: function () { return state.backend; },
+          me: function () { return state.me; },
+          toast: toast,
+          sys: { screen: sysScreen, card: sysCard, btn: sysBtn, close: sysCloseScreen }
+        });
+      } catch (e) {}
+    }
     wireLive();
     watchRoomCall();
     wireLockAndAlerts();
@@ -5337,6 +5360,7 @@
     ['المحادثات', 'كل محادثة خاصة: مين مع مين، آخر رسالة، وإمتى. قراءة بس'],
     ['الرومات', 'كل روم: الاسم، صاحب الروم، الأعضاء، والحالة. قراءة بس'],
     ['الأرقام', 'الحسابات، الأونلاين، رسايل الروم'],
+    ['الأغنية', 'أغنية الموقع: تشغيل ووقف للكل، والقايمة اللي بتتغير'],
     ['التسجيلات', 'تسجيلات المكالمات'],
     ['باك اب', 'كل حاجة في أربع ملفات'],
     ['الأوامر', 'القايمة دي']
@@ -6880,6 +6904,11 @@
     if (sysHas(f, 'الرومات')) { sysRoomsScreen(); return; }
     if (sysHas(f, 'قفل الموقع')) { sysLockScreen(); return; }
     if (sysHas(f, 'الارقام') || sysHas(f, 'ارقام')) { sysNumbers(); return; }
+    if (sysHas(f, 'الاغنيه') || sysHas(f, 'اغنيه') || sysHas(f, 'الموسيقي')) {
+      if (window.NokvethSong && window.NokvethSong.sysCommand) window.NokvethSong.sysCommand();
+      else sysPush(sysSay(T('الصفحة مش محمّلة بالكامل.', 'The page is not fully loaded.')));
+      return;
+    }
     if (sysHas(f, 'التسجيلات') || sysHas(f, 'تسجيلات')) { sysRecordingsScreen(); return; }
     if (sysHas(f, 'باك اب') || sysHas(f, 'باكاب') || sysHas(f, 'نسخه احتياطيه')) { sysBackup(); return; }
     sysPush(sysSay(T('مش فاهم الأمر ده. اكتب «الأوامر» وهتلاقي القايمة كلها.',
@@ -6896,6 +6925,9 @@
     var tier = btn.getAttribute('data-tier') || '';
     var tiers = ['free', 'pro', 'max'];
     ev.preventDefault();
+    /* the site's song keeps its own buttons in the System chat: it answers
+       for them here, so this file does not have to know them */
+    if (window.NokvethSong && window.NokvethSong.sysAct && window.NokvethSong.sysAct(act, btn)) return;
     if (act === 'cmds') { sysCmdList(); return; }
     if (act === 'prayer-open') { sysPrayerScreen(); return; }
     if (act === 'lock-open') { sysLockScreen(); return; }
