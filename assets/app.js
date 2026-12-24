@@ -3135,6 +3135,9 @@
   var watchState = {
     key: '', doc: null, player: null, entry: null, ready: false, mine: false,
     receivedAt: 0, timer: 0, joined: false, lastDoc: null, title: '', titleFor: '',
+    /* somebody who pressed ✕ to leave is not pulled back in by the next beat;
+       everybody else joins what the room is already playing */
+    left: false,
     watchdog: 0, probe: null, retry: 0, actuallyPlaying: false,
     muted: false, native: null
   };
@@ -4050,6 +4053,7 @@
   }
 
   function leaveWatch() {
+    watchState.left = true;
     watchState.joined = false;
     hideWatchBar();
     paintWatchStrip();
@@ -4180,7 +4184,15 @@
       });
     }
     paintWatchStrip();
-    if (!watchState.joined) { hideWatchBar(); return; }
+    if (!watchState.joined) {
+      /* a person arriving in a room where something is already playing should
+         hear it, not find a strip they have to press - and an open screen that
+         reloads into a new build should not go silent either. The browser may
+         still refuse to start the sound without a gesture; the bar then shows
+         the play button, which is the honest state rather than a hidden one. */
+      if (!doc.playing || watchState.left) { hideWatchBar(); return; }
+      watchState.joined = true;
+    }
     watchBar().hidden = false;
     var target = Number(doc.at) || 0;
     if (doc.playing) target += Math.max(0, (Date.now() - watchState.receivedAt) / 1000);
@@ -4314,6 +4326,7 @@
      already has, at the point the room is at */
   function joinWatch() {
     if (!watchState.doc || !watchState.doc.src) return;
+    watchState.left = false;
     watchState.joined = true;
     watchBar().hidden = false;
     applyWatch(watchState.doc);
@@ -4462,6 +4475,7 @@
     unlockOrientation();
     if (fsIdle) { clearTimeout(fsIdle); fsIdle = 0; }
     watchState.joined = false;
+    watchState.left = false;
     watchState.title = '';
     watchState.titleFor = '';
     watchState.lastDoc = null;
