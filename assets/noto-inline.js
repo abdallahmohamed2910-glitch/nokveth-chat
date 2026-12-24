@@ -45,21 +45,35 @@
 
   /* the same shape emoji-inline.js gives a sprite tile, so the animator picks it
      up and swaps in the Lottie on its own */
-  function lottieTile(ch) {
+  function lottieTile(ch, original) {
     var s = document.createElement('span');
     s.className = 'nkemo-anim';
     s.setAttribute('data-e', ch);
     s.setAttribute('draggable', 'false');
-    /* the site's own loader, the same call emoji-inline.js makes when it swaps a
-       tile. It answers straight away whether this codepoint has an animation to
-       load at all; a plain character is returned when it does not, so the
-       device draws it. Nothing here waits on a timer: a node that has art
-       promised must never be taken away from it. */
-    var started = false;
-    if (window.NOK_LOTTIE_INTO) {
-      try { started = !!window.NOK_LOTTIE_INTO(s, keyOf(ch)); } catch (e) {}
+    var key = keyOf(ch);
+
+    /* The site's loader only loads into a node that is already on the page, and
+       it answers yes for any codepoint in its list whether or not it actually
+       loaded anything. Starting it before the node is inserted therefore did
+       nothing at all, and the emoji played the animation it had and then went
+       blank when this node took its place. So the start waits for the node to
+       be in the page, and the check afterwards is the animation itself: if
+       there is nothing in the span a moment later, the node that was there
+       before goes back, so the worst case is the art it already had. */
+    function start() {
+      if (!s.parentNode) return;
+      if (window.NOK_LOTTIE_INTO) {
+        try { window.NOK_LOTTIE_INTO(s, key); } catch (e) {}
+      }
+      setTimeout(function () {
+        if (!s.parentNode) return;
+        if (s.querySelector('svg') || s.__anim) return;
+        var back = original || document.createTextNode(ch);
+        if (back.parentNode) back.parentNode.removeChild(back);
+        s.parentNode.replaceChild(back, s);
+      }, 1500);
     }
-    if (!started) return document.createTextNode(ch);
+    setTimeout(start, 0);
     return s;
   }
 
@@ -89,7 +103,7 @@
     var src = stillFor(key);
     if (hasLottie) {
       /* rung 1: it should be the tile the animator turns into the Lottie */
-      if (isRaster) return lottieTile(ch);
+      if (isRaster) return lottieTile(ch, node);
       return null;
     }
     /* rung 2: no Lottie, and the site animates it - leave it exactly as it is */
