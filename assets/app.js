@@ -9576,7 +9576,19 @@
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        /* An installed app is never closed, so nothing would ever ask whether
+           there is a new build: the browser only looks on a navigation, and an
+           app that is already open does not navigate. Ask on a timer, and again
+           whenever the app comes back to the front. */
+        var check = function () { try { reg.update(); } catch (e) {} };
+        setInterval(check, 60000);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') check();
+        });
+        window.addEventListener('online', check);
+        setTimeout(check, 8000);
+      }).catch(function () {});
     });
   }
 
