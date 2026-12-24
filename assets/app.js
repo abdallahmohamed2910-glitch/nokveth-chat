@@ -575,6 +575,22 @@
     if (/weak-password/i.test(both)) return 'That password is too short.';
     /* a refused message says what the card says, not "could not send" */
     if (/forbidden-text/i.test(both)) return refusalLine();
+    /* the upload signature comes from the Worker, and its codes are ours:
+       "sign_read_failed" is the Worker failing to read the member's own account
+       document, and a person reading that learns nothing. Say what happened and
+       what he can do about it. */
+    if (/sign_/.test(both)) {
+      if (/too_many/.test(both)) {
+        return T('وصلت حد الرفع المسموح في الوقت ده. جرب بعد شوية.',
+          'You have reached the upload limit just now. Try again shortly.');
+      }
+      if (/sign_missing/.test(both)) {
+        return T('الرفع مش متظبط على السيرفر دلوقتي. قول للـowner.',
+          'Uploads are not set up on the server just now. Tell the owner.');
+      }
+      return T('مش قادر أجهّز الرفع دلوقتي. جرب تاني بعد شوية، ولو المشكلة فضلت قول للـowner.',
+        'Could not prepare the upload just now. Try again shortly, and tell the owner if it keeps happening.');
+    }
     /* Cloudinary and Storage answer with codes of their own: an upload that
        failed is one sentence, never "storage/unauthorized" on the screen */
     if (/storage\/|upload|payload|too large|content-type|cloudinary|invalid image|file size/i.test(both)) {
@@ -8561,7 +8577,23 @@
      the send button */
   function recComposer(on, form) {
     var f = form || $('#composer');
-    if (f && f.classList) f.classList.toggle('rec-on', !!on);
+    if (!f || !f.classList) return;
+    /* the row must not change height when the bar replaces the pill. The button
+       is centred in the row, so a row that loses 4px lifts the button 2px and a
+       row that gains one drops it - which is exactly the 3px jump he saw. The
+       height is measured once, while the pill is still there, and pinned for as
+       long as the recording runs. No number is written down here on purpose:
+       the pill's height depends on the text size and the screen. */
+    if (on) {
+      if (!f.__nkRecH) {
+        var h = f.getBoundingClientRect().height;
+        if (h) { f.__nkRecH = h; f.style.minHeight = h + 'px'; }
+      }
+    } else if (f.__nkRecH) {
+      f.__nkRecH = 0;
+      f.style.minHeight = '';
+    }
+    f.classList.toggle('rec-on', !!on);
   }
   var recAudio = null, recAnalyser = null, recRaf = null, recCap = null;
   var recSpeech = null, recTranscript = '';
@@ -12560,11 +12592,13 @@
     var preview = $('#vsPreview');
     var cropEl = $('#vsCrop');
     function placeCrop() {
-      if (!cropEl) return;
-      cropEl.style.left = (crop.x * 100) + '%';
-      cropEl.style.top = (crop.y * 100) + '%';
-      cropEl.style.width = (crop.w * 100) + '%';
-      cropEl.style.height = (crop.h * 100) + '%';
+      if (!cropEl || !preview) return;
+      var pr = preview.getBoundingClientRect();
+      var dr = drawnRect();
+      cropEl.style.left = (dr.left - pr.left + crop.x * dr.width) + 'px';
+      cropEl.style.top = (dr.top - pr.top + crop.y * dr.height) + 'px';
+      cropEl.style.width = (crop.w * dr.width) + 'px';
+      cropEl.style.height = (crop.h * dr.height) + 'px';
     }
     function clampCrop() {
       var MIN = 0.08;
@@ -12573,11 +12607,26 @@
       crop.x = Math.min(Math.max(crop.x, 0), 1 - crop.w);
       crop.y = Math.min(Math.max(crop.y, 0), 1 - crop.h);
     }
+    /* the picture's own rectangle inside the box. The video is drawn with
+       object-fit: contain, so the box and the picture are not the same rect
+       whenever their shapes differ, and a frame clamped to the box would cut
+       something other than what he framed. Everything here - the pointer
+       fractions, the clamping and the frame's own position - is measured
+       against this rect, so the fractions handed to the encoder are fractions
+       of the video and nothing else. */
+    function drawnRect() {
+      var er = video.getBoundingClientRect();
+      var vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+      if (!vw || !vh || !er.width || !er.height) return er;
+      var scale = Math.min(er.width / vw, er.height / vh);
+      var w = vw * scale, h = vh * scale;
+      return { left: er.left + (er.width - w) / 2, top: er.top + (er.height - h) / 2, width: w, height: h };
+    }
     (function wireCrop() {
       if (!preview || !cropEl) return;
       var drag = null;
       function frac(ev) {
-        var r = preview.getBoundingClientRect();
+        var r = drawnRect();
         return {
           x: (ev.clientX - r.left) / Math.max(1, r.width),
           y: (ev.clientY - r.top) / Math.max(1, r.height)
