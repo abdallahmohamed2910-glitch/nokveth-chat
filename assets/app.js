@@ -12365,7 +12365,7 @@
 
   /* ---------------- video stickers ----------------
    *
-   * A clip becomes a sticker the way Telegram does it: at most three seconds,
+   * A clip becomes a sticker the way Telegram does it: at most ten seconds,
    * 512 on the long side, silent, looping. Everything happens on the device:
    * the frames are drawn to a canvas at that size and recorded from the
    * canvas, so what is stored is already the right size and has no audio
@@ -12375,7 +12375,7 @@
    * WebM, Safari gives MP4, and the stored blob keeps its real type so the
    * player knows what it is. Picking one container would have locked a whole
    * family of phones out of making a sticker at all. */
-  var VIDEO_STICKER_MAX = 3;      /* seconds */
+  var VIDEO_STICKER_MAX = 10;     /* seconds, a ceiling: a shorter clip gives a shorter sticker */
   var VIDEO_STICKER_SIDE = 512;   /* the long side */
 
   function videoStickerMime() {
@@ -12484,8 +12484,8 @@
         '<button class="icon-btn" id="vsClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
         '<div class="vs-preview"><video id="vsVideo" muted playsinline preload="metadata" src="' + esc(url) + '"></video></div>' +
-        '<p class="hint">' + T('أول ٣ ثواني من الفيديو، من غير صوت، وتلف لوحدها.',
-          'The first three seconds, silent, and it loops on its own.') + '</p>' +
+        '<p class="hint">' + T('أول ١٠ ثواني من الفيديو، من غير صوت، وتلف لوحدها.',
+          'The first ten seconds, silent, and it loops on its own.') + '</p>' +
         '<div class="field"><label for="vsStart">' + T('يبدأ من ', 'Starts at ') +
           '<span id="vsStartLabel">' + T('0.0 ثانية', '0.0s') + '</span></label>' +
           '<input id="vsStart" type="range" min="0" max="0" step="0.1" value="0"></div>' +
