@@ -346,13 +346,14 @@ service cloud.firestore {
        else comes from the plans table as it stands for this request, so the
        owner's save is live for enforcement at once and nobody keeps a copy of
        the plan from the day they joined or were upgraded. */
+    /* one expression, because rules have no statements: owner and guest are
+       always true, an explicit override wins over the plan, and everything
+       else falls to the plan default. */
     function permOf(uid, name) {
-      if (isOwner() || isGuest()) return true;
-      let a = acct(uid);
-      if (a.get('permOverrides', {}).get(name, false) == true) {
-        return a.get('perms', {}).get(name, false) == true;
-      }
-      return planDefault(uid, name);
+      return isOwner() || isGuest()
+        || (acct(uid).get('permOverrides', {}).get(name, false) == true
+              ? acct(uid).get('perms', {}).get(name, false) == true
+              : planDefault(uid, name));
     }
     function permOn(name) {
       return signedIn() && !isGuest() && permOf(request.auth.uid, name);
@@ -1160,13 +1161,14 @@ service cloud.firestore {
               /* V13 — the owner is called like anybody else now. His own
                  switches never limit him, so the check is skipped for him. */
               && (request.resource.data.members[1] == ownerUid()
-                  || permOf(request.resource.data.members[1], 'calls'))
+                  || permOf(request.resource.data.members[1], 'calls')))
           || (!isGuest()
               && request.resource.data.room == 'general'
               && request.resource.data.members.size() == 1
               && request.resource.data.hostUid == request.auth.uid
               && request.resource.data.names.size() == 1
-              && request.resource.data.names[0] == myName())
+              && request.resource.data.names[0] == myName()
+            )
         )
         /* R4 — the state is one of the five the app draws; a made-up state
            would leave a call nobody can see and nobody can prune */
