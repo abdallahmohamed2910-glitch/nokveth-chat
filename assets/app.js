@@ -7794,6 +7794,9 @@
     var grid = $('#stickerGrid');
     if (!grid) return;
     if (window.NokvethEmoji) window.NokvethEmoji.fromStickers(state.stickers);
+    /* the picker's own shelf of his emoji reads this list, and it has to be told
+       when the list changes: the tab is usually built before the stickers land */
+    if (window.NOKVETH_EMOJI_MINE) { try { window.NOKVETH_EMOJI_MINE(); } catch (e) {} }
     var html = state.stickers.map(function (s) {
       var canDelete = !s.builtin && state.me && (state.me.admin || same(s.owner, state.me.name));
       return '<button type="button" class="sticker-tile" data-sticker="' + esc(s.id) + '" title="' + esc(s.name) + '">' +
