@@ -69,6 +69,12 @@
     backend: null,
     /* a stream that is refused must not read as an empty room */
     streamBroken: false,
+    /* the room's own truth arrives late: until it does, an empty list has to
+       say it is still loading, and only after that may it say the room is
+       empty. Saying "no messages" while the answer is still on its way is the
+       one lie that makes a room look broken. */
+    messagesLoaded: false,
+    roomsLoaded: false,
     me: null,
     accounts: [],
     online: [],
@@ -1791,6 +1797,7 @@
     if (state.backend.onMyRooms) {
       state.backend.onMyRooms(function (list) {
         state.roomsFailed = false;
+        state.roomsLoaded = true;
         state.rooms = list || [];
         renderRoomsSide();
         if (state.room.open) {
@@ -2006,6 +2013,7 @@
   function loadInitial() {
     return state.backend.loadMessages({ limit: PAGE }).then(function (page) {
       state.messages = page.messages || [];
+      state.messagesLoaded = true;
       state.hasMore = !!page.hasMore;
       state.messages.forEach(function (m) { state.knownIds[m.id] = true; });
       return renderMessages();
@@ -2019,6 +2027,13 @@
           renderMessages();
         });
       }
+    }).catch(function () {
+      /* a first page that never lands is not a room that is still loading:
+         the list says what is true, that it could not be read, instead of
+         waiting on a sentence that will never change */
+      state.messagesLoaded = true;
+      state.streamBroken = true;
+      return renderMessages();
     });
   }
 
@@ -2067,6 +2082,7 @@
 
   function onLiveUpdate() {
     state.streamBroken = false;
+    state.messagesLoaded = true;
     var fetchPage = state.backend.latestPage
       ? Promise.resolve(state.backend.latestPage())
       : state.backend.loadMessages({ limit: PAGE }).then(function (p) { return p.messages; });
@@ -4128,9 +4144,50 @@
     if (!watchState.muted && p.unMute) p.unMute();
   }
 
+  /* Closing the picture is a decision, not a mood. It has to survive leaving
+     the app: a flag that lives only in memory is cleared by the next load, so
+     the room's document pulls the film straight back up and the person who
+     closed it finds it open again. What he closed is remembered per room, in
+     the same storage the site keeps its other small state in, and it is
+     remembered by identity rather than by "something was closed here": an
+     album is remembered as the album, so a song advancing inside it does not
+     reopen the bar, while anything new that somebody starts still opens
+     normally. */
+  var CLOSED_FOR_MS = 24 * 60 * 60 * 1000;
+  function closedStoreKey() {
+    return 'nokveth.watchclosed.' + (watchState.key || 'general');
+  }
+  function watchIdent(doc) {
+    if (!doc || (!doc.src && !doc.id)) return '';
+    if (doc.albumId) return 'album:' + doc.albumId;
+    return 'one:' + (doc.id || doc.src);
+  }
+  function closedRemember(doc) {
+    try {
+      localStorage.setItem(closedStoreKey(), JSON.stringify({ ident: watchIdent(doc), at: Date.now() }));
+    } catch (e) {}
+  }
+  function closedForget() {
+    try { localStorage.removeItem(closedStoreKey()); } catch (e) {}
+  }
+  /* a decision about one thing is not a decision about everything that comes
+     after it: the mark stops applying by itself after a day, so a film somebody
+     plays again tomorrow still opens */
+  function closedStill(doc) {
+    try {
+      var raw = localStorage.getItem(closedStoreKey());
+      if (!raw) return false;
+      var v = JSON.parse(raw);
+      if (!v || !v.ident) { closedForget(); return false; }
+      if (v.at && (Date.now() - v.at) > CLOSED_FOR_MS) { closedForget(); return false; }
+      return v.ident === watchIdent(doc);
+    } catch (e) { return false; }
+  }
+
   function leaveWatch() {
     watchState.left = true;
     watchState.joined = false;
+    closedRemember(watchState.doc);
     hideWatchBar();
     paintWatchStrip();
   }
@@ -4283,7 +4340,9 @@
          reloads into a new build should not go silent either. The browser may
          still refuse to start the sound without a gesture; the bar then shows
          the play button, which is the honest state rather than a hidden one. */
-      if (!doc.playing || watchState.left) { hideWatchBar(); return; }
+      /* what he closed stays closed across a reload, and the strip is what
+         stays on screen to tell him it is there and to open it again */
+      if (!doc.playing || watchState.left || closedStill(doc)) { hideWatchBar(); return; }
       watchState.joined = true;
     }
     watchBar().hidden = false;
@@ -4360,6 +4419,8 @@
 
   function openWatch(srcOrEntry) {
     if (!planAllows('watch', 'free')) return lockToast(planNeed('watch') || 'pro');
+    /* he is opening something himself: the closed mark has done its job */
+    closedForget();
     var key = watchKey();
     if (watchState.key !== key) { stopWatch(); watchState.key = key; }
     var entry = typeof srcOrEntry === 'string'
@@ -4420,6 +4481,7 @@
   function joinWatch() {
     if (!watchState.doc || !watchState.doc.src) return;
     watchState.left = false;
+    closedForget();
     watchState.joined = true;
     watchBar().hidden = false;
     applyWatch(watchState.doc);
@@ -4809,7 +4871,11 @@
         ? '<div class="empty-room">' + (ar()
             ? 'الروم مقدرتش تتقرا دلوقتي. ده مش معناه إنها فاضية — حدّث الصفحة وجرّب تاني.'
             : 'The room could not be read just now. That is not an empty room. Reload and try again.') + '</div>'
-        : '<div class="empty-room">No messages yet. Say something.</div>');
+        : !state.messagesLoaded
+          ? '<div class="empty-room loading">' + (ar()
+              ? 'بنجيب الرسايل…'
+              : 'Loading the messages…') + '</div>'
+          : '<div class="empty-room">No messages yet. Say something.</div>');
       fillCardTitles(listEl);
       /* an invite carries the game's own address, so the message gets one
          button that opens that game instead of a code to copy by hand */
@@ -9076,7 +9142,9 @@
       ? '<li class="empty-row">' + (ar()
           ? 'الرومات مقدرتش تتقرا دلوقتي. ده مش معناه إن مفيش رومات — جرّب تحديث.'
           : 'The rooms could not be read just now. That does not mean you have none. Reload and try again.') + '</li>'
-      : '<li class="empty-row">No rooms yet</li>');
+      : !state.roomsLoaded
+        ? '<li class="empty-row">' + (ar() ? 'بنجيب الرومات…' : 'Loading the rooms…') + '</li>'
+        : '<li class="empty-row">No rooms yet</li>');
     /* a room is a Pro thing: the button stays, with a lock, so a Free account
        can see that rooms exist */
     $('#newRoomBtn').hidden = false;
