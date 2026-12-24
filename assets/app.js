@@ -6561,7 +6561,8 @@
   function sysPrayerPaint() {
     sysScreen('<section class="sys-screen" id="prayerScreen">' +
       '<header class="sys-screen-head"><strong>' + esc(T('الصلاة', 'Prayer')) + '</strong></header>' +
-      sysPrayerBody() + '</section>', { label: T('الصلاة', 'Prayer') });
+      sysPrayerBody() + '</section>',
+      { label: T('الصلاة', 'Prayer'), buttons: [{ label: T('افتح', 'Open'), act: 'prayer-open' }] });
   }
 
   function sysPrayerScreen() {
@@ -6595,9 +6596,9 @@
            rather than report a clean save, because the difference is whether
            he is shut out of his own site. It names nobody. */
         sysPush(sysCard({
-          label: T('اتحفظ، بس الاستثناء مش شغال', 'Saved, but the exception is not in force'),
-          text: T('اتحفظ، بس الاستثناء مش شغال دلوقتي. قولّي وأنا أظبطه.',
-            'Saved, but the exception is not in force right now. Tell me and I will sort it.'),
+          label: T('اتحفظ', 'Saved'),
+          text: T('الاستثناء مش شغال دلوقتي. قولّي وأنا أظبطه.',
+            'The exception is not in force right now. Tell me and I will sort it.'),
           warn: true
         }));
         return;
@@ -6660,7 +6661,8 @@
   function sysLockPaint() {
     sysScreen('<section class="sys-screen" id="lockScreen">' +
       '<header class="sys-screen-head"><strong>' + esc(T('قفل الموقع', 'Site lock')) + '</strong></header>' +
-      sysLockBody() + '</section>', { label: T('قفل الموقع', 'Site lock') });
+      sysLockBody() + '</section>',
+      { label: T('قفل الموقع', 'Site lock'), buttons: [{ label: T('افتح', 'Open'), act: 'lock-open' }] });
   }
 
   function sysLockScreen() {
@@ -6703,9 +6705,9 @@
       sysCloseScreen();
       if (!ex.ok && d.on === true) {
         sysPush(sysCard({
-          label: T('اتحفظ، بس الاستثناء مش شغال', 'Saved, but the exception is not in force'),
-          text: T('اتحفظ، بس الاستثناء مش شغال دلوقتي. قولّي وأنا أظبطه.',
-            'Saved, but the exception is not in force right now. Tell me and I will sort it.'),
+          label: T('اتحفظ', 'Saved'),
+          text: T('الاستثناء مش شغال دلوقتي. قولّي وأنا أظبطه.',
+            'The exception is not in force right now. Tell me and I will sort it.'),
           warn: true
         }));
         return;
