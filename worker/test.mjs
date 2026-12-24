@@ -96,8 +96,8 @@ const fs = {
   'accounts/u1': { name: 'Abd', nameKey: 'abd', tier: 'free' },
   'rooms/r1': { members: ['u1', 'u3'], ownerUid: 'u1' },
   'rooms/r1/messages/rm1': { uid: 'u1', author: 'Abd', text: 'room hi' },
-  'calls/k1': { members: ['u1', 'u2'], names: ['Abd', 'Sara'], callerUid: 'u1', mode: 'video' },
-  'calls/k2': { members: ['u1'], names: ['Abd'], hostUid: 'u1', room: 'general', kind: 'room', mode: 'audio' }
+  'calls/k1': { members: ['u1', 'u2'], names: ['Abd', 'Sara'], callerUid: 'u1' },
+  'calls/k2': { members: ['u1'], names: ['Abd'], hostUid: 'u1', room: 'general', kind: 'room' }
 };
 /* a document the way Firestore answers it: booleans stay booleans and maps
    stay maps, because the plans table is a map of booleans and a stringified
@@ -269,7 +269,7 @@ console.log('notify: call');
 r = await call('POST', '/notify', { kind: 'call', callId: 'k1', lang: 'en' }, t1);
 ok('ring accepted', r.status === 200);
 const pc = pushes[pushes.length - 1];
-ok('call body names the caller and the mode', /Abd is calling \(video\)/.test(pc.payload.body), pc.payload.body);
+ok('call body names the caller', pc.payload.body === 'Abd is calling', pc.payload.body);
 ok('a call goes out as urgent', pc.headers.Urgency === 'high');
 ok('tap carries the call id', pc.payload.data.call === 'k1');
 

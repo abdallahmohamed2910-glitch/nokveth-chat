@@ -411,8 +411,8 @@ async function planFor(env, kind, body, uid, token) {
     return {
       to,
       title: ar ? 'مكالمة واردة' : 'Incoming call',
-      body: (ar ? who + ' بيتصل بيك' : who + ' is calling') + (call.data.mode === 'video' ? (ar ? ' (فيديو)' : ' (video)') : ''),
-      data: { call: body.callId, from: uid, name: who, mode: call.data.mode || 'audio' },
+      body: ar ? who + ' بيتصل بيك' : who + ' is calling',
+      data: { call: body.callId, from: uid, name: who },
       urgency: 'high',
       topic: 'call-' + body.callId
     };
@@ -428,7 +428,7 @@ async function planFor(env, kind, body, uid, token) {
       to,
       title: ar ? 'مكالمة في الروم' : 'Room call',
       body: ar ? who + ' فتح مكالمة في الروم' : who + ' started a room call',
-      data: { call: body.callId, from: uid, name: who, mode: call.data.mode || 'audio' },
+      data: { call: body.callId, from: uid, name: who },
       urgency: 'high',
       topic: 'roomcall-' + body.callId
     };

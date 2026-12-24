@@ -2976,7 +2976,6 @@
     var data = {
       callId: String(r.callId || '').slice(0, 64),
       kind: r.kind === 'room' ? 'room' : 'direct',
-      mode: r.mode === 'video' ? 'video' : 'audio',
       members: members,
       names: (r.names || []).slice(0, 12).map(function (n) { return String(n || '').slice(0, 64); }),
       by: this.session.uid,
@@ -3919,15 +3918,15 @@
   /* ---------------- calls ----------------
    * The shape is fixed by firestore.rules and is the only shape allowed:
    *
-   *   calls/<callId>             { members:[uidA,uidB], names:[...], mode,
+   *   calls/<callId>             { members:[uidA,uidB], names:[...],
    *                                state, callerUid, calleeUid, createdAt,
    *                                answeredAt, endedAt, endedBy, media }
    *   calls/<callId>/signals/*   one document per offer or answer. Signals are
    *                              append only: the rules refuse every update,
    *                              so a leg is negotiated with new documents.
    *
-   * The sound and the picture never come near Firestore: a whole call costs a
-   * handful of small writes.
+   * The sound never comes near Firestore: a whole call costs a handful of
+   * small writes.
    */
 
   FirebaseBackend.prototype._track = function (unsub) {
@@ -3944,14 +3943,13 @@
     return wrapped;
   };
 
-  FirebaseBackend.prototype.startCall = function (otherUid, otherName, mode) {
+  FirebaseBackend.prototype.startCall = function (otherUid, otherName) {
     var fs = this._fs;
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     if (!otherUid) return Promise.reject(new Error('There is nobody to call.'));
     return fs.addDoc(fs.collection(this.db, 'calls'), {
       members: [this.session.uid, otherUid],
       names: [this.session.name, otherName || ''],
-      mode: mode === 'video' ? 'video' : 'audio',
       state: 'ringing',
       callerUid: this.session.uid,
       calleeUid: otherUid,
@@ -3968,7 +3966,7 @@
 
   /* a room call: one document with room == 'general', everybody who joins
      adds themselves to members. Five people at most. */
-  FirebaseBackend.prototype.startRoomCall = function (mode) {
+  FirebaseBackend.prototype.startRoomCall = function () {
     var fs = this._fs;
     if (!this.session) return Promise.reject(new Error('You are signed out.'));
     return fs.addDoc(fs.collection(this.db, 'calls'), {
@@ -3977,7 +3975,6 @@
       room: 'general',
       kind: 'room',
       hostUid: this.session.uid,
-      mode: mode === 'video' ? 'video' : 'audio',
       state: 'active',
       createdAt: Date.now(),
       answeredAt: Date.now(),
@@ -4084,8 +4081,8 @@
     return fs.setDoc(fs.doc(this.db, 'calls', callId), patch, { merge: true });
   };
 
-  /* my microphone and camera, kept on the call document under my own uid so
-     the other side sees it the moment it changes */
+  /* my microphone, kept on the call document under my own uid so the other
+     side sees it the moment it changes */
   FirebaseBackend.prototype.setMyMedia = function (callId, row) {
     var fs = this._fs;
     if (!this.session) return Promise.resolve();
@@ -4093,8 +4090,6 @@
     data['media.' + this.session.uid] = {
       name: this.session.name,
       muted: !!row.muted,
-      camOff: !!row.camOff,
-      hasCam: !!row.hasCam,
       at: Date.now(),
       beat: Number(row.beat) || 0
     };

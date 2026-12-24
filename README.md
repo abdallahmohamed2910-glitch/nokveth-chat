@@ -202,7 +202,7 @@ assets/player.js            the video player
 assets/gallery.js           image viewer
 assets/sound.js             interface sounds
 assets/splash.js            the opening screen
-assets/calls.js             voice and video calls (WebRTC)
+assets/calls.js             voice calls (WebRTC)
 assets/games.js             the games library
 assets/games-solo.js        the single-player games
 assets/games-online.js      the turn-based online games

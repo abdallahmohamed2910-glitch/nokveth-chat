@@ -35,7 +35,7 @@ rules_version = '2';
 //        See gateAllows below, the ownerGate block, and the conversations
 //        create rules.
 //   v45  a guest account is a full chat with the owner and nothing else: he
-//        calls (voice and video), and sends stickers, pictures, video, files
+//        calls (voice), and sends stickers, pictures, video, files
 //        and voice notes inside that door, on the same rules as a member in
 //        the room. The public site — directory, presence, room, other threads
 //        — stays shut to him exactly as before, and he is still invisible in
@@ -1336,14 +1336,13 @@ service cloud.firestore {
         && request.resource.data.by == request.auth.uid
         && request.resource.data.byName == myName()
         && request.resource.data.keys().hasOnly([
-             'callId', 'kind', 'mode', 'members', 'names', 'by', 'byName',
+             'callId', 'kind', 'members', 'names', 'by', 'byName',
              'startedAt', 'endedAt', 'duration', 'bytes', 'mime', 'url',
              'publicId', 'capped', 'createdAt'
            ])
         && request.resource.data.callId is string
         && request.resource.data.callId.size() <= 64
         && request.resource.data.kind in ['direct', 'room']
-        && request.resource.data.mode in ['audio', 'video']
         && request.resource.data.members is list
         && request.resource.data.members.size() <= 12
         /* the row says the writer was in that call: a row about other people,

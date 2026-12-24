@@ -915,7 +915,7 @@
          leave empty boxes on the screen. One thread, and the way out. */
       var ownerUid = state.backend.ownerUid || '';
       var ownerName = state.backend.ownerName || 'Nokveth';
-      /* V45 — the door is a normal chat: voice and video calls, stickers,
+      /* V45 — the door is a normal chat: voice calls, stickers,
          pictures, video, files and voice notes all work inside it, exactly as
          they do for a member in the room. What stays shut is the public site
          itself: no directory, no presence, no room, no other thread. */
@@ -1312,8 +1312,7 @@
       tagline: 'Everything in Pro, plus:',
       lead: 'Everything in Pro, plus:',
       features: [
-        'Voice calls',
-        'Video calls'
+        'Voice calls'
       ] }
   ];
 
@@ -7308,7 +7307,6 @@
     paintDmGate();
     $('#dmBlock').hidden = !!opts.readOnly;
     $('#dmCall').hidden = !!opts.readOnly;
-    $('#dmVideo').hidden = !!opts.readOnly;
     $('#dmView').hidden = false;
     $('.chat').classList.add('dm-open');
     $('#sidebar').classList.remove('open');
@@ -7652,7 +7650,6 @@
     $('#dmComposer').hidden = true;
     $('#dmBlock').hidden = true;
     $('#dmCall').hidden = true;
-    $('#dmVideo').hidden = true;
     /* a summary is not a conversation with anybody: no gate switch here */
     var gateBtn = $('#dmGate');
     if (gateBtn) gateBtn.hidden = true;
@@ -8458,10 +8455,9 @@
         var names = (c.names || []).filter(Boolean);
         var who = names.length ? names.join('  /  ') : 'Two members';
         return '<div class="admin-acc" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">' +
-          '<span>' + esc(who) + ' <span class="hint">' + esc(c.mode === 'video' ? 'video' : 'voice') + '</span></span>' +
+          '<span>' + esc(who) + '</span>' +
           '<span style="display:flex;gap:6px">' +
-          '<button type="button" class="btn ghost" data-listen="' + esc(c.id) + '" data-video="0" style="width:auto;padding:0 12px;height:32px">Listen</button>' +
-          '<button type="button" class="btn ghost" data-listen="' + esc(c.id) + '" data-video="1" style="width:auto;padding:0 12px;height:32px">Watch</button>' +
+          '<button type="button" class="btn ghost" data-listen="' + esc(c.id) + '" style="width:auto;padding:0 12px;height:32px">Listen</button>' +
           '</span></div>';
       }).join('') || '<p class="hint">No calls in progress.</p>';
     });
@@ -8487,7 +8483,7 @@
       '<p>Removing an account deletes its private chats and keeps its room messages, labelled "Deleted account". The name stays reserved.</p></div>' +
       '<div class="field"><label>Calls in progress</label>' +
       '<div id="adminCalls"><p class="hint">Loading...</p></div>' +
-      '<p>Listen or watch without appearing: no microphone, no camera, no name, nothing written into the call.</p></div>' +
+      '<p>Listen without appearing: no microphone, no name, nothing written into the call.</p></div>' +
       '<div class="field"><label>Private chats</label>' +
       '<div id="adminConvs"><p class="hint">Loading…</p></div>' +
       '<p>Read-only. Opening one writes nothing: no receipt, no presence, no typing flag.</p></div>' +
@@ -8551,11 +8547,10 @@
       var btn = ev.target.closest('[data-listen]');
       if (!btn || !window.NokvethCalls) return;
       var callId = btn.getAttribute('data-listen');
-      var withVideo = btn.getAttribute('data-video') === '1';
       var call = (state.liveCalls || []).filter(function (c) { return c.id === callId; })[0];
       if (!call) return;
       closeModal();
-      window.NokvethCalls.observe(callId, call.members || [], call.names || [], withVideo, call.kind);
+      window.NokvethCalls.observe(callId, call.members || [], call.names || [], call.kind);
     });
     paintAdminPanel();
     $('#adminAccounts').addEventListener('change', function (ev) {
@@ -9956,7 +9951,7 @@
         return toast(T('المكالمات في خطة Pro Max.', 'Calls are in the Pro Max plan.'));
       }
       if (!canCall()) return callsRefused();
-      window.NokvethCalls.startRoom('audio');
+      window.NokvethCalls.startRoom();
     });
     $('#roomCallJoin').addEventListener('click', function () {
       if (!state.roomCall || !window.NokvethCalls) return;
@@ -9970,7 +9965,6 @@
           state.roomCall.id,
           state.roomCall.members || [],
           state.roomCall.names || [],
-          false,
           'room'
         );
         return;
@@ -9982,14 +9976,7 @@
       if (!planAllows('calls', 'max')) return lockToast('max');
       if (!canCall()) return callsRefused();
       if (!personCanCall(state.dm.uid)) return toast(T('المكالمات مش متاحة للحساب ده.', 'Calls are not available for that account.'));
-      window.NokvethCalls.start(state.dm.uid, state.dm.name, 'audio');
-    });
-    $('#dmVideo').addEventListener('click', function () {
-      if (!state.dm.uid || !window.NokvethCalls) return;
-      if (!planAllows('calls', 'max')) return lockToast('max');
-      if (!canCall()) return callsRefused();
-      if (!personCanCall(state.dm.uid)) return toast(T('المكالمات مش متاحة للحساب ده.', 'Calls are not available for that account.'));
-      window.NokvethCalls.start(state.dm.uid, state.dm.name, 'video');
+      window.NokvethCalls.start(state.dm.uid, state.dm.name);
     });
     $('#dmBlock').addEventListener('click', function () {
       if (!state.dm.uid) return;
