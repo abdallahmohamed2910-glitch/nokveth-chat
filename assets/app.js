@@ -1546,7 +1546,15 @@
       /* the plan badge belongs on a control that is out of reach. When the
          owner has opened whispers or burning for a Free account, the button
          works and a "Pro" badge on it would be a lie. */
-      if (el && (id === 'whisperBtn' || id === 'burnBtn' || id === 'dmBurnBtn') && !map[id]) markLock(el, 'pro');
+      if (el && (id === 'whisperBtn' || id === 'burnBtn' || id === 'dmBurnBtn')) {
+        /* the badge has to go both ways. markLock used to be called only on the
+           "not allowed" branch, so a control painted locked on an earlier pass
+           kept the lock for the life of the page even when the account was
+           allowed and the button worked - which is the owner seeing a Pro lock
+           on a button he can use. */
+        if (map[id]) { el.classList.remove('locked'); el.removeAttribute('data-lock'); }
+        else markLock(el, 'pro');
+      }
     });
     var send = document.getElementById('sendBtn');
     if (send) send.classList.toggle('off', !can('chat'));
