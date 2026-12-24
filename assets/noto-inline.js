@@ -51,10 +51,15 @@
     s.setAttribute('data-e', ch);
     s.setAttribute('draggable', 'false');
     /* the site's own loader, the same call emoji-inline.js makes when it swaps a
-       tile: it fetches the Lottie and puts the vector inside this span */
+       tile. It answers straight away whether this codepoint has an animation to
+       load at all; a plain character is returned when it does not, so the
+       device draws it. Nothing here waits on a timer: a node that has art
+       promised must never be taken away from it. */
+    var started = false;
     if (window.NOK_LOTTIE_INTO) {
-      try { window.NOK_LOTTIE_INTO(s, keyOf(ch)); } catch (e) {}
+      try { started = !!window.NOK_LOTTIE_INTO(s, keyOf(ch)); } catch (e) {}
     }
+    if (!started) return document.createTextNode(ch);
     return s;
   }
 
@@ -165,27 +170,19 @@
     return changed;
   }
 
-  /* nothing is left as an empty node. Two ways a node can end up with nothing
-     in it: the index has no art for the codepoint at all, or the art was
-     promised and the load did not arrive. Either way the character goes back
-     as plain text, and the device's own emoji font draws it. An emoji that
-     looks like the phone's emoji is fine; a box, or an empty bubble, is not. */
-  var FALLBACK_MS = 2500;
-
+  /* A node that was never given any art at all is the one case left, and it is
+     decided by looking at the node, not by waiting: a tile with no background
+     image and nothing inside it has nothing to show, so the character goes back
+     and the device draws it. A node that has art promised - an animation that is
+     still loading, a still tile with its background - is never touched. That is
+     the difference between a fallback and a sweep that flattens the set. */
   function plainFallback(root) {
-    Array.prototype.forEach.call(root.querySelectorAll('.nkemo-anim, .nkemo.nk-spr'), function (el) {
+    Array.prototype.forEach.call(root.querySelectorAll('.nkemo.nk-spr'), function (el) {
       if (el.children && el.children.length) return;
-      if (el.classList.contains('nk-spr') && el.style && el.style.backgroundImage) return;
+      if (el.style && el.style.backgroundImage) return;
       var ch = el.getAttribute('data-e') || el.getAttribute('alt') || '';
-      if (!ch) return;
-      if (el.__plainPending) return;
-      el.__plainPending = true;
-      setTimeout(function () {
-        if (!el.parentNode) return;
-        if (el.children && el.children.length) return;
-        if (el.classList.contains('nk-spr') && el.style && el.style.backgroundImage) return;
-        el.parentNode.replaceChild(document.createTextNode(ch), el);
-      }, FALLBACK_MS);
+      if (!ch || !el.parentNode) return;
+      el.parentNode.replaceChild(document.createTextNode(ch), el);
     });
   }
 
