@@ -1008,6 +1008,18 @@
     return this._latest || [];
   };
 
+  /* The live window is the newest thirty messages, so a document that leaves it
+     has either been deleted or been pushed out by newer ones, and the window
+     cannot tell the two apart. This asks the database about one id, and it is
+     the only thing that can answer: a deleted message is gone from the
+     database, and one that was merely pushed out of the window is still there. */
+  FirebaseBackend.prototype.messageExists = function (id) {
+    var fs = this._fs;
+    return fs.getDoc(fs.doc(this.db, 'messages', id)).then(function (snap) {
+      return snap.exists();
+    });
+  };
+
   /* ---------------- the room summary ----------------
    * Two pieces of state, both the reader's own: a mark of when he was last
    * here, and the recaps themselves. Presence cannot answer "since my last

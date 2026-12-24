@@ -88,6 +88,9 @@
     stickers: [],
     pickerMode: 'message',
     knownIds: {},
+    /* the ids the live window covered last time: what leaves it is a delete
+       or a message pushed out by newer ones, and only the database says which */
+    liveIds: {},
     olderBusy: false,
     atBottom: true,
     dmAtBottom: true,
@@ -1830,6 +1833,8 @@
     state.messagesLive = false;
     state.me = null;
     state.messages = [];
+    state.liveIds = {};
+    state.knownIds = {};
     state.accounts = [];
     state.accountsLoaded = false;
     state.online = [];
@@ -2013,31 +2018,70 @@
       .sort(function (a, b) { return a.createdAt - b.createdAt; });
   }
 
+  /* Deleting a message removes the document, so the stream does not report a
+     change to it: the message is simply no longer in the window it used to be
+     in. mergeMessages only ever adds and replaces, which is why a deleted
+     message used to stay on the screen of everybody who already had the room
+     open, until they left the room and came back. This is the other half: what
+     was in the window and is not any more is asked about, and only a document
+     that is really gone leaves the screen. A message pushed out of the window
+     by newer ones is still a message, and it stays where it is. */
+  function reconcileLive(page) {
+    var freshIds = {};
+    (page || []).forEach(function (m) { freshIds[m.id] = true; });
+    var before = state.liveIds || {};
+    state.liveIds = freshIds;
+    var left = Object.keys(before).filter(function (id) { return !freshIds[id]; });
+    if (!left.length || !state.backend.messageExists) return Promise.resolve([]);
+    return Promise.all(left.map(function (id) {
+      return state.backend.messageExists(id).then(function (there) { return there ? null : id; },
+        /* a read that fails is not a delete: the message stays where it is */
+        function () { return null; });
+    })).then(function (gone) {
+      gone = gone.filter(Boolean);
+      if (!gone.length) return gone;
+      var drop = {};
+      gone.forEach(function (id) { drop[id] = true; });
+      state.messages = (state.messages || []).filter(function (m) { return !drop[m.id]; });
+      gone.forEach(function (id) {
+        delete state.knownIds[id];
+        /* replying to something that no longer exists is a message that would
+           arrive with a quote of nothing */
+        if (state.replyTo && state.replyTo.id === id) clearReply();
+      });
+      return gone;
+    });
+  }
+
   function onLiveUpdate() {
     state.streamBroken = false;
     var fetchPage = state.backend.latestPage
       ? Promise.resolve(state.backend.latestPage())
       : state.backend.loadMessages({ limit: PAGE }).then(function (p) { return p.messages; });
 
-    fetchPage.then(function (page) {
+    return fetchPage.then(function (page) {
       /* asked of the screen itself, not of a flag that a missed scroll event
          can leave behind: at the end of the room, the newest message is shown
          without anybody having to scroll */
       var follow = state.atBottom || nearBottom($('#messages'));
       var fresh = (page || []).filter(function (m) { return !state.knownIds[m.id]; });
-      mergeMessages(page);
-      fresh.forEach(function (m) { state.knownIds[m.id] = true; });
-      return renderMessages({ keepScroll: !follow }).then(function () {
-        if (follow) {
-          scrollToBottom();
-          /* a picture that lands a moment later is taller than its box: stay
-             on the newest message until the height stops moving */
-          setTimeout(function () { if (state.atBottom) scrollToBottom(); }, 250);
-        } else if (fresh.length) {
-          state.unread += fresh.length;
-          showJump(state.unread);
-        }
-        fresh.forEach(function (m) { notifyFor(m); });
+      /* the window is the truth about itself: a delete is drawn from it before
+         the merge below can carry the old row forward */
+      return reconcileLive(page).then(function () {
+        mergeMessages(page);
+        fresh.forEach(function (m) { state.knownIds[m.id] = true; });
+        return renderMessages({ keepScroll: !follow }).then(function () {
+          if (follow) {
+            scrollToBottom();
+            /* a picture that lands a moment later is taller than its box: stay
+               on the newest message until the height stops moving */
+            setTimeout(function () { if (state.atBottom) scrollToBottom(); }, 250);
+          } else if (fresh.length) {
+            state.unread += fresh.length;
+            showJump(state.unread);
+          }
+          fresh.forEach(function (m) { notifyFor(m); });
+        });
       });
     });
   }
