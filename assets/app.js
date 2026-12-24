@@ -5304,25 +5304,23 @@
   }
 
   var SYS_COMMANDS = [
-    ['القايمة', 'الكلمات والرموز الممنوعة، سطر سطر، تعدّلهم وتبعتهم'],
-    ['ضيف كلمة …  /  شيل كلمة …', 'تزوّد أو تشيل كلمة'],
-    ['ضيف رمز …  /  شيل رمز …', 'نفس الحاجة لرمز'],
+    ['القايمة', 'الكلمات والرموز الممنوعة، سطر سطر، تعدّلهم وتحفظ'],
     ['الرسايل', 'كل نص في الموقع: ترحيب الروم، رسالة الرفض، كارت الإنذار'],
-    ['خلي رسالة الرفض: …', 'تعديل النص على طول'],
     ['الأعضاء', 'كل حساب وأزراره: سويتشات، خطة، شيل'],
     ['الخطط', 'Free و Pro و Pro Max: الاسم والسعر والإخفاء'],
-    ['خلي سعر pro بكذا 150', 'تعديل سعر خطة'],
     ['اعلن …', 'إعلان لكل الناس، بينزل كارت في الروم'],
     ['الأرقام', 'الحسابات، الأونلاين، رسايل الروم'],
     ['التسجيلات', 'تسجيلات المكالمات'],
     ['باك اب', 'كل حاجة في أربع ملفات'],
-    ['الأوامر', 'القايمة دي'],
-    ['رجوع  /  الغاء', 'تقفل الشاشة المفتوحة']
+    ['الأوامر', 'القايمة دي']
   ];
 
+  /* every line is a button: pressing it runs that command through the same
+     sysHandle the composer calls, so there is one path and one result */
   function sysCommandsBody() {
     return '<div class="sys-cmds">' + SYS_COMMANDS.map(function (c) {
-      return '<div class="sys-cmd"><code>' + esc(c[0]) + '</code><span>' + esc(c[1]) + '</span></div>';
+      return '<button type="button" class="sys-cmd sys-cmd-run" data-sys-act="run-cmd" data-cmd="' + esc(c[0]) + '">' +
+        '<code>' + esc(c[0]) + '</code><span>' + esc(c[1]) + '</span></button>';
     }).join('') + '</div>';
   }
 
@@ -5420,20 +5418,21 @@
 
   function sysTextsScreen() {
     sysLoadTexts().then(function (values) {
-      var cards = SYS_TEXTS.map(function (t, i) {
-        var v = values[i];
-        var first = String(v || '').split('\n')[0];
+      var boxes = SYS_TEXTS.map(function (t, i) {
         return '<div class="sys-textcard">' +
-          '<div class="sys-textcard-head"><strong>' + esc(T(t.ar, t.en)) + '</strong>' +
-          sysBtn(T('تعديل', 'Edit'), 'text-edit', { k: t.k }, 'small') + '</div>' +
-          '<p class="sys-line">' + (v ? esc(first) : '<span class="muted">' + esc(T('فاضي', 'Empty')) + '</span>') + '</p>' +
+          '<div class="sys-textcard-head"><strong>' + esc(T(t.ar, t.en)) + '</strong></div>' +
+          '<textarea class="sys-text" data-text="' + esc(t.k) + '" rows="3" maxlength="' + t.max + '" spellcheck="false">' +
+          esc(values[i] || '') + '</textarea>' +
           '</div>';
       }).join('');
       sysScreen('<section class="sys-screen">' +
         '<header class="sys-screen-head"><strong>' + esc(T('الرسايل', 'The words')) + '</strong></header>' +
-        '<p class="sys-note">' + esc(T('كل نص في الموقع، من هنا. اللي تسيبه فاضي معناه إن الموقع بيستخدم كلامه هو.',
-          'Every text the site says, from here. An empty one means the site uses its own words.')) + '</p>' +
-        cards + '</section>', {
+        '<p class="sys-note">' + esc(T('كل نص في الموقع. عدّل اللي تحبه، وبعدين «احفظ» بيكتبهم كلهم مرة واحدة. اللي تسيبه فاضي معناه إن الموقع بيستخدم كلامه هو.',
+          'Every text the site says. Change what you like, then «احفظ» writes them all at once. An empty one means the site uses its own words.')) + '</p>' +
+        boxes +
+        '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'texts-save', null, 'primary') +
+        sysBtn(T('رجوع', 'Back'), 'back') + '</div>' +
+        '</section>', {
           label: T('الرسايل', 'The words'),
           text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
           buttons: [{ label: T('افتح', 'Open'), act: 'texts-open' }]
@@ -5441,41 +5440,19 @@
     });
   }
 
-  function sysTextEdit(k) {
-    var def = sysTextDef(k);
-    if (!def) return;
-    var fn = state.backend[def.get];
-    Promise.resolve(fn ? fn.call(state.backend) : '').then(function (v) {
-      var value = String(v || '');
-      sysScreen('<section class="sys-screen">' +
-        '<header class="sys-screen-head"><strong>' + esc(T(def.ar, def.en)) + '</strong></header>' +
-        '<textarea id="sysTextBox" class="sys-text" rows="7" maxlength="' + def.max + '" spellcheck="false">' + esc(value) + '</textarea>' +
-        '<p class="sys-note">' + esc(T('سيب «[الاسم]» زي ما هي في رسالة الترحيب — بتتبدل باسم الشخص.',
-          'Leave «[الاسم]» where it is in the welcome - it becomes the person’s name.')) + '</p>' +
-        '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'text-save', { k: def.k }, 'primary') +
-        sysBtn(T('الغاء', 'Cancel'), 'back') + '</div>' +
-        '</section>', {
-          label: T(def.ar, def.en),
-          text: T('الشاشة اتقفلت.', 'The screen closed.'),
-          buttons: [{ label: T('الرسايل', 'The words'), act: 'texts-open' }]
-        });
+  function sysTextsSave() {
+    var jobs = [];
+    SYS_TEXTS.forEach(function (t) {
+      var box = document.querySelector('[data-text="' + t.k + '"]');
+      if (!box) return;
+      var value = String(box.value || '').trim().slice(0, t.max);
+      var fn = state.backend[t.set];
+      if (fn) jobs.push(function () { return Promise.resolve(fn.call(state.backend, value)); });
     });
-  }
-
-  function sysTextSave(k) {
-    var def = sysTextDef(k);
-    var box = document.getElementById('sysTextBox');
-    if (!def || !box) return;
-    var text = String(box.value || '').trim();
-    if (text.length > def.max) {
-      sysPush(sysCard({ label: T('طويل', 'Too long'), text: T('الحد ' + def.max + ' حرف.', def.max + ' characters at most.'), warn: true }));
-      return;
-    }
-    var fn = state.backend[def.set];
-    if (!fn) { sysPush(sysSay(T('مش قادر أحفظ ده دلوقتي.', 'That cannot be saved just now.'))); return; }
-    Promise.resolve(fn.call(state.backend, text)).then(function () {
+    if (!jobs.length) return;
+    Promise.all(jobs.map(function (job) { return job(); })).then(function () {
       sysCloseScreen();
-      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T(def.ar, def.en) + ' — ' + (text ? T('بقى كلامك', 'your words now') : T('رجع لكلام الموقع', 'back to the site’s words')) }));
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T('نصوص الموقع', 'The site\u2019s words'), note: T('الأربعة اتكتبوا زي ما هما في الشاشة.', 'All four are saved exactly as they were on the screen.') }));
     }).catch(function (err) {
       sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
     });
@@ -5603,7 +5580,7 @@
     var rows = sysAccounts();
     var body = rows.length ? rows.map(function (acc) {
       var acts = sysBtn(T('سويتشات', 'Switches'), 'mem-switches', { uid: acc.uid }, 'small') +
-        sysBtn(sysTierLabel(acc.tier), 'mem-plan', { uid: acc.uid }, 'small') +
+        sysBtn(sysTierLabel(acc.tier), 'mem-switches', { uid: acc.uid }, 'small') +
         sysBtn(T('شيل', 'Remove'), 'mem-remove', { uid: acc.uid }, 'small danger');
       return sysRow('<strong>' + esc(acc.name) + '</strong><em>' + esc(sysMemberLine(acc)) + '</em>', acts);
     }).join('') : '<p class="sys-note">' + esc(T('مفيش حسابات غير حسابك.', 'No accounts but yours.')) + '</p>';
@@ -5647,20 +5624,38 @@
   }
 
   function sysMemberSwitches(uid) {
-    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+    var acc = sysAccounts().filter(function (a) { return a && a.uid === uid; })[0];
     if (!acc) { sysPush(sysSay(T('الحساب ده مش موجود دلوقتي.', 'That account is not here right now.'))); return; }
+    var perms = {};
+    sysFeatureRows().forEach(function (f) { perms[f.k] = sysPermOn(acc, f.k); });
+    SYS.draft = { kind: 'person', uid: uid, perms: perms, tier: acc.tier || 'free' };
+    sysPaintPerson();
+  }
+
+  /* nothing on this screen is written until «احفظ»: the toggles and the plan
+     are held here, and one press applies them together */
+  function sysPaintPerson() {
+    var d = SYS.draft;
+    if (!d || d.kind !== 'person') return;
+    var acc = sysAccounts().filter(function (a) { return a && a.uid === d.uid; })[0];
+    if (!acc) return;
     var rows = sysFeatureRows().map(function (f) {
-      var on = sysPermOn(acc, f.k);
+      var on = !!d.perms[f.k];
       return sysRow('<strong>' + esc(T(f.ar, f.en)) + '</strong>',
-        sysBtn(on ? T('شغال', 'On') : T('مقفول', 'Off'), 'feat-toggle', { uid: uid, k: f.k }, 'small' + (on ? '' : ' off')));
+        sysBtn(on ? T('شغال', 'On') : T('مقفول', 'Off'), 'draft-perm', { k: f.k }, 'small' + (on ? '' : ' off')));
+    }).join('');
+    var tiers = ['free', 'pro', 'max'].map(function (t) {
+      return sysBtn(sysTierLabel(t), 'draft-tier', { tier: t }, 'small' + (d.tier === t ? ' primary' : ''));
     }).join('');
     sysScreen('<section class="sys-screen">' +
       '<header class="sys-screen-head"><strong>' + esc(acc.name) + '</strong>' +
-      '<span class="sys-count">' + esc(sysTierLabel(acc.tier)) + '</span></header>' +
-      '<p class="sys-note">' + esc(T('كل سويتش هنا بيغلب الخطة للحساب ده لوحده. والقواعد بتقراه على طول.',
-        'Each switch here overrides the plan for this one account, and the rules read it at once.')) + '</p>' +
+      '<span class="sys-count">' + esc(T('لسه متحفظش', 'not saved yet')) + '</span></header>' +
+      '<p class="sys-note">' + esc(T('كل سويتش هنا بيغلب الخطة للحساب ده لوحده. غيّر اللي تحبه، وبعدين «احفظ» بينفّذ كله مرة واحدة.',
+        'Each switch overrides the plan for this one account. Change what you like, then «احفظ» applies it all at once.')) + '</p>' +
       '<div class="sys-rows">' + rows + '</div>' +
-      '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'mem-list') + '</div>' +
+      '<div class="sys-plan-pick">' + tiers + '</div>' +
+      '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'person-save', null, 'primary') +
+      sysBtn(T('رجوع', 'Back'), 'mem-list') + '</div>' +
       '</section>', {
         label: T('سويتشات', 'Switches'),
         text: esc(acc.name),
@@ -5668,33 +5663,36 @@
       });
   }
 
-  function sysFeatureToggle(uid, key) {
-    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+  function sysPersonSave() {
+    var d = SYS.draft;
+    if (!d || d.kind !== 'person') return;
+    var acc = sysAccounts().filter(function (a) { return a && a.uid === d.uid; })[0];
     if (!acc) return;
-    var on = !sysPermOn(acc, key);
-    state.backend.setPermission(uid, key, on).then(function () {
-      var row = sysFeatureRows().filter(function (r) { return r.k === key; })[0];
-      var label = row ? T(row.ar, row.en) : key;
-      acc.perms = acc.perms || {};
-      acc.perms[key] = on;
-      sysMemberSwitches(uid);
-      sysPush(sysSay(T('«' + label + '» بقت ' + (on ? 'شغالة' : 'مقفولة') + ' لـ ' + acc.name + '.',
-        '“' + label + '” is now ' + (on ? 'on' : 'off') + ' for ' + acc.name + '.')));
-    }).catch(function (err) {
-      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+    var jobs = [], done = [];
+    sysFeatureRows().forEach(function (f) {
+      var was = sysPermOn(acc, f.k);
+      var now = !!d.perms[f.k];
+      if (was === now) return;
+      jobs.push(state.backend.setPermission(d.uid, f.k, now).then(function () {
+        done.push(T(f.ar, f.en) + ': ' + (now ? T('شغال', 'on') : T('مقفول', 'off')));
+      }));
     });
-  }
-
-  function sysMemberPlan(uid) {
-    var acc = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
-    if (!acc) return;
-    var next = acc.tier === 'free' ? 'pro' : acc.tier === 'pro' ? 'max' : 'free';
-    state.backend.setTier(uid, next).then(function () {
-      acc.tier = next;
+    if ((acc.tier || 'free') !== d.tier) {
+      jobs.push(state.backend.setTier(d.uid, d.tier).then(function () {
+        done.push(T('الخطة: ' + sysTierLabel(d.tier), 'plan: ' + sysTierLabel(d.tier)));
+      }));
+    }
+    if (!jobs.length) { sysPush(sysSay(T('مفيش حاجة اتغيرت.', 'Nothing changed.'))); return; }
+    Promise.all(jobs).then(function () {
+      acc.tier = d.tier;
+      acc.perms = acc.perms || {};
+      sysFeatureRows().forEach(function (f) { acc.perms[f.k] = !!d.perms[f.k]; });
+      var name = acc.name;
+      SYS.draft = null;
       sysMembersScreen();
-      sysPush(sysSay(T('خطة ' + acc.name + ' بقت ' + sysTierLabel(next) + '.', acc.name + ' is on ' + sysTierLabel(next) + ' now.')));
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: name, note: done.join(' · ') }));
     }).catch(function (err) {
-      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
     });
   }
 
@@ -5791,138 +5789,75 @@
 
   function sysPlansScreen() {
     sysPlansLoad().then(function () {
-      var tiers = ['free', 'pro', 'max'];
-      var cards = tiers.map(function (tier) {
-        var hidden = !!(SYS.plans && SYS.plans.hidden && SYS.plans.hidden[tier]);
-        return '<div class="sys-textcard' + (hidden ? ' off' : '') + '">' +
-          '<div class="sys-textcard-head"><strong>' + esc(sysPlanName(tier)) + '</strong>' +
-          '<span class="sys-price">' + esc(sysPlanPrice(tier)) + ' <em>EGP</em></span></div>' +
-          '<div class="sys-acts">' +
-          sysBtn(T('الاسم', 'Name'), 'plan-name', { tier: tier }, 'small') +
-          sysBtn(T('السعر', 'Price'), 'plan-price', { tier: tier }, 'small') +
-          sysBtn(hidden ? T('اظهر', 'Show') : T('اخفي', 'Hide'), 'plan-hide', { tier: tier }, 'small') +
-          '</div></div>';
-      }).join('');
-      var onScreen = !!(SYS.plans && SYS.plans.showOnUpgrade);
-      sysScreen('<section class="sys-screen">' +
-        '<header class="sys-screen-head"><strong>' + esc(T('الخطط', 'Plans')) + '</strong></header>' +
-        '<p class="sys-note">' + esc(T('السعر والاسم بيبانوا في شاشة «رقّي خطتك». الإخفاء بيشيل الخطة من الشاشة دي، ومش بيقفل حاجة لحد.',
-          'The price and the name show on the upgrade screen. Hiding takes that plan off that screen; it locks nothing for anybody.')) + '</p>' +
-        cards +
-        '<div class="sys-acts">' +
-        sysBtn(onScreen ? T('الجدول ظاهر في شاشة الترقية', 'The table is on the upgrade screen') : T('الجدول مش ظاهر — ظهره', 'The table is hidden - show it'),
-          'plan-show-table', null, onScreen ? 'small' : 'small primary') +
-        '</div>' +
-        '<div class="sys-acts">' + sysBtn(T('رجوع', 'Back'), 'back') + '</div>' +
-        '</section>', {
-          label: T('الخطط', 'Plans'),
-          text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
-          buttons: [{ label: T('افتح', 'Open'), act: 'plan-list' }]
-        });
+      var hidden = (SYS.plans && SYS.plans.hidden) || {};
+      SYS.draft = {
+        kind: 'plans',
+        hidden: { free: !!hidden.free, pro: !!hidden.pro, max: !!hidden.max },
+        show: !!(SYS.plans && SYS.plans.showOnUpgrade)
+      };
+      sysPaintPlans();
     });
   }
 
-  function sysPlanEdit(tier, field) {
-    var isName = field === 'name';
-    var current = isName ? sysPlanName(tier) : sysPlanPrice(tier);
-    if (current === '—') current = '';
+  function sysPaintPlans() {
+    var d = SYS.draft;
+    if (!d || d.kind !== 'plans') return;
+    var names = (SYS.plans && SYS.plans.names) || {};
+    var prices = (SYS.plans && SYS.plans.prices) || {};
+    var cards = ['free', 'pro', 'max'].map(function (tier) {
+      var off = !!d.hidden[tier];
+      return '<div class="sys-textcard' + (off ? ' off' : '') + '">' +
+        '<div class="sys-textcard-head"><strong>' + esc(sysTierLabel(tier)) + '</strong>' +
+        sysBtn(off ? T('اظهر', 'Show') : T('اخفي', 'Hide'), 'plan-hide', { tier: tier }, 'small') + '</div>' +
+        '<label class="sys-field"><span>' + esc(T('الاسم', 'Name')) + '</span>' +
+        '<input class="sys-text" data-plan-name="' + esc(tier) + '" type="text" maxlength="24" value="' + esc(names[tier] || '') + '"></label>' +
+        '<label class="sys-field"><span>' + esc(T('السعر', 'Price')) + '</span>' +
+        '<input class="sys-text" data-plan-price="' + esc(tier) + '" type="text" inputmode="decimal" maxlength="9" value="' +
+        esc(prices[tier] == null ? '' : prices[tier]) + '"></label>' +
+        '</div>';
+    }).join('');
     sysScreen('<section class="sys-screen">' +
-      '<header class="sys-screen-head"><strong>' + esc(isName ? T('اسم الخطة', 'Plan name') : T('سعر الخطة', 'Plan price')) +
-      '</strong><span class="sys-count">' + esc(sysTierLabel(tier)) + '</span></header>' +
-      '<input id="sysPlanBox" class="sys-text" type="text" maxlength="' + (isName ? 24 : 9) + '" value="' + esc(current) + '"' +
-      (isName ? '' : ' inputmode="decimal"') + '>' +
-      '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'plan-save', { tier: tier, field: field }, 'primary') +
-      sysBtn(T('الغاء', 'Cancel'), 'plan-list') + '</div>' +
+      '<header class="sys-screen-head"><strong>' + esc(T('الخطط', 'Plans')) + '</strong></header>' +
+      '<p class="sys-note">' + esc(T('الاسم والسعر بيبانوا في شاشة «رقّي خطتك». الإخفاء بيشيل الخطة من الشاشة دي، ومش بيقفل حاجة لحد. مفيش حاجة بتتحفظ قبل «احفظ».',
+        'The name and the price show on the upgrade screen. Hiding takes that plan off that screen; it locks nothing. Nothing is saved before «احفظ».')) + '</p>' +
+      cards +
+      '<div class="sys-acts">' +
+      sysBtn(d.show ? T('الجدول ظاهر في شاشة الترقية', 'The table is on the upgrade screen') : T('الجدول مش ظاهر — ظهره', 'The table is hidden - show it'),
+        'plan-table', null, d.show ? 'small' : 'small primary') +
+      '</div>' +
+      '<div class="sys-acts">' + sysBtn(T('احفظ', 'Save'), 'plans-save', null, 'primary') +
+      sysBtn(T('رجوع', 'Back'), 'back') + '</div>' +
       '</section>', {
         label: T('الخطط', 'Plans'),
-        text: esc(sysTierLabel(tier)),
-        buttons: [{ label: T('الخطط', 'Plans'), act: 'plan-list' }]
+        text: T('الشاشة اتقفلت. دوس تفتحها تاني.', 'The screen closed. Open it again.'),
+        buttons: [{ label: T('افتح', 'Open'), act: 'plan-list' }]
       });
   }
 
-  function sysPlanSave(tier, field) {
-    var box = document.getElementById('sysPlanBox');
-    if (!box) return;
-    var value = String(box.value || '').trim();
-    var patch;
-    if (field === 'name') {
-      patch = { names: { free: '', pro: '', max: '' } };
-      var names = (SYS.plans && SYS.plans.names) || {};
-      patch.names = { free: names.free || '', pro: names.pro || '', max: names.max || '' };
-      patch.names[tier] = value.slice(0, 24);
-    } else {
-      var clean = value.replace(/[^\d.]/g, '').slice(0, 9);
-      var prices = (SYS.plans && SYS.plans.prices) || {};
-      patch = {
-        prices: {
-          free: prices.free == null ? '' : String(prices.free),
-          pro: prices.pro == null ? '' : String(prices.pro),
-          max: prices.max == null ? '' : String(prices.max),
-          perEn: prices.perEn || 'a year',
-          perAr: prices.perAr || 'في السنة'
-        }
-      };
-      patch.prices[tier] = clean;
-    }
-    sysPlansSave(patch).then(function () {
-      sysCloseScreen();
-      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: sysTierLabel(tier) + ' · ' + (field === 'name' ? sysPlanName(tier) : sysPlanPrice(tier) + ' EGP') }));
-      sysPlansScreen();
-    }).catch(function (err) {
-      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
+  function sysPlansSaveAll() {
+    var d = SYS.draft;
+    if (!d || d.kind !== 'plans') return;
+    var names = {}, prices = {};
+    ['free', 'pro', 'max'].forEach(function (tier) {
+      var n = document.querySelector('[data-plan-name="' + tier + '"]');
+      var p = document.querySelector('[data-plan-price="' + tier + '"]');
+      names[tier] = n ? String(n.value || '').trim().slice(0, 24) : '';
+      prices[tier] = p ? String(p.value || '').replace(/[^\d.]/g, '').slice(0, 9) : '';
     });
-  }
-
-  function sysPlanHide(tier) {
-    var hidden = (SYS.plans && SYS.plans.hidden) || {};
-    var next = { free: !!hidden.free, pro: !!hidden.pro, max: !!hidden.max };
-    next[tier] = !next[tier];
-    sysPlansSave({ hidden: next }).then(function () {
-      sysPush(sysSay(next[tier] ? T(sysTierLabel(tier) + ' اتشالت من شاشة الترقية.', sysTierLabel(tier) + ' is off the upgrade screen.')
-        : T(sysTierLabel(tier) + ' رجعت لشاشة الترقية.', sysTierLabel(tier) + ' is back on the upgrade screen.')));
-      sysPlansScreen();
-    }).catch(function (err) {
-      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
-    });
-  }
-
-  function sysPlanTableToggle() {
-    var on = !(SYS.plans && SYS.plans.showOnUpgrade);
-    sysPlansSave({ showOnUpgrade: on }).then(function () {
-      sysPush(sysSay(on ? T('الجدول بقى ظاهر في شاشة «رقّي خطتك».', 'The table is on the upgrade screen now.')
-        : T('الجدول اتشال من شاشة الترقية، والشاشة رجعت للقايمة اللي في الكود.', 'The table is off the upgrade screen; the list in the code is back.')));
-      sysPlansScreen();
-    }).catch(function (err) {
-      sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
-    });
-  }
-
-  /* «خلي سعر pro بكذا 150» and «خلي سعر برو 150» are the same command */
-  function sysPriceCommand(text) {
-    var words = String(text || '').trim().split(/\s+/).filter(Boolean);
-    var tier = '';
-    var amount = '';
-    words.forEach(function (w) {
-      var f = sysFold(w).s;
-      if (!tier && (f === 'free' || f === 'فري' || f === 'مجاني' || f === 'المجاني')) tier = 'free';
-      else if (!tier && (f === 'pro' || f === 'برو')) tier = 'pro';
-      else if (!tier && (f === 'max' || f === 'ماكس' || f === 'بروماكس' || f === 'pro max')) tier = 'max';
-      var n = w.replace(/[^\d.]/g, '');
-      if (n && /\d/.test(w)) amount = n.slice(0, 9);
-    });
-    if (!tier) { sysPush(sysSay(T('قول اسم الخطة: free أو pro أو max.', 'Name the plan: free, pro or max.'))); return; }
-    if (!amount) { sysPush(sysSay(T('قول السعر كام: «خلي سعر pro بكذا 150».', 'Give the price: «set pro to 150».'))); return; }
-    var prices = (SYS.plans && SYS.plans.prices) || {};
-    var next = {
-      free: prices.free == null ? '' : String(prices.free),
-      pro: prices.pro == null ? '' : String(prices.pro),
-      max: prices.max == null ? '' : String(prices.max),
-      perEn: prices.perEn || 'a year',
-      perAr: prices.perAr || 'في السنة'
+    var current = (SYS.plans && SYS.plans.prices) || {};
+    var patch = {
+      names: names,
+      hidden: { free: !!d.hidden.free, pro: !!d.hidden.pro, max: !!d.hidden.max },
+      showOnUpgrade: !!d.show,
+      prices: {
+        free: prices.free, pro: prices.pro, max: prices.max,
+        perEn: current.perEn || 'a year', perAr: current.perAr || 'في السنة'
+      }
     };
-    next[tier] = amount;
-    sysPlansSave({ prices: next }).then(function () {
-      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: sysTierLabel(tier) + ' · ' + amount + ' EGP' }));
+    sysPlansSave(patch).then(function () {
+      SYS.draft = null;
+      sysCloseScreen();
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T('الخطط', 'Plans'), note: T('الاسم والسعر والإخفاء اتكتبوا مرة واحدة.', 'Name, price and hiding were written in one go.') }));
     }).catch(function (err) {
       sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
     });
@@ -6108,24 +6043,6 @@
 
   /* ---- one command in, one answer out ---- */
 
-  function sysTextCommand(kind, value) {
-    var map = {
-      'الرفض': 'warning', 'التحذير': 'warning', 'الترحيب': 'greeting',
-      'ترحيب الروم': 'welcome', 'كارت المحادثه': 'ownerChat'
-    };
-    var key = map[kind];
-    if (!key) { sysTextsScreen(); return; }
-    if (!value) { sysTextEdit(key); return; }
-    var def = sysTextDef(key);
-    var fn = state.backend[def.set];
-    if (!fn) return;
-    Promise.resolve(fn.call(state.backend, value)).then(function () {
-      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T(def.ar, def.en) }));
-    }).catch(function (err) {
-      sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
-    });
-  }
-
   /* the announcement the dashboard used to send: the same row in the same
      collection, and the room draws its own card from it */
   function sysAnnounce(text) {
@@ -6157,20 +6074,7 @@
 
     if (sysHas(f, 'الاوامر') || sysHas(f, 'اوامر')) { sysCmdList(); return; }
     if (sysHas(f, 'القايمه')) { sysListScreen(); return; }
-    if (sysHas(f, 'ضيف كلمه') || sysHas(f, 'ضيف رمز')) { sysAddEntry(sysRest(f, sysHas(f, 'ضيف كلمه') ? 'ضيف كلمه' : 'ضيف رمز'), true); return; }
-    if (sysHas(f, 'شيل كلمه') || sysHas(f, 'شيل رمز')) { sysAddEntry(sysRest(f, sysHas(f, 'شيل كلمه') ? 'شيل كلمه' : 'شيل رمز'), false); return; }
     if (sysHas(f, 'الرسايل')) { sysTextsScreen(); return; }
-    if (sysHas(f, 'خلي سعر')) { sysPriceCommand(sysRest(f, 'خلي سعر')); return; }
-    if (sysHas(f, 'خلي رساله')) {
-      var rest = sysRest(f, 'خلي رساله');
-      var parts = sysFold(rest);
-      var keys = ['الرفض', 'التحذير', 'الترحيب', 'ترحيب الروم', 'كارت المحادثه'];
-      var hit = '';
-      keys.forEach(function (k) { if (!hit && sysHas(parts, k)) hit = k; });
-      if (hit) sysTextCommand(hit, sysRest(parts, hit));
-      else sysTextsScreen();
-      return;
-    }
     if (sysHas(f, 'الاعضاء')) { sysMembersScreen(); return; }
     if (sysHas(f, 'الخطط')) { sysPlansScreen(); return; }
     if (sysHas(f, 'اعلن')) { sysAnnounce(sysRest(f, 'اعلن')); return; }
@@ -6178,10 +6082,6 @@
     if (sysHas(f, 'الارقام') || sysHas(f, 'ارقام')) { sysNumbers(); return; }
     if (sysHas(f, 'التسجيلات') || sysHas(f, 'تسجيلات')) { sysRecordingsScreen(); return; }
     if (sysHas(f, 'باك اب') || sysHas(f, 'باكاب') || sysHas(f, 'نسخه احتياطيه')) { sysBackup(); return; }
-    if (sysHas(f, 'رجوع') || sysHas(f, 'الغاء') || sysHas(f, 'قفل')) {
-      if (!sysCloseScreen()) sysPush(sysSay(T('مفيش شاشة مفتوحة.', 'Nothing is open.')));
-      return;
-    }
     sysPush(sysSay(T('مش فاهم الأمر ده. اكتب «الأوامر» وهتلاقي القايمة كلها.',
       'That is not a command I know. Type «الأوامر» for the whole list.')));
   }
@@ -6209,25 +6109,37 @@
       });
       return;
     }
-    if (act === 'text-edit') { sysTextEdit(btn.getAttribute('data-k') || ''); return; }
-    if (act === 'text-save') { sysTextSave(btn.getAttribute('data-k') || ''); return; }
+    if (act === 'run-cmd') { sysHandle(btn.getAttribute('data-cmd') || ''); return; }
+    if (act === 'texts-save') { sysTextsSave(); return; }
     if (act === 'mem-list') { sysMembersScreen(); return; }
     if (act === 'list-open') { sysListScreen(); return; }
     if (act === 'texts-open') { sysTextsScreen(); return; }
     if (act === 'rec-list') { sysRecordingsScreen(); return; }
     if (act === 'mem-switches') { sysMemberSwitches(uid); return; }
-    if (act === 'feat-toggle') { sysFeatureToggle(uid, btn.getAttribute('data-k') || ''); return; }
-    if (act === 'mem-plan') { sysMemberPlan(uid); return; }
+    if (act === 'draft-perm') {
+      var dk = btn.getAttribute('data-k') || '';
+      if (SYS.draft && SYS.draft.kind === 'person') { SYS.draft.perms[dk] = !SYS.draft.perms[dk]; sysPaintPerson(); }
+      return;
+    }
+    if (act === 'draft-tier') {
+      if (SYS.draft && SYS.draft.kind === 'person') { SYS.draft.tier = tier; sysPaintPerson(); }
+      return;
+    }
+    if (act === 'person-save') { sysPersonSave(); return; }
     if (act === 'mem-remove') { sysMemberRemoveAsk(uid); return; }
     if (act === 'mem-remove-yes') { sysMemberRemove(uid); return; }
     if (act === 'mem-remove-no') { sysCloseScreen(); return; }
     if (act === 'mem-drop') { sysDropMemberRow(uid, btn.getAttribute('data-name') || ''); return; }
     if (act === 'plan-list') { sysPlansScreen(); return; }
-    if (act === 'plan-name') { sysPlanEdit(tier, 'name'); return; }
-    if (act === 'plan-price') { sysPlanEdit(tier, 'price'); return; }
-    if (act === 'plan-save') { sysPlanSave(tier, btn.getAttribute('data-field') || 'price'); return; }
-    if (act === 'plan-hide') { sysPlanHide(tier); return; }
-    if (act === 'plan-show-table') { sysPlanTableToggle(); return; }
+    if (act === 'plan-hide') {
+      if (SYS.draft && SYS.draft.kind === 'plans') { SYS.draft.hidden[tier] = !SYS.draft.hidden[tier]; sysPaintPlans(); }
+      return;
+    }
+    if (act === 'plan-table') {
+      if (SYS.draft && SYS.draft.kind === 'plans') { SYS.draft.show = !SYS.draft.show; sysPaintPlans(); }
+      return;
+    }
+    if (act === 'plans-save') { sysPlansSaveAll(); return; }
     if (act === 'call-listen') { sysListen(btn.getAttribute('data-call') || ''); return; }
     if (act === 'rec-del') {
       var id = btn.getAttribute('data-id') || '';
