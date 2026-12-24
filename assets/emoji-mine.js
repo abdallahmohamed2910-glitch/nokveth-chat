@@ -10,6 +10,10 @@
  * ones - and keeps it true to the list: rebuilt when a sticker is added or
  * deleted, newest first, and a cell whose picture does not load is taken out of
  * the row by the picker's own error handler rather than left as an empty box.
+ *
+ * It is drawn even when he has made nothing yet: the heading and the + tile on
+ * their own. He went looking for it and could not find it, which is the same
+ * as it not existing.
  */
 (function () {
   'use strict';
@@ -73,11 +77,13 @@
     var list = mineList();
     var sig = list.map(function (e) { return e.code + ':' + e.url; }).join('|');
     var have = scroll.querySelector('[data-sec="mine"]');
-    if (sig === LAST && (have || !list.length)) return;
+    /* the section is drawn even with nothing in it. An empty row is where he
+       learns the place exists; a missing section is a feature he cannot find,
+       which is what happened. Only a rebuild with the same contents is skipped. */
+    if (sig === LAST && have) return;
     LAST = sig;
 
     if (have && have.parentNode) have.parentNode.removeChild(have);
-    if (!list.length) return;
 
     var sec = document.createElement('div');
     sec.className = 'emoji-sec';
