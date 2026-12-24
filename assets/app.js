@@ -2100,7 +2100,7 @@
          outlives the message, and the message is meant to disappear */
       /* a poll reads as its question, not as the marker and the dashes */
       var dmBody = m.burn ? 'Burning message'
-        : (snippet(m.text, 160) || (m.media ? '[' + m.media.kind + ']' : 'New message'));
+        : (plainEmoji(snippet(m.text, 160)) || (m.media ? '[' + m.media.kind + ']' : 'New message'));
       if (m.text && mentionsMe(m.text)) rememberMention(m, 'dm', meta);
       alertIncoming(m.author, dmBody,
         { conv: meta.convId, uid: meta.uid, name: meta.name, id: m.id });
@@ -2136,9 +2136,11 @@
     /* a line that lands while the picture is up shows over the picture */
     watchMessageToast(msg);
     var body = msg.burn ? 'Burning message'
-      : (snippet(msg.text, 160) || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
+      : (plainEmoji(snippet(msg.text, 160)) || (msg.media ? '[' + msg.media.kind + ']' : 'New message'));
     if (myWhisper && whisperContent(msg) && whisperContent(msg).text) {
-      body = snippet(whisperContent(msg).text, 160);
+      /* a whisper is a message body like any other, so its own emoji travel
+         the same way the room's do instead of arriving as a box */
+      body = plainEmoji(snippet(whisperContent(msg).text, 160));
     }
     /* the sound is the reader's own: a line that names them, a whisper to
        them, or the room they are looking at. A room they are not in never
@@ -2330,6 +2332,41 @@
       });
     });
     return html;
+  }
+
+  /* Every surface that shows a piece of a message outside .msg-text needs the
+     same treatment the bubble gets. Our own emoji are private-use characters -
+     U+E000..U+E0FF the set that ships, U+E100..U+F8FF the ones people make -
+     and no font has a glyph for them: the renderer is what turns the character
+     into the artwork. A standard emoji the system font is too old for is drawn
+     from the same table, which is why this is the only place the conversion
+     lives. The input is always raw text, never markup: esc() runs first and the
+     renderer only ever replaces characters, so the same text rendered twice
+     gives the same string, and nothing the .msg-text sweep already converted
+     can be converted again here. */
+  function emojiMarkup(html) {
+    if (window.NOK_EMOJIFY) return window.NOK_EMOJIFY(html);
+    /* the room's own scripts arrive on the first interaction; until then the
+       custom set is the only renderer on the page */
+    if (window.NokvethEmoji) return window.NokvethEmoji.inject(html);
+    return html;
+  }
+  function emojiHtml(text) { return emojiMarkup(esc(text)); }
+
+  /* A notification is a line of the operating system's own text: no artwork
+     there, and no font with our characters, so an own emoji travels as its
+     name instead of arriving as an empty box on a lock screen. */
+  function plainEmoji(text) {
+    var str = String(text == null ? '' : text);
+    if (!/[\u{E000}-\u{F8FF}]/u.test(str)) return str;
+    var made = (window.NokvethEmoji && window.NokvethEmoji.list) || [];
+    var builtin = window.NOK_CUSTOM || [];
+    return str.replace(/[\u{E000}-\u{F8FF}]/gu, function (ch) {
+      var hit = builtin.filter(function (e) { return e.code === ch; })[0] ||
+        made.filter(function (e) { return e.char === ch || e.code === ch; })[0];
+      if (!hit) return '';
+      return ':' + (hit.id || hit.name || 'emoji') + ':';
+    });
   }
 
   /* who a line names. The highlight and the notification must agree, so both
@@ -3411,7 +3448,7 @@
     var el = document.createElement('div');
     el.className = 'watch-toast';
     el.innerHTML = '<strong>' + esc(msg.author || '') + '</strong><span>' +
-      esc(snippet(msg.text || (msg.media ? '[' + msg.media.kind + ']' : ''), 140)) + '</span>';
+      emojiHtml(snippet(msg.text || (msg.media ? '[' + msg.media.kind + ']' : ''), 140)) + '</span>';
     host.appendChild(el);
     setTimeout(function () { el.classList.add('leaving'); }, 1800);
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2100);
@@ -4507,7 +4544,7 @@
           var names = reactorNames(people);
           var isMine = state.me && names.some(function (n) { return same(n, state.me.name); });
           return '<button type="button" class="reaction' + (isMine ? ' mine' : '') + '" data-react="' + esc(emoji) + '" data-id="' + esc(msg.id) + '" title="' + esc(names.join(', ')) + '">' +
-            '<span>' + esc(emoji) + '</span><span>' + people.length + '</span></button>';
+            '<span>' + emojiHtml(emoji) + '</span><span>' + people.length + '</span></button>';
         }).join('');
 
         var replyHtml = '';
@@ -4515,7 +4552,7 @@
           var missing = !msg.replyTo.text && !msg.replyTo.author;
           replyHtml = '<div class="reply-quote' + (missing ? ' missing' : '') + '">' +
             (missing ? '<span>original message was deleted</span>'
-              : '<strong>' + esc(msg.replyTo.author || T('مش معروف', 'unknown')) + ':</strong><span>' + esc(snippet(msg.replyTo.text, 110)) + '</span>') +
+              : '<strong>' + esc(msg.replyTo.author || T('مش معروف', 'unknown')) + ':</strong><span>' + emojiHtml(snippet(msg.replyTo.text, 110)) + '</span>') +
             '</div>';
         }
 
@@ -4749,7 +4786,7 @@
   function setReply(msg) {
     state.replyTo = { id: msg.id, author: msg.author, text: msg.text || (msg.media ? '[' + msg.media.kind + ']' : '') };
     $('#replyWho').textContent = msg.author;
-    $('#replySnippet').textContent = snippet(state.replyTo.text, 90) || 'attachment';
+    $('#replySnippet').innerHTML = emojiHtml(snippet(state.replyTo.text, 90) || 'attachment');
     $('#replyBar').hidden = false;
     $('#input').focus();
   }
@@ -4772,7 +4809,7 @@
       var names = reactorNames(reactions[emoji]);
       var mine = state.me && names.some(function (n) { return same(n, state.me.name); });
       return '<button type="button" class="react-row' + (mine ? ' mine' : '') + '" data-emoji="' + esc(emoji) + '" data-id="' + esc(msg.id) + '" title="' + esc(mine ? 'Tap to remove your reaction' : 'Tap to react with ' + emoji) + '">' +
-        '<span class="react-emoji">' + esc(emoji) + '</span>' +
+        '<span class="react-emoji">' + emojiHtml(emoji) + '</span>' +
         '<span class="react-who">' + esc(names.join(', ')) + '</span>' +
         '<span class="react-count">' + names.length + '</span></button>';
     }).join('');
@@ -6711,6 +6748,9 @@
       '<div class="modal-body">' +
       '<p class="hint">Everyone sees the new text, and the message is marked as edited.</p>' +
       '<textarea id="editText" rows="4" maxlength="4000">' + esc(msg.text || '') + '</textarea>' +
+      /* the box has to give back exactly what was typed, private-use
+         characters included, so the artwork is drawn underneath it instead */
+      '<p class="hint" id="editPreview" dir="auto"></p>' +
       '<p class="lock-err" id="editErr" role="alert"></p>' +
       '</div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="editCancel">Cancel</button>' +
@@ -6720,6 +6760,10 @@
     root.querySelector('#editClose').addEventListener('click', close);
     root.querySelector('#editCancel').addEventListener('click', close);
     var box = root.querySelector('#editText');
+    var preview = root.querySelector('#editPreview');
+    var paintPreview = function () { if (preview) preview.innerHTML = emojiHtml(box.value); };
+    box.addEventListener('input', paintPreview);
+    paintPreview();
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
     root.querySelector('#editSave').addEventListener('click', function () {
@@ -7080,7 +7124,7 @@
           (conv ? ' data-conv="' + esc(conv) + '" data-uid="' + esc(state.dm.uid || '') + '" data-name="' + esc(state.dm.name || '') + '"' : '') + '>' +
           '<span class="where">' + T('بالفهم', 'By meaning') + '</span>' +
           '<strong>' + esc(m.who || '') + '</strong>' +
-          '<span>' + esc(snippet(m.text || '', 90)) + '</span>' +
+          '<span>' + emojiHtml(snippet(m.text || '', 90)) + '</span>' +
           '<span class="why">' + esc(m.why || '') + '</span></button>';
       }).join('');
     }).catch(function (err) {
@@ -7122,7 +7166,7 @@
           (m.place === 'dm' ? ' data-conv="' + esc(m.conv) + '" data-uid="' + esc(m.otherUid) + '" data-name="' + esc(m.otherName || '') + '"' : '') + '>' +
           '<span class="where">' + esc(where) + '</span>' +
           '<strong>' + esc(m.author) + '</strong>' +
-          '<span>' + markHit(snippet(m.text || '[' + (m.media ? m.media.kind : 'message') + ']', 90), query) + '</span>' +
+          '<span>' + emojiMarkup(markHit(snippet(m.text || '[' + (m.media ? m.media.kind : 'message') + ']', 90), query)) + '</span>' +
           '<span class="t">' + esc(formatTime(m.createdAt)) + '</span></button>';
       }).join('');
     }).catch(function () {
@@ -7161,7 +7205,7 @@
     var pin = state.pinned;
     if (!pin || !pin.messageId) { bar.hidden = true; return; }
     bar.hidden = false;
-    $('#pinText').textContent = (pin.author ? pin.author + ': ' : '') + (pin.text || '[' + (pin.kind || 'message') + ']');
+    $('#pinText').innerHTML = emojiHtml((pin.author ? pin.author + ': ' : '') + (pin.text || '[' + (pin.kind || 'message') + ']'));
     $('#pinUnpin').hidden = !(state.me && state.me.admin);
   }
 
@@ -7706,7 +7750,7 @@
     list.innerHTML = paletteState.items.map(function (it, i) {
       return '<button type="button" class="palette-item' + (i === 0 ? ' active' : '') + '" data-i="' + i + '">' +
         '<span class="palette-kind">' + (it.kind === 'person' ? 'P' : it.kind === 'room' ? 'R' : 'M') + '</span>' +
-        '<span class="palette-text"><strong>' + esc(it.title) + '</strong><span>' + esc(it.sub) + '</span></span>' +
+        '<span class="palette-text"><strong>' + emojiHtml(it.title) + '</strong><span>' + esc(it.sub) + '</span></span>' +
         '</button>';
     }).join('');
     list.querySelectorAll('[data-i]').forEach(function (btn) {
@@ -8918,14 +8962,14 @@
          (reactorNames); the room path joined the raw uids, so hovering a
          reaction in a room showed a Firebase id instead of who reacted */
       return '<button type="button" class="reaction' + (isMine ? ' mine' : '') + '" data-room-react="' + esc(emoji) +
-        '" data-id="' + esc(m.id) + '" title="' + esc(reactorNames(people).join(', ')) + '"><span>' + esc(emoji) + '</span><span>' + people.length + '</span></button>';
+        '" data-id="' + esc(m.id) + '" title="' + esc(reactorNames(people).join(', ')) + '"><span>' + emojiHtml(emoji) + '</span><span>' + people.length + '</span></button>';
     }).join('');
     var replyHtml = '';
     if (m.replyTo) {
       var missing = !m.replyTo.text && !m.replyTo.author;
       replyHtml = '<div class="reply-quote' + (missing ? ' missing' : '') + '">' +
         (missing ? '<span>original message was deleted</span>'
-          : '<strong>' + esc(m.replyTo.author || 'unknown') + '</strong><span>' + esc(snippet(m.replyTo.text, 110)) + '</span>') +
+          : '<strong>' + esc(m.replyTo.author || 'unknown') + '</strong><span>' + emojiHtml(snippet(m.replyTo.text, 110)) + '</span>') +
         '</div>';
     }
     if (m.deleted) {
@@ -9121,7 +9165,7 @@
   function roomReply(msg) {
     state.room.replyTo = { id: msg.id, author: msg.author, text: msg.text || (msg.media ? '[' + msg.media.kind + ']' : '') };
     $('#roomReplyWho').textContent = msg.author;
-    $('#roomReplySnippet').textContent = snippet(state.room.replyTo.text, 90) || 'attachment';
+    $('#roomReplySnippet').innerHTML = emojiHtml(snippet(state.room.replyTo.text, 90) || 'attachment');
     $('#roomReplyBar').hidden = false;
     $('#roomInput').focus();
   }
@@ -9432,7 +9476,7 @@
     }
     chips.innerHTML = list.map(function (s) {
       return '<div class="sched-chip"><span class="sched-when">' + esc(whenLabel(s.at)) + '</span>' +
-        '<span class="sched-text">' + esc(snippet(s.text || (s.media ? '[' + s.media.kind + ']' : ''), 60)) + '</span>' +
+        '<span class="sched-text">' + emojiHtml(snippet(s.text || (s.media ? '[' + s.media.kind + ']' : ''), 60)) + '</span>' +
         '<button type="button" class="icon-btn" data-cancel-sched="' + esc(s.id) + '" title="Cancel">✕</button></div>';
     }).join('');
     chips.querySelectorAll('[data-cancel-sched]').forEach(function (btn) {
@@ -9475,7 +9519,7 @@
     root.innerHTML = '<div class="modal-scrim" id="scScrim"><div class="modal">' +
       '<div class="modal-head"><h3>Send later</h3><button class="icon-btn" id="scClose" aria-label="Close">✕</button></div>' +
       '<div class="modal-body">' +
-      '<div class="sched-preview">' + esc(snippet(text, 160) || 'attachment') + '</div>' +
+      '<div class="sched-preview">' + emojiHtml(snippet(text, 160) || 'attachment') + '</div>' +
       '<div class="field"><label for="scWhen">When</label><input id="scWhen" type="datetime-local" value="' + value + '"></div>' +
       '<p class="hint">The message is on the server now and stays unreadable until that minute, for everybody, even with the console open. It arrives on time whether this app is open or not.</p>' +
       '</div>' +

@@ -7,3 +7,32 @@
 .emoji-search input{flex:1 1 auto;min-width:0}
 .emoji-add-btn{flex:0 0 auto;width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--panel,#131316);color:var(--text-2,#a9a9b2);font-size:17px;line-height:1;display:grid;place-items:center}
 .emoji-add-btn:hover,.emoji-add-btn:focus-visible{background:var(--hover,rgba(127,127,127,.14));color:var(--text,#f2f2f5)}
+/* the artwork keeps the bubble's size wherever a piece of a message is shown
+   outside it: a reply bar, a reply quote, a reaction chip, a search hit, a
+   scheduled chip, the pinned line, the palette row and the edit preview all
+   hold one line of text, so an emoji there is one line tall and never its own
+   pixel size. Without this the picture arrives at 192px and takes the panel
+   with it. */
+.reply-quote .nkemo,.reply-quote .nkemo-anim,
+.reply-text .nkemo,.reply-text .nkemo-anim,
+.reaction .nkemo,.reaction .nkemo-anim,
+.react-emoji .nkemo,.react-emoji .nkemo-anim,
+.search-hit .nkemo,.search-hit .nkemo-anim,
+.sched-text .nkemo,.sched-text .nkemo-anim,
+.sched-preview .nkemo,.sched-preview .nkemo-anim,
+.watch-toast .nkemo,.watch-toast .nkemo-anim,
+.pinned-bar .nkemo,.pinned-bar .nkemo-anim,
+.palette-item .nkemo,.palette-item .nkemo-anim,
+#editPreview .nkemo,#editPreview .nkemo-anim{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.38em;margin:0 .05em;line-height:1;pointer-events:none;-webkit-user-drag:none}
+.reply-quote .nkemo.nkv,.reply-quote .nkemo-anim.nkv,
+.reply-text .nkemo.nkv,.reply-text .nkemo-anim.nkv,
+.reaction .nkemo.nkv,.reaction .nkemo-anim.nkv,
+.react-emoji .nkemo.nkv,.react-emoji .nkemo-anim.nkv,
+.search-hit .nkemo.nkv,.search-hit .nkemo-anim.nkv,
+.sched-text .nkemo.nkv,.sched-text .nkemo-anim.nkv,
+.sched-preview .nkemo.nkv,.sched-preview .nkemo-anim.nkv,
+.watch-toast .nkemo.nkv,.watch-toast .nkemo-anim.nkv,
+.pinned-bar .nkemo.nkv,.pinned-bar .nkemo-anim.nkv,
+.palette-item .nkemo.nkv,.palette-item .nkemo-anim.nkv,
+#editPreview .nkemo.nkv,#editPreview .nkemo-anim.nkv{width:auto;height:1.35em;margin:0 .02em;vertical-align:-.2em}
+.reply-quote .nkemo-anim svg,.reply-text .nkemo-anim svg,.reaction .nkemo-anim svg,.react-emoji .nkemo-anim svg,.search-hit .nkemo-anim svg,.sched-text .nkemo-anim svg,.sched-preview .nkemo-anim svg,.watch-toast .nkemo-anim svg,.pinned-bar .nkemo-anim svg,.palette-item .nkemo-anim svg,#editPreview .nkemo-anim svg{width:100%!important;height:100%!important;display:block}
