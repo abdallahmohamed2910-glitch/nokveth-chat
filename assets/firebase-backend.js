@@ -2499,7 +2499,10 @@
         shared: !!sticker.shared,
         owner: self.session.name,
         uid: self.session.uid,
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        /* a still sticker has no type worth keeping; a video sticker does, and
+           without it every place that draws a sticker would guess a picture */
+        type: String(sticker.type || uploaded.type || 'image/png')
       };
       /* a custom emoji carries its private-use code with it; a plain sticker
          has none and the field is simply absent */

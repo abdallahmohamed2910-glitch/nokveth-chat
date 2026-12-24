@@ -3064,8 +3064,12 @@
     var media = msg.media;
     if (!media) return '';
     if (media.kind === 'sticker') {
+      var stickerVideo = /^video\//i.test(media.type || '');
       return '<div class="msg-media">' + (url
-        ? '<img class="sticker-img" src="' + esc(url) + '" alt="' + esc(media.name || 'sticker') + '">'
+        ? (stickerVideo
+          ? '<video class="sticker-video" src="' + esc(url) + '" autoplay loop muted playsinline' +
+            ' data-name="' + esc(media.name || 'sticker') + '" aria-label="' + esc(media.name || 'sticker') + '"></video>'
+          : '<img class="sticker-img" src="' + esc(url) + '" alt="' + esc(media.name || 'sticker') + '">')
         : '<div class="file-card"><span class="fi">' + ICON.sticker + '</span><div><div class="fname">Sticker</div><div class="fsize">Unavailable</div></div></div>') + '</div>';
     }
     if (media.kind === 'image') {
@@ -7793,7 +7797,9 @@
     var html = state.stickers.map(function (s) {
       var canDelete = !s.builtin && state.me && (state.me.admin || same(s.owner, state.me.name));
       return '<button type="button" class="sticker-tile" data-sticker="' + esc(s.id) + '" title="' + esc(s.name) + '">' +
-        '<img src="' + esc(s.url) + '" alt="' + esc(s.name) + '" data-stk="' + esc(s.id) + '">' +
+        (/^video\//i.test(s.type || '')
+          ? '<video src="' + esc(s.url) + '" muted loop autoplay playsinline data-stk="' + esc(s.id) + '"></video>'
+          : '<img src="' + esc(s.url) + '" alt="' + esc(s.name) + '" data-stk="' + esc(s.id) + '">') +
         (s.builtin ? '' : '<span class="sticker-badge">' + (s.shared ? T('مشترك', 'shared') : T('لي', 'mine')) + '</span>') +
         (canDelete ? '<span class="sticker-del" data-del="' + esc(s.id) + '">✕</span>' : '') +
         '</button>';
@@ -7828,7 +7834,10 @@
 
   function sendSticker(sticker) {
     if (!can('stickers')) return permRefused('Stickers');
-    var media = { url: sticker.url, name: sticker.name || 'sticker', type: 'image/png', size: 0, kind: 'sticker' };
+    /* the type travels with the sticker: a video sticker has to arrive as a
+       video, or the bubble draws an <img> over a file that is not one */
+    var media = { url: sticker.url, name: sticker.name || 'sticker',
+      type: sticker.type || 'image/png', size: 0, kind: 'sticker' };
     toggleStickerPanel(false);
     /* one function served both composers, and it always used the room's door: a
        sticker picked while a private chat was open went through sendMessage,
@@ -11799,7 +11808,10 @@
     $('#filePicker').addEventListener('change', function (ev) {
       var file = ev.target.files && ev.target.files[0];
       if (!file) return;
-      if (state.pickerMode === 'sticker') openStickerDialog(file);
+      if (state.pickerMode === 'sticker') {
+        if (/^video\//i.test(file.type || '')) openVideoStickerDialog(file);
+        else openStickerDialog(file);
+      }
       else if (state.pickerMode === 'emoji') openEmojiDialog(file);
       else if (state.pickerMode === 'photo') uploadProfilePhoto(file);
       else if (state.pickerMode === 'dm') sendDmFile(file);
@@ -11817,12 +11829,21 @@
        because the page's CSP does not allow one. */
     document.addEventListener('error', function (ev) {
       var img = ev.target;
-      if (!img || img.tagName !== 'IMG' || !img.classList) return;
+      if (!img || !img.classList) return;
+      if (img.tagName !== 'IMG' && img.tagName !== 'VIDEO') return;
       var card = null;
       if (img.classList.contains('sticker-img')) {
         var sName = img.getAttribute('alt') || 'Sticker';
         card = '<div class="file-card"><span class="fi">' + ICON.sticker + '</span>' +
           '<div><div class="fname">' + esc(sName) + '</div>' +
+          '<div class="fsize">' + T('مش موجود', 'Unavailable') + '</div></div></div>';
+        if (img.parentNode) img.parentNode.innerHTML = card;
+        return;
+      }
+      if (img.classList.contains('sticker-video')) {
+        var vName = img.getAttribute('data-name') || 'Sticker';
+        card = '<div class="file-card"><span class="fi">' + ICON.sticker + '</span>' +
+          '<div><div class="fname">' + esc(vName) + '</div>' +
           '<div class="fsize">' + T('مش موجود', 'Unavailable') + '</div></div></div>';
         if (img.parentNode) img.parentNode.innerHTML = card;
         return;
@@ -12276,8 +12297,205 @@
     var picker = $('#filePicker');
     picker.value = '';
     state.pickerMode = 'sticker';
-    picker.accept = 'image/*';
+    /* a picture makes a still sticker, a clip makes a video sticker. The
+       dialog offers both; which one it is gets decided by the file that
+       comes back, not by the filter. */
+    picker.accept = 'image/*,video/*';
     picker.click();
+  }
+
+  /* ---------------- video stickers ----------------
+   *
+   * A clip becomes a sticker the way Telegram does it: at most three seconds,
+   * 512 on the long side, silent, looping. Everything happens on the device:
+   * the frames are drawn to a canvas at that size and recorded from the
+   * canvas, so what is stored is already the right size and has no audio
+   * track at all, and nothing has to be re-encoded on a server.
+   *
+   * The container is whatever this device can encode. Chrome and Android give
+   * WebM, Safari gives MP4, and the stored blob keeps its real type so the
+   * player knows what it is. Picking one container would have locked a whole
+   * family of phones out of making a sticker at all. */
+  var VIDEO_STICKER_MAX = 3;      /* seconds */
+  var VIDEO_STICKER_SIDE = 512;   /* the long side */
+
+  function videoStickerMime() {
+    if (!window.MediaRecorder) return '';
+    var tries = [
+      'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm',
+      'video/mp4;codecs=avc1.42E01E', 'video/mp4'
+    ];
+    for (var i = 0; i < tries.length; i++) {
+      try {
+        if (window.MediaRecorder.isTypeSupported(tries[i])) return tries[i];
+      } catch (e) {}
+    }
+    return '';
+  }
+
+  /* draw the clip into a canvas of the sticker's size and record that canvas
+     from start to end. No audio element is ever connected, so the result is
+     silent without having to strip a track afterwards. */
+  function encodeVideoSticker(video, start, end, mime, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var w = video.videoWidth, h = video.videoHeight;
+      if (!w || !h) return reject(new Error('That clip did not load.'));
+      var scale = VIDEO_STICKER_SIDE / Math.max(w, h);
+      var cw = Math.max(2, Math.round(w * scale) & ~1);
+      var ch = Math.max(2, Math.round(h * scale) & ~1);
+      var canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      var ctx = canvas.getContext('2d');
+      var stream;
+      try {
+        stream = canvas.captureStream(25);
+      } catch (e) {
+        return reject(new Error('This browser cannot record a video.'));
+      }
+      var rec;
+      try {
+        rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1200000 });
+      } catch (e) {
+        return reject(new Error('This browser cannot record a video.'));
+      }
+      var chunks = [];
+      var drawTimer = null;
+      var done = false;
+      var stopAt = Math.min(end, start + VIDEO_STICKER_MAX);
+      rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      rec.onstop = function () {
+        done = true;
+        if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
+        try { video.pause(); } catch (e) {}
+        if (!chunks.length) return reject(new Error('Nothing was recorded.'));
+        resolve(new Blob(chunks, { type: mime.split(';')[0] }));
+      };
+      rec.onerror = function () { if (!done) reject(new Error('The recording stopped.')); };
+
+      function draw() {
+        if (done) return;
+        if (video.currentTime >= stopAt || video.ended) { try { rec.stop(); } catch (e) {} return; }
+        try { ctx.drawImage(video, 0, 0, cw, ch); } catch (e) {}
+        if (onProgress) onProgress(Math.min(1, (video.currentTime - start) / (stopAt - start)));
+      }
+
+      var began = false;
+      function begin() {
+        if (began) return;
+        began = true;
+        video.muted = true;
+        rec.start(200);
+        var p = video.play();
+        if (p && p.catch) p.catch(function () { try { rec.stop(); } catch (e) {} });
+        /* a timer, not a frame callback: a frame callback stops when the tab is
+           not being painted, and a sticker that silently stopped recording
+           halfway would be worse than one that takes a moment longer */
+        drawTimer = setInterval(draw, 40);
+      }
+      /* seek first, then record: recording from wherever the preview happened
+         to be would make the sticker start in the wrong place */
+      video.pause();
+      var seeked = false;
+      video.addEventListener('seeked', function () {
+        if (seeked) return;
+        seeked = true;
+        begin();
+      }, { once: true });
+      video.addEventListener('timeupdate', function () {
+        if (!seeked && Math.abs(video.currentTime - start) < 0.05) begin();
+      });
+      try { video.currentTime = start; } catch (e) { begin(); }
+      setTimeout(function () { if (!began) begin(); }, 900);
+      setTimeout(function () {
+        if (!done) { try { rec.stop(); } catch (e) {} }
+      }, (VIDEO_STICKER_MAX + 2) * 1000);
+    });
+  }
+
+  function openVideoStickerDialog(file) {
+    var mime = videoStickerMime();
+    if (!mime) return toast(T('المتصفح ده مش قادر يسجل فيديو.', 'This browser cannot record a video.'));
+    var suggested = (file.name || 'video sticker').replace(/\.[^.]+$/, '').slice(0, 40) || 'video sticker';
+    var url = URL.createObjectURL(file);
+    var root = $('#modalRoot');
+    root.innerHTML =
+      '<div class="modal-scrim" id="vsScrim"><div class="modal vs-modal" role="dialog" aria-modal="true">' +
+      '<div class="modal-head"><h3>' + T('ستيكر فيديو', 'Video sticker') + '</h3>' +
+        '<button class="icon-btn" id="vsClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="vs-preview"><video id="vsVideo" muted playsinline preload="metadata" src="' + esc(url) + '"></video></div>' +
+        '<p class="hint">' + T('أول ٣ ثواني من الفيديو، من غير صوت، وتلف لوحدها.',
+          'The first three seconds, silent, and it loops on its own.') + '</p>' +
+        '<div class="field"><label for="vsStart">' + T('يبدأ من ', 'Starts at ') +
+          '<span id="vsStartLabel">' + T('0.0 ثانية', '0.0s') + '</span></label>' +
+          '<input id="vsStart" type="range" min="0" max="0" step="0.1" value="0"></div>' +
+        '<div class="field"><label for="vsName">' + T('الاسم', 'Name') + '</label>' +
+          '<input id="vsName" maxlength="40" value="' + esc(suggested) + '"></div>' +
+        '<label class="opt-row"><input type="radio" name="vsScope" value="mine" checked>' +
+          '<div><strong>' + T('ليا لوحدي', 'Only me') + '</strong><span>' + T('تفضل على حسابك.', 'Stays on your account.') + '</span></div></label>' +
+        '<label class="opt-row"><input type="radio" name="vsScope" value="shared">' +
+          '<div><strong>' + T('الكل على الموقع', 'Everyone on the site') + '</strong><span>' + T('تتضاف لكل الحسابات.', 'Added for every account.') + '</span></div></label>' +
+        '<p class="sum-err" id="vsErr" hidden></p>' +
+      '</div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" id="vsCancel">' + T('إلغاء', 'Cancel') + '</button>' +
+        '<button type="button" class="btn primary" id="vsSave">' + T('اعمل الستيكر', 'Make the sticker') + '</button></div>' +
+      '</div></div>';
+
+    var video = $('#vsVideo');
+    var start = 0;
+    function close() {
+      try { video.pause(); } catch (e) {}
+      URL.revokeObjectURL(url);
+      root.innerHTML = '';
+    }
+    $('#vsClose').addEventListener('click', close);
+    $('#vsCancel').addEventListener('click', close);
+    $('#vsScrim').addEventListener('click', function (ev) { if (ev.target.id === 'vsScrim') close(); });
+
+    video.addEventListener('loadedmetadata', function () {
+      var dur = isFinite(video.duration) ? video.duration : 0;
+      var slider = $('#vsStart');
+      if (!slider) return;
+      slider.max = String(Math.max(0, dur - 0.2));
+      slider.addEventListener('input', function () {
+        start = Math.min(parseFloat(slider.value) || 0, Math.max(0, dur - 0.2));
+        $('#vsStartLabel').textContent = start.toFixed(1) + T(' ثانية', 's');
+        try { video.currentTime = start; } catch (e) {}
+      });
+    });
+    video.addEventListener('error', function () {
+      var err = $('#vsErr');
+      if (err) { err.hidden = false; err.textContent = T('مش قادر أقرا الفيديو ده.', 'Could not read that video.'); }
+    });
+
+    $('#vsSave').addEventListener('click', function () {
+      var btn = $('#vsSave');
+      var err = $('#vsErr');
+      btn.disabled = true;
+      btn.textContent = T('بيتعمل…', 'Making it…');
+      if (err) err.hidden = true;
+      var name = ($('#vsName').value || 'video sticker').trim() || 'video sticker';
+      var scope = document.querySelector('input[name="vsScope"]:checked');
+      var end = Math.min(start + VIDEO_STICKER_MAX, isFinite(video.duration) ? video.duration : start + VIDEO_STICKER_MAX);
+      encodeVideoSticker(video, start, end, mime, function (p) {
+        btn.textContent = T('بيتعمل… ', 'Making it… ') + Math.round(p * 100) + '%';
+      }).then(function (blob) {
+        return state.backend.addSticker({
+          name: name, shared: !!(scope && scope.value === 'shared'), blob: blob, type: blob.type
+        });
+      }).then(function () {
+        close();
+        return loadStickers();
+      }).then(function () {
+        toggleStickerPanel(true);
+        toast(T('الستيكر اتحفظ.', 'Sticker saved.'));
+      }).catch(function (e) {
+        btn.disabled = false;
+        btn.textContent = T('اعمل الستيكر', 'Make the sticker');
+        if (err) { err.hidden = false; err.textContent = friendlyError(e) || T('مش قادر أعمل الستيكر ده.', 'Could not make that sticker.'); }
+      });
+    });
   }
 
   /* ---------------- @mention menu ---------------- */
