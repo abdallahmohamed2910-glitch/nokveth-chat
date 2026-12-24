@@ -10955,18 +10955,12 @@
       state.backend.signOut().then(function () { resetToAuth(); });
     });
 
-    $('#adminBtn').addEventListener('click', function () {
-      wireDashboard();
-      state.dashOpen = true;
-      if (window.NokvethDash) window.NokvethDash.open();
-      else openAdmin();
-      /* the dashboard's own table lists the accounts; the member list is a
-         mirror of it, and a mirror can outlive what it copies, so the owner
-         gets the leftovers in the same page with a way to remove them.
-         DEBT: this section is appended from here because dash.js is still
-         minified. When dash.js is restored it belongs in its own markup. */
-      setTimeout(paintDashLeftovers, 0);
-    });
+    /* the dashboard's button left the page with dash.js, and so did the
+       handler that opened it. It was bound here, unguarded, to an id that no
+       longer exists: that threw at the top of this function and every handler
+       below it - the profile, the whisper, the lock, the upgrade, the
+       delete-account and the rest - was never wired. The System chat is the
+       owner's control surface now, and it opens from its own row. */
     $('#deleteAccountBtn').addEventListener('click', openDeleteAccount);
     attachEyes(document);
     $('#profileBtn').addEventListener('click', openProfile);
