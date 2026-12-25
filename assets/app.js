@@ -11601,6 +11601,21 @@
 
     $('#replyCancel').addEventListener('click', clearReply);
 
+    /* a message dragged toward the edge its line starts from is a reply, the
+       way WhatsApp does it: the bubble follows the finger, a reply arrow lights
+       up where it was, and letting go opens the reply bar the button opens -
+       one reply state, two ways in. The gesture reads the page's direction, so
+       the Arabic room drags right and the English room drags left. */
+    if (window.NokvethSwipeReply) {
+      window.NokvethSwipeReply.attach($('#messageList'), {
+        find: function (id) {
+          return (state.messages || []).filter(function (m) { return m.id === id; })[0];
+        },
+        canReply: function () { return can('reply'); },
+        reply: setReply
+      });
+    }
+
     /* the games library reads the room through this small door and nothing else */
   window.NokvethGamesBridge = {
     me: function () { return state.me; },

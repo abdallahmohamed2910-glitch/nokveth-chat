@@ -536,3 +536,33 @@ textarea.sys-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize
 /* the send on those two bars was red on red: the video recorder's own rule for
    its round stop button reaches it. White on the red button, as it should be. */
 .dm-view .rec-stop{color:#fff}
+
+/* ---- swipe a message to reply -------------------------------------------
+   The gesture is WhatsApp's: the message itself is dragged toward the edge its
+   line starts from, a reply arrow lights up where it was, and letting go past
+   the threshold opens the reply bar. assets/swipe-reply.js owns the numbers and
+   reads the direction from the page, so nothing here is written for one layout
+   only: inset-inline-end puts the arrow on the side the message leaves behind
+   in Arabic and in English alike.
+   pan-y leaves the vertical scroll to the browser and still lets a pinch zoom,
+   so the only gesture the page takes for itself is the sideways one. */
+.msg{touch-action:pan-y pinch-zoom}
+.msg.swipe-drag{background:transparent}
+.msg.swipe-drag .bubble{position:relative;z-index:1;transition:none;will-change:transform}
+/* the face steps out of the way for the length of the drag, so the message
+   slides to the edge instead of over the top of it, and the hover bar is not
+   left hanging over a message that is moving */
+.msg.swipe-drag .avatar{opacity:0;transition:opacity 120ms linear}
+.msg.swipe-drag .msg-actions{display:none}
+.msg.swipe-snap .bubble{transition:transform 190ms cubic-bezier(.2,.8,.2,1)}
+body.nok-swiping,body.nok-swiping .msg{cursor:grabbing}
+body.nok-swiping{-webkit-user-select:none;user-select:none}
+.swipe-reply-hint{position:absolute;top:50%;inset-inline-end:14px;transform:translateY(-50%) scale(.7);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-line);opacity:0;pointer-events:none;z-index:0;transition:opacity 90ms linear,transform 90ms linear,background 90ms linear,color 90ms linear}
+.swipe-reply-hint .ic{width:16px;height:16px}
+.swipe-reply-hint.on{transform:translateY(-50%) scale(.9)}
+.swipe-reply-hint.armed{transform:translateY(-50%) scale(1);background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.swipe-reply-hint.gone{opacity:0;transform:translateY(-50%) scale(.7)}
+@media (prefers-reduced-motion:reduce){
+  .msg.swipe-snap .bubble{transition:none}
+  .swipe-reply-hint{transition:none}
+}
