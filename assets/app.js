@@ -7340,8 +7340,11 @@
         /* a bubble nobody answered for two minutes is not still on its way */
         if (Date.now() - p.createdAt > 120000) return false;
         if (!p.ack) return true;
+        /* the room's own rule for "mine" is the name, not a uid: a message
+           from the database carries authorId and no uid, so matching on uid
+           never matched and the pending bubble stayed for two minutes */
         return !(state.messages || []).some(function (m) {
-          return m.uid === p.uid && String(m.text || '') === p.text
+          return same(m.author, p.author) && String(m.text || '') === p.text
             && Math.abs((m.createdAt || 0) - p.createdAt) < 120000;
         });
       });
