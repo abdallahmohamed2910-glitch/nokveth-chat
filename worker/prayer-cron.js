@@ -201,16 +201,28 @@ function prayerOn(map, key) {
   return true;
 }
 
-async function writePause(c, token, shutters, untilMs) {
-  /* exactly five fields, and only these: the owner's own selections and the
-     lock's window are not touched by this Worker */
-  const mask = ['freezeOn', 'text', 'minutes', 'until', 'at'];
+/* The owner's own pause words carry the prayer's name as [الصلاة], the same
+   way the page does it: a literal split and join, every occurrence, exact
+   bytes. The Worker's table is [key, Latin, Arabic] - the Arabic is p[2]. */
+const PRAYER_SLOT = '[الصلاة]';
+function noticeWords(text, arabic, minutes) {
+  const own = String(text || '').trim();
+  if (!own) return 'حان وقت صلاة ' + arabic + '، والموقع واقف ' + minutes + ' دقايق.';
+  return own.split(PRAYER_SLOT).join(String(arabic || ''));
+}
+
+async function writePause(c, token, shutters, untilMs, words) {
+  /* these fields, and only these: the owner's own selections and the lock's
+     window are not touched by this Worker. `text` is his template and stays
+     as it is; `freezeText` is the sentence this pause says, name and all. */
+  const mask = ['freezeOn', 'text', 'freezeText', 'minutes', 'until', 'at'];
   const url = docUrl(c, 'settings/shutters') +
     '?' + mask.map((k) => 'updateMask.fieldPaths=' + k).join('&');
   const body = {
     fields: {
       freezeOn: { booleanValue: true },
       text: { stringValue: String(shutters.text || '') },
+      freezeText: { stringValue: String(words == null ? '' : words) },
       minutes: { integerValue: String(shutters.minutes) },
       until: { timestampValue: new Date(untilMs).toISOString() },
       at: { timestampValue: new Date().toISOString() }
@@ -327,8 +339,9 @@ async function runOnce(env, opts) {
     }
     if (dry) { summary.did.push(key + ':would_fire'); continue; }
 
+    const words = noticeWords(shutters.text, arabic, minutes);
     try {
-      await writePause(c, cred.token, shutters, Date.now() + minutes * 60000);
+      await writePause(c, cred.token, shutters, Date.now() + minutes * 60000, words);
     } catch (e) {
       /* the pause did not go down: take the mark away so the next run in the
          window can try again */
@@ -338,8 +351,6 @@ async function runOnce(env, opts) {
     }
     summary.did.push(key + ':paused');
 
-    const words = String(shutters.text || '').trim() ||
-      ('حان وقت صلاة ' + arabic + '، والموقع واقف ' + minutes + ' دقايق.');
     try {
       const how = await postAnnouncement(c, cred.token, here.date + '-' + key, words);
       summary.did.push(key + ':' + how);

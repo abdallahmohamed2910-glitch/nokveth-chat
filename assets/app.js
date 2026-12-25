@@ -6440,6 +6440,16 @@
     ['fajr', 'الفجر', 'Fajr'], ['dhuhr', 'الظهر', 'Dhuhr'], ['asr', 'العصر', 'Asr'],
     ['maghrib', 'المغرب', 'Maghrib'], ['isha', 'العشاء', 'Isha']
   ];
+  /* The owner's own pause words carry the prayer's name as [الصلاة], the same
+     way a greeting carries a name in brackets. A literal split and join, so
+     every occurrence is replaced and nothing else in his words is touched.
+     Note the shape of the row above: NK_PRAYERS is [key, Arabic, Latin], while
+     the Worker's table is [key, Latin, Arabic] - the Arabic is row[1] here. */
+  var NK_PRAYER_SLOT = '[الصلاة]';
+  function nkPrayerWords(text, arabic) {
+    return String(text == null ? '' : text).split(NK_PRAYER_SLOT).join(String(arabic || ''));
+  }
+
   /* Suez, and the Egyptian General Authority's angles: the same numbers the
      source answers with when it is asked by city */
   var NK_SUEZ = { lat: 29.9668, lon: 32.5498 };
@@ -6480,7 +6490,7 @@
       return String(l.closeText || '').trim() || T('الموقع مقفول دلوقتي.', 'The site is closed just now.');
     }
     if (f && f.on === true && nkMs(f.until) > now && !nkExempt(f)) {
-      return String(f.text || '').trim() || T('الموقع واقف مؤقتًا.', 'The site is paused for a moment.');
+      return String(f.words || f.text || '').trim() || T('الموقع واقف مؤقتًا.', 'The site is paused for a moment.');
     }
     return '';
   }
@@ -6492,6 +6502,7 @@
     SHUT.freeze = {
       on: d.freezeOn === true,
       text: String(d.text || ''),
+      words: String(d.freezeText || ''),
       minutes: nkNum(d.minutes, 10),
       prayers: d.prayers || {},
       exempt: d.freezeExempt || [],
@@ -6613,15 +6624,20 @@
     var h = nkFs();
     if (!h) return;
     var minutes = nkNum(p.minutes, 10);
-    var words = String(p.text || '').trim() ||
-      T('حان وقت صلاة ' + row[1] + '، والموقع واقف ' + minutes + ' دقايق.',
+    var own = String(p.text || '').trim();
+    var words = own
+      ? nkPrayerWords(own, row[1])
+      : T('حان وقت صلاة ' + row[1] + '، والموقع واقف ' + minutes + ' دقايق.',
         'It is ' + row[2] + ' time. The site pauses for ' + minutes + ' minutes.');
     /* the exception is resolved again here: the accounts list may only have
        arrived after he saved, and a pause that quietly forgot Roka is worse
        than one that never had her */
     var ex = nkExceptLookup();
     var doc = {
-      freezeOn: true, text: words, minutes: minutes, prayers: p.prayers || {},
+      /* freezeText is the sentence for this pause; text stays the owner's own
+         template, so [الصلاة] is still there for the next prayer instead of
+         being replaced by the name of the one that just fired */
+      freezeOn: true, freezeText: words, minutes: minutes, prayers: p.prayers || {},
       freezeExempt: (ex.ok ? ex.uids : (p.exempt || [])),
       freezeNames: null,
       until: new Date(Date.now() + minutes * 60000), at: new Date()
@@ -6643,8 +6659,8 @@
   function nkAnnounceNow() {
     var now = Date.now();
     var f = SHUT.freeze, l = SHUT.lock;
-    if (f && f.on === true && String(f.text || '').trim() && nkMs(f.until) > now && !nkExempt(f)) {
-      return { text: String(f.text).trim(), kind: 'prayer' };
+    if (f && f.on === true && (String(f.words || '').trim() || String(f.text || '').trim()) && nkMs(f.until) > now && !nkExempt(f)) {
+      return { text: String(f.words || f.text).trim(), kind: 'prayer' };
     }
     if (l && l.on === true && !nkExempt(l)) {
       var from = nkMs(l.from), to = nkMs(l.to);
