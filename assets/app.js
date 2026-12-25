@@ -11986,11 +11986,33 @@
   if (mainInput) mainInput.addEventListener('input', paintSendMode);
   paintSendMode();
 
+    /* ---- the typing row is a state, not a stream ----
+     * The box wrote a typing document on every input event, so a thirty-letter
+     * message was thirty writes, and because the row only lives six seconds the
+     * next keystroke always looked like a change. Measured, the write itself
+     * costs about a millisecond of the main thread - it is not what made the
+     * box feel slow - but it is a write per keystroke against a project that
+     * has already gone dark on its quota once.
+     *
+     * One write when typing starts, one when it stops, and a heartbeat inside
+     * the window the row is read with, so a long message never goes quiet while
+     * it is still being typed. */
+    var TYPING_BEAT = 4000;
+    function noteTyping(box) {
+      var be = state.backend;
+      if (!be || !be.setTyping) return;
+      var on = !!(box && box.value.length);
+      var now = Date.now();
+      if (on === state.typingOn && now - (state.typingAt || 0) < TYPING_BEAT) return;
+      state.typingOn = on;
+      state.typingAt = now;
+      be.setTyping(on);
+    }
     var input = $('#input');
     input.addEventListener('input', function () {
       autoGrow();
       updateCounter();
-      state.backend.setTyping(input.value.length > 0);
+      noteTyping(input);
       maybeMention();
     });
     startWatch();
@@ -12227,10 +12249,12 @@
 
     /* leaving the page must not leave "typing…" behind */
     window.addEventListener('pagehide', function () {
+      state.typingOn = false;
       if (state.backend && state.backend.setTyping) state.backend.setTyping(false);
     });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden' && state.backend && state.backend.setTyping) {
+        state.typingOn = false;
         state.backend.setTyping(false);
       }
     });
