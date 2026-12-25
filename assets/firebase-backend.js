@@ -1132,7 +1132,15 @@
         account.colourKey = colourKeyOf(colour);
       }
       return self._accountRef(cred.user.uid).then(function (ref) {
-        return self._fs.setDoc(ref, account);
+        return self._fs.setDoc(ref, account).then(function () {
+          /* the room's rules ask the server whether this account exists before
+             they answer a read, so the room must not be opened until the
+             server has the row: one read from the server is that proof, and
+             it is cheap next to a stranger's first sight of the site being an
+             error. A failed confirmation is not fatal - the retry in app.js
+             still covers it. */
+          return self._fs.getDoc(ref, { source: 'server' }).catch(function () { return null; });
+        });
       });
     }).then(function () {
       /* the owner's account is what makes the site "set up"; the marker holds
@@ -1145,7 +1153,13 @@
         at: Date.now()
       }).catch(function () { return null; });
     }).then(function () {
-      return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null, '', false, 'max', null);
+      /* the account this sign-up just wrote says 'free' (or 'max' for the
+         owner), and the session has to say the same thing: a session that
+         claimed 'max' opened every Pro feature for the rest of the first
+         visit and then refused it on the next reload, because the rules read
+         the document and not the session */
+      return self._afterAuth(cred.user, clean, isOwner, self._colour || '', null, '', false,
+        isOwner ? 'max' : 'free', null);
     }).then(function (done) {
       /* the room's welcome, as a real message: the last step of a sign-up and
          never a reason for one to fail. Anything thrown here would reach the

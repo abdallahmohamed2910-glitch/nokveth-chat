@@ -72,6 +72,11 @@
 
   var state = {
     backend: null,
+    /* when this session began. A brand-new account's first reads can be
+       refused for a moment while the rules catch up with its own rows, and
+       the first seconds of a session are the only time that is treated as
+       transient rather than as a broken room. */
+    sessionStartedAt: 0,
     /* a stream that is refused must not read as an empty room */
     streamBroken: false,
     /* the room's own truth arrives late: until it does, an empty list has to
@@ -899,6 +904,7 @@
       return;
     }
     wireRoomsUI();
+    state.sessionStartedAt = state.sessionStartedAt || Date.now();
     /* the owner leaves no live state anywhere, including anything left from
        an older build */
     setTimeout(function () {
@@ -2258,16 +2264,37 @@
   /* the room's live stream, wired once. A snapshot that carries a message is an
      answer about the room in its own right, so it is the second way a room
      whose first read failed can heal. */
+  /* A brand-new account can be refused once: the room's rules ask the server
+     whether this account's row exists, and for a moment after sign-up the
+     answer is no while the rest of the app is already up. That is the one
+     refusal worth waiting out, so it is retried quietly for the first seconds
+     of a session. Anything later, or anything that is not a permission
+     refusal, still says the room could not be read. */
+  var FIRST_SECONDS = 30000;
+  function deniedYoung(err) {
+    if (String((err && err.code) || '').indexOf('permission-denied') === -1) return false;
+    return Date.now() - (Number(state.sessionStartedAt) || 0) < FIRST_SECONDS;
+  }
+
   function liveFromNow(onError) {
     if (!state.backend.subscribeMessages || state.messagesLive) return;
     state.messagesLive = true;
-    state.backend.subscribeMessages(onLiveUpdate, function () {
-      state.streamBroken = true;
-      /* a refused stream is not something to wait out: whoever asked for the
-         stream says what to do instead */
-      if (typeof onError === 'function') { try { onError(); } catch (e) {} }
-      renderMessages();
-    });
+    var tries = 0;
+    function subscribe() {
+      state.backend.subscribeMessages(onLiveUpdate, function (err) {
+        if (deniedYoung(err) && tries < 3) {
+          tries += 1;
+          setTimeout(subscribe, tries === 1 ? 700 : tries === 2 ? 1800 : 4000);
+          return;
+        }
+        state.streamBroken = true;
+        /* a refused stream is not something to wait out: whoever asked for the
+           stream says what to do instead */
+        if (typeof onError === 'function') { try { onError(); } catch (e) {} }
+        renderMessages();
+      });
+    }
+    subscribe();
   }
 
   /* the first page, whenever it arrives: an answer is the room, so it also
@@ -2323,7 +2350,16 @@
     return firstPage().then(takeFirstPage).then(function () {
       scrollToBottom();
       state.atBottom = true;
-    }).catch(function () {
+    }).catch(function (err) {
+      /* the same first-seconds refusal, on the plain read instead of the
+         stream: ask again once before telling a stranger the room is unread */
+      if (deniedYoung(err) && !state.firstPageQuiet) {
+        state.firstPageQuiet = true;
+        return new Promise(function (resolve) { setTimeout(resolve, 1200); })
+          .then(readFirstPage)
+          .then(function () { state.firstPageQuiet = false; });
+      }
+      state.firstPageQuiet = false;
       /* a first page that is refused outright is not a room that is still
          loading: the list says what is true, that it could not be read,
          instead of waiting on a sentence that will never change */
