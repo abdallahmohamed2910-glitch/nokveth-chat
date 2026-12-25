@@ -574,13 +574,13 @@
     var both = code + ' ' + msg;
     /* a shutter refused it: the person is told the owner's words and his
        reason, not the developer's sentence */
-    if (/permission-denied|insufficient permissions/i.test(both)) return nkShutWords() || 'You do not have permission to do that.';
-    if (/unauthenticated|user-not-found|requires-recent-login/i.test(both)) return 'Your session ended. Sign in again.';
-    if (/network-request-failed|unavailable|offline|network/i.test(both)) return 'The connection dropped. Try again.';
-    if (/resource-exhausted|too-many-requests|quota/i.test(both)) return 'Too many tries right now. Wait a moment.';
-    if (/wrong-password|invalid-credential|invalid-login/i.test(both)) return 'That password is not right.';
-    if (/email-already-in-use/i.test(both)) return 'That name is already taken.';
-    if (/weak-password/i.test(both)) return 'That password is too short.';
+    if (/permission-denied|insufficient permissions/i.test(both)) return nkShutWords() || T('مش مسموح لك تعمل كده.', 'You do not have permission to do that.');
+    if (/unauthenticated|user-not-found|requires-recent-login/i.test(both)) return T('الجلسة خلصت. سجّل دخول تاني.', 'Your session ended. Sign in again.');
+    if (/network-request-failed|unavailable|offline|network/i.test(both)) return T('النت قطع. جرّب تاني.', 'The connection dropped. Try again.');
+    if (/resource-exhausted|too-many-requests|quota/i.test(both)) return T('محاولات كتير دلوقتي. استنى شوية وجرّب تاني.', 'Too many tries right now. Wait a moment.');
+    if (/wrong-password|invalid-credential|invalid-login/i.test(both)) return T('الباسورد مش صح.', 'That password is not right.');
+    if (/email-already-in-use/i.test(both)) return T('الاسم ده محجوز. جرّب اسم تاني.', 'That name is already taken.');
+    if (/weak-password/i.test(both)) return T('الباسورد قصير شوية.', 'That password is too short.');
     /* a refused message says what the card says, not "could not send" */
     if (/forbidden-text/i.test(both)) return refusalLine();
     /* the upload signature comes from the Worker, and its codes are ours:
@@ -602,7 +602,13 @@
     /* Cloudinary and Storage answer with codes of their own: an upload that
        failed is one sentence, never "storage/unauthorized" on the screen */
     if (/storage\/|upload|payload|too large|content-type|cloudinary|invalid image|file size/i.test(both)) {
-      return 'That file could not be uploaded. Try again.';
+      return T('الملف ده مش عارف يترفع. جرّب تاني.', 'That file could not be uploaded. Try again.');
+    }
+    /* a limit the backend states in its own words: "Keep it under 400
+       characters." and its siblings at 600 and 1000. Never English on an
+       Arabic screen, and the number itself is not the person's problem. */
+    if (/keep it under \d+ characters/i.test(both)) {
+      return T('النص أطول من المسموح. قصّره وجرّب تاني.', 'That text is longer than allowed. Shorten it and try again.');
     }
     return msg;
   }
