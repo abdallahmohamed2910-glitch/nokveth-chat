@@ -2731,22 +2731,57 @@
             forOwner: true
           }).catch(function () {});
         }
+        /* The thread summary: the sidebar preview and the other side's unread
+           counter. It is written here, after the message itself, so a refused
+           summary can never lose a message - but it must not vanish either.
+           This used to be a transaction whose failure was invisible: the
+           message landed, the summary did not, and nothing said so. Now the
+           read is a plain getDoc and the write a plain updateDoc, retried once,
+           and a failure is logged with its code instead of being swallowed.
+           The whole thing is bounded so a slow read cannot hold the send. */
         var convRef = fs.doc(self.db, 'conversations', convId);
-        return fs.runTransaction(self.db, function (tx) {
-          return tx.get(convRef).then(function (snap) {
-            if (!snap.exists()) return;
+        var patch = {
+          lastAt: Date.now(),
+          lastText: doc.burn
+            ? 'Burning message'
+            : (text.slice(0, 120) || ('[' + (payload.media ? payload.media.kind : 'message') + ']')),
+          lastAuthor: self.session.name
+        };
+        function bump(attempt) {
+          return fs.getDoc(convRef).then(function (snap) {
+            if (!snap.exists()) return null;
             var v = snap.data() || {};
             var unread = Object.assign({}, v.unread || {});
-            unread[otherUid] = (unread[otherUid] || 0) + 1;
-            tx.update(convRef, {
-              lastAt: Date.now(),
-              lastText: doc.burn
-                ? 'Burning message'
-                : (text.slice(0, 120) || ('[' + (payload.media ? payload.media.kind : 'message') + ']')),
-              lastAuthor: self.session.name,
-              unread: unread
-            });
+            if (otherUid) unread[otherUid] = (unread[otherUid] || 0) + 1;
+            var body = Object.assign({}, patch, otherUid ? { unread: unread } : {});
+            return fs.updateDoc(convRef, body);
+          }).catch(function (err) {
+            if (attempt < 1) {
+              return new Promise(function (resolve) { setTimeout(resolve, 400); }).then(function () { return bump(attempt + 1); });
+            }
+            try { console.warn('[nokveth] thread summary not written', (err && (err.code || err.message)) || err); } catch (e) {}
+            return null;
           });
+        }
+        var summary = bump(0);
+        var cap = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 3000); });
+        return Promise.race([summary, cap]).then(function () {
+          /* the caller gets the row it just wrote, so the open thread can show
+             it without waiting for the stream to come back round */
+          return {
+            convId: convId,
+            id: ref.id,
+            message: {
+              id: ref.id,
+              uid: self.session.uid,
+              to: otherUid,
+              author: self.session.name,
+              text: text,
+              media: payload.media || null,
+              createdAt: Date.now(),
+              burn: !!doc.burn
+            }
+          };
         });
       });
     });

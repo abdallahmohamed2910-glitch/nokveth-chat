@@ -9248,7 +9248,7 @@
       ? '<div class="dm-empty">' + (ar()
           ? 'الشات الخاص مقدرش يتقرا دلوقتي. ده مش معناه إنه فاضي — اقفل الشات وافتحه تاني.'
           : 'This private chat could not be read just now. That is not an empty chat. Close it and open it again.') + '</div>'
-      : (dmIntro ? '' : '<div class="dm-empty">No private messages yet. Say hello.</div>')));
+      : (dmIntro ? '' : '<div class="dm-empty">' + T('مفيش رسايل خاصة لسه. ابدأ الكلام.', 'No private messages yet. Say hello.') + '</div>')));
     ownEmojiNow(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideDmJump(); }
@@ -12300,7 +12300,16 @@
       try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
       var burnDm = !!state.burnDm;
       if (burnDm) setBurnDm(false);
-      state.backend.sendDirect(state.dm.convId, dmOtherUid() || state.dm.uid, { text: text, burn: burnDm }).catch(function (err) {
+      state.backend.sendDirect(state.dm.convId, dmOtherUid() || state.dm.uid, { text: text, burn: burnDm }).then(function (sent) {
+        /* his own message is on screen the moment it is written. The stream
+           normally brings it, but the stream can be late, and a reload being
+           the only way to see what you just sent is not a thread. */
+        if (!sent || !sent.message || !state.dm.open || state.dm.convId !== sent.convId) return;
+        if (!state.dm.messages) state.dm.messages = [];
+        if (state.dm.messages.some(function (m) { return m && m.id === sent.id; })) return;
+        state.dm.messages.push(sent.message);
+        renderDM();
+      }).catch(function (err) {
         /* the words are put back in the box, so nothing he typed is lost */
         input.value = text;
         try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
