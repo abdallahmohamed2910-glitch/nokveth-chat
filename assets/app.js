@@ -8386,6 +8386,10 @@
     /* a refused send must not run the success step below, which is what empties
        the box: the words have to stay where the person can take the entry out */
     var refused = false;
+    /* a send that failed for any other reason is not a refusal: the words go
+       back in the box the same way, because the bubble below says "try again"
+       and there is nothing there to press */
+    var notSent = false;
     state.backend.sendMessage({
       text: text,
       media: media,
@@ -8405,10 +8409,15 @@
         if (localMsg) pendingDrop(localMsg);
         return;
       }
-      if (localMsg) pendingFail(localMsg);
+      /* every failed send, with or without a bubble ahead of it: a whisper and
+         a burning message never draw one, and their words were lost the same
+         way */
+      putBack(input, text);
+      notSent = true;
+      if (localMsg) pendingDrop(localMsg);
       toast(esc(friendlyError(err) || T('مش قادر أبعت ده.', 'Could not send that. Try again.')));
     }).then(function () {
-      if (refused) return;
+      if (refused || notSent) return;
       if (localMsg) pendingAck(localMsg);
       if (whisper) clearWhisper();
       if (burn) setBurnRoom(false);
