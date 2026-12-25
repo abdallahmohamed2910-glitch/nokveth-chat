@@ -48,7 +48,21 @@
      the System chat's screen builders. Nothing here reaches into app.js. */
   var bridge = null;
 
-  var TOL = 2.5;             /* seconds of drift tolerated before a seek */
+  /* Seconds of drift tolerated before a seek. It was 2.5, and that was wider
+     than the drift a screen actually carries: the player starts a new track
+     when its own buffer is ready, so two screens in one room land up to two
+     seconds apart on the track that follows an automatic advance - measured
+     at 9.39 against 11.41 - and each screen sat inside the 2.5s window, so
+     neither ever corrected. The document's clock was already right; the two
+     screens just agreed with it from opposite ends of the tolerance. 0.4 is
+     well under the gap and still above the player's own reporting step
+     (getCurrentTime answers in about a quarter of a second), so ordinary
+     jitter does not turn into a seek. */
+  var TOL = 0.4;             /* seconds of drift tolerated before a seek */
+  var SEEK_GAP = 800;        /* ms between two corrections: a seek takes a
+                                moment to show in getCurrentTime, and a
+                                tolerance this tight must not chase its own
+                                seek into a storm */
   var TICK = 1000;           /* how often the strip and the clock are painted */
   var STORE_HEAR = 'nokveth.song.hear';
 
@@ -71,6 +85,8 @@
     muted: false,            /* this device was told to be quiet */
     seen: false,             /* a document has arrived at least once */
     advanceAt: 0,
+    seekAt: 0,               /* the last drift correction, so a tight tolerance
+                                corrects instead of chasing itself */
     timer: 0,
     sheet: false,
     preFor: '',              /* the id cued in the preload player */
@@ -1040,9 +1056,17 @@
        is not running: nudge it, and say so if it keeps refusing */
     if (doc.playing && st.hear && !st.muted && st.main) {
       var here = localPos();
-      if (here != null && Math.abs(here - pos(doc)) > TOL) seek(pos(doc));
       var s = null;
       try { s = st.main.getPlayerState ? st.main.getPlayerState() : null; } catch (e) {}
+      var want = pos(doc);
+      /* A player that is buffering has no position worth correcting yet: the
+         seek would throw the buffer away and start the wait over. Every other
+         state is corrected, because a screen a fraction of a second off the
+         document is a screen the room hears behind. */
+      if (here != null && s !== 3 && Math.abs(here - want) > TOL && Date.now() - st.seekAt > SEEK_GAP) {
+        st.seekAt = Date.now();
+        seek(want);
+      }
       if (s !== null && s !== 1 && s !== 3 && s !== -1) {
         try { st.main.playVideo(); } catch (e) {}
       }
