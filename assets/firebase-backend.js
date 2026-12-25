@@ -2621,6 +2621,13 @@
       /* a custom emoji carries its private-use code with it; a plain sticker
          has none and the field is simply absent */
       if (typeof sticker.code === 'number' && sticker.code > 0) item.code = sticker.code;
+      /* a video sticker carries the size it was cut to, so every place that
+         draws it can reserve the right box before the file has loaded */
+      if (typeof sticker.width === 'number' && sticker.width > 0
+        && typeof sticker.height === 'number' && sticker.height > 0) {
+        item.width = Math.round(sticker.width);
+        item.height = Math.round(sticker.height);
+      }
       return fs.addDoc(fs.collection(self.db, 'stickers'), item).then(function (ref) {
         return Object.assign({ id: ref.id }, item);
       });
@@ -2660,6 +2667,8 @@
       return { id: d.id, name: v.name, url: v.url, shared: !!v.shared, owner: v.owner, uid: v.uid,
         code: typeof v.code === 'number' ? v.code : null,
         type: v.type || '',
+        width: typeof v.width === 'number' ? v.width : null,
+        height: typeof v.height === 'number' ? v.height : null,
         createdAt: toMillis(v.createdAt) };
     }
     function emit() {

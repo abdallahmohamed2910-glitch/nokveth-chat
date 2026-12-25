@@ -3133,6 +3133,33 @@
     return '<div class="forwarded-line">' + ICON.forward + '<span>Forwarded</span></div>';
   }
 
+  /* A video sticker plays by itself, muted and looping, for everybody in the
+     room at once: sound on that would be every clip in the room talking over
+     the others. A tap is one person asking for this one, so it gets its sound -
+     and the picture starts again at frame zero, because sound that begins
+     wherever the loop happened to be is sound out of step with the picture.
+     When the clip ends it goes back to the quiet loop it was. */
+  function tapStickerVideo(v) {
+    if (!v) return;
+    try { v.pause(); } catch (e) {}
+    try { v.currentTime = 0; } catch (e) {}
+    v.loop = false;
+    v.muted = false;
+    try { v.volume = 1; } catch (e) {}
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+    if (!v.__nkTapWired) {
+      v.__nkTapWired = true;
+      v.addEventListener('ended', function () {
+        v.muted = true;
+        v.loop = true;
+        try { v.currentTime = 0; } catch (e) {}
+        var q = v.play();
+        if (q && q.catch) q.catch(function () {});
+      });
+    }
+  }
+
   function mediaHtml(msg, url) {
     var media = msg.media;
     if (!media) return '';
@@ -3141,6 +3168,9 @@
       return '<div class="msg-media">' + (url
         ? (stickerVideo
           ? '<video class="sticker-video" src="' + esc(url) + '" autoplay loop muted playsinline' +
+            (media.width && media.height
+              ? ' width="' + esc(String(media.width)) + '" height="' + esc(String(media.height)) + '"'
+              : '') +
             ' data-name="' + esc(media.name || 'sticker') + '" aria-label="' + esc(media.name || 'sticker') + '"></video>'
           : '<img class="sticker-img" src="' + esc(url) + '" alt="' + esc(media.name || 'sticker') + '">')
         : '<div class="file-card"><span class="fi">' + ICON.sticker + '</span><div><div class="fname">Sticker</div><div class="fsize">Unavailable</div></div></div>') + '</div>';
@@ -8024,6 +8054,7 @@
        video, or the bubble draws an <img> over a file that is not one */
     var media = { url: sticker.url, name: sticker.name || 'sticker',
       type: sticker.type || 'image/png', size: 0, kind: 'sticker' };
+    if (sticker.width && sticker.height) { media.width = sticker.width; media.height = sticker.height; }
     toggleStickerPanel(false);
     /* one function served both composers, and it always used the room's door: a
        sticker picked while a private chat was open went through sendMessage,
@@ -11589,6 +11620,8 @@
         openLightbox(chatImg.getAttribute('data-full') || chatImg.getAttribute('src'), chatImg.getAttribute('alt'), 'image');
         return;
       }
+      var stickerVid = ev.target.closest('video.sticker-video');
+      if (stickerVid) { tapStickerVideo(stickerVid); return; }
       var openMedia = ev.target.closest('[data-kind][data-full], .video-open');
       if (openMedia) {
         openLightbox(openMedia.getAttribute('data-full'), openMedia.getAttribute('data-name') || 'video', openMedia.getAttribute('data-kind') || 'video');
@@ -12337,6 +12370,8 @@
         openLightbox(chatImg.getAttribute('data-full') || chatImg.getAttribute('src'), chatImg.getAttribute('alt'), 'image');
         return;
       }
+      var stickerVid = ev.target.closest('video.sticker-video');
+      if (stickerVid) { tapStickerVideo(stickerVid); return; }
       var openMedia = ev.target.closest('[data-kind][data-full], .video-open');
       if (openMedia) {
         openLightbox(openMedia.getAttribute('data-full'), openMedia.getAttribute('data-name') || 'video', openMedia.getAttribute('data-kind') || 'video');
@@ -12575,9 +12610,12 @@
 
   function videoStickerMime() {
     if (!window.MediaRecorder) return '';
+    /* the sound is part of the sticker now, so the container has to be one
+       that can carry it: a video-only codec list records a silent clip even
+       when an audio track is handed to the recorder */
     var tries = [
-      'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm',
-      'video/mp4;codecs=avc1.42E01E', 'video/mp4'
+      'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm',
+      'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'
     ];
     for (var i = 0; i < tries.length; i++) {
       try {
@@ -12623,11 +12661,42 @@
       } catch (e) {
         return reject(new Error('This browser cannot record a video.'));
       }
+      /* the picture is drawn into a canvas, so the clip's own sound has to be
+         lifted off the element and put into the same recording, or the sticker
+         arrives silent. A muted element taps out silence, so the element is
+         unmuted for the take - and nobody hears it: taking its audio into the
+         graph is what plays it, and the graph's only output is the recorder. */
+      var audioCtx = null;
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          audioCtx = new AC();
+          try { if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {}
+          var srcNode = audioCtx.createMediaElementSource(video);
+          var audioDest = audioCtx.createMediaStreamDestination();
+          srcNode.connect(audioDest);
+          var audioTrack = audioDest.stream.getAudioTracks()[0];
+          if (audioTrack) {
+            stream.addTrack(audioTrack);
+            video.muted = false;
+          }
+        }
+      } catch (e) {
+        /* an element can be handed to the graph only once, so a second save in
+           the same sheet takes the sound straight off the element instead */
+        try {
+          var cs = video.captureStream ? video.captureStream() : null;
+          var ct = cs && cs.getAudioTracks()[0];
+          if (ct) { stream.addTrack(ct); video.muted = false; }
+        } catch (e2) {}
+        audioCtx = null;
+      }
       var rec;
       try {
-        rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1200000 });
+        rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1200000, audioBitsPerSecond: 64000 });
       } catch (e) {
-        return reject(new Error('This browser cannot record a video.'));
+        try { rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1200000 }); }
+        catch (e2) { return reject(new Error('This browser cannot record a video.')); }
       }
       var chunks = [];
       var drawTimer = null;
@@ -12638,8 +12707,13 @@
         done = true;
         if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
         try { video.pause(); } catch (e) {}
+        try { video.muted = true; } catch (e) {}
+        if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
         if (!chunks.length) return reject(new Error('Nothing was recorded.'));
-        resolve(new Blob(chunks, { type: mime.split(';')[0] }));
+        /* the size travels with the clip: the bubble can then hold the right
+           box from the first paint instead of growing when the file reports
+           its own dimensions a moment later */
+        resolve({ blob: new Blob(chunks, { type: mime.split(';')[0] }), width: cw, height: ch });
       };
       rec.onerror = function () { if (!done) reject(new Error('The recording stopped.')); };
 
@@ -12848,9 +12922,10 @@
       var end = Math.min(start + VIDEO_STICKER_MAX, isFinite(video.duration) ? video.duration : start + VIDEO_STICKER_MAX);
       encodeVideoSticker(video, start, end, mime, function (p) {
         btn.textContent = T('بيتعمل… ', 'Making it… ') + Math.round(p * 100) + '%';
-      }, crop).then(function (blob) {
+      }, crop).then(function (made) {
         return state.backend.addSticker({
-          name: name, shared: true, blob: blob, type: blob.type
+          name: name, shared: true, blob: made.blob, type: made.blob.type,
+          width: made.width, height: made.height
         });
       }).then(function () {
         close();
