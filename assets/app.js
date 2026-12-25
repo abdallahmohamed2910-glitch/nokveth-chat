@@ -5053,7 +5053,7 @@
       if (floor && (a.at || 0) < floor) return false;
       /* a prayer announcement never reaches the people it never paused: the
          owner and the uids on the freeze's exempt list */
-      if (SHUT.freeze && SHUT.freeze.on && SHUT.freeze.text && a.text === SHUT.freeze.text && nkExempt(SHUT.freeze)) return false;
+      if (SHUT.freeze && SHUT.freeze.on && (SHUT.freeze.words || SHUT.freeze.text) && a.text === (SHUT.freeze.words || SHUT.freeze.text) && nkExempt(SHUT.freeze)) return false;
       return true;
     }).map(function (a) {
       return {
@@ -7447,6 +7447,56 @@
     renderMessages({ keepScroll: true });
   }
 
+  /* ---- a long message, shown whole but not all at once -------------------
+   * The words are on the page in full: the bubble simply does not grow past a
+   * block of them. A message that fits gets no control at all, and the ones
+   * that do not get one line at the end that opens the rest in place. The
+   * open/closed state is kept per message id so a repaint does not shut a
+   * message the person just opened.
+   */
+  var READ_MORE_PX = 280;
+  var openedLong = {};
+  function readMoreLabel(open) {
+    return open ? T('\u0627\u0642\u0631\u0623 \u0623\u0642\u0644', 'Read less')
+                : T('\u0627\u0642\u0631\u0623 \u0627\u0644\u0645\u0632\u064a\u062f', 'Read more');
+  }
+  function applyReadMore(root) {
+    if (!root || !root.querySelectorAll) return;
+    var bubbles = root.querySelectorAll('.bubble');
+    for (var i = 0; i < bubbles.length; i++) {
+      var bubble = bubbles[i];
+      if (bubble.querySelector('.read-more')) continue;
+      var text = bubble.querySelector('.msg-text');
+      if (!text) continue;
+      var art = bubble.closest ? bubble.closest('.msg') : null;
+      var id = art ? art.getAttribute('data-id') : '';
+      var wasOpen = !!(id && openedLong[id]);
+      text.classList.add('clampable');
+      if (wasOpen) text.classList.add('clamped-open');
+      var long = text.scrollHeight > READ_MORE_PX + 60;
+      text.classList.remove('clampable');
+      if (!long && !wasOpen) continue;
+      text.classList.add('clamped');
+      if (wasOpen) text.classList.add('clamped-open');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'read-more';
+      btn.textContent = readMoreLabel(wasOpen);
+      btn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var el = this.previousElementSibling;
+        var host = this.parentNode && this.parentNode.closest ? this.parentNode.closest('.msg') : null;
+        var key = host ? host.getAttribute('data-id') : '';
+        var open = !(el && el.classList.contains('clamped-open'));
+        if (el) el.classList.toggle('clamped-open', open);
+        if (key) { if (open) openedLong[key] = 1; else delete openedLong[key]; }
+        this.textContent = readMoreLabel(open);
+      });
+      text.parentNode.insertBefore(btn, text.nextSibling);
+    }
+  }
+
   function renderMessages(opts) {
     watchReactions(state.messages);
     opts = opts || {};
@@ -7731,6 +7781,7 @@
       });
       /* an empty list has nothing older to load, and a read that failed has no
          list at all: the button belongs to a room that has been read */
+      applyReadMore(listEl);
       $('#loadOlder').hidden = !state.hasMore || !state.messages.length;
 
       if (opts.keepScroll) {
@@ -8317,7 +8368,9 @@
 
   /* ---------------- composer ---------------- */
 
-  var MAX_LEN = 4000;
+  /* 20,000 characters: a long message is sent whole, and the bubble clamps
+     what it shows until the person asks for the rest */
+  var MAX_LEN = 20000;
   function updateCounter() {
     var input = $('#input');
     var el = $('#charCount');
@@ -9483,6 +9536,7 @@
           : 'This private chat could not be read just now. That is not an empty chat. Close it and open it again.') + '</div>'
       : (dmIntro ? '' : '<div class="dm-empty">' + T('مفيش رسايل خاصة لسه. ابدأ الكلام.', 'No private messages yet. Say hello.') + '</div>')));
     ownEmojiNow(box);
+    applyReadMore(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideDmJump(); }
       else scroller.scrollTop = keep;
@@ -10248,7 +10302,7 @@
       '<div class="modal-head"><h3>Edit message</h3><button class="icon-btn" id="editClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">Everyone sees the new text, and the message is marked as edited.</p>' +
-      '<textarea id="editText" rows="4" maxlength="4000">' + esc(msg.text || '') + '</textarea>' +
+      '<textarea id="editText" rows="4" maxlength="20000">' + esc(msg.text || '') + '</textarea>' +
       /* the box has to give back exactly what was typed, private-use
          characters included, so the artwork is drawn underneath it instead */
       '<p class="hint" id="editPreview" dir="auto"></p>' +
