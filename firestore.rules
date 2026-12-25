@@ -1,6 +1,26 @@
 rules_version = '2';
 
-// Nokveth Chat — Firestore security rules (V60)
+// Nokveth Chat — Firestore security rules (V61)
+//   V61  the hardening pass after the audit of build 218. Six doors are
+//        narrowed and no shape the page writes is changed:
+//        - mediaOk tested the file suffix at the end of the whole address, so
+//          a query string or a fragment walked past it (.html?x=1 was accepted
+//          and drawn as a clickable link). The suffix is now tested against
+//          the path alone, and xml joins the refused list.
+//        - calls create asks the blocks list before it rings: a person who
+//          blocked somebody is no longer rung by them, the same check the
+//          private-chat create rule already makes.
+//        - refusalLog create pins the id to '<caller uid>-<minute>', which is
+//          what the page writes and what the comment always claimed.
+//        - a private chat's update chain may still raise the other side's
+//          unread counter, but only by one and only with the preview; before
+//          this it could be set to anything, including zero.
+//        - a removedAccounts tombstone is the owner's alone to write. The
+//          app's own "delete my account" never wrote one.
+//        - calls create and accounts create list their keys, settings get
+//          lists the nine documents the page reads, and watch accepts only
+//          the song shape (the pre-187 shape is gone).
+//        Everything in V60 is unchanged.
 //   V60  a reaction has a door of its own. The message's update chain had grown
 //        past the expressions the rules engine will evaluate, so a reaction -
 //        which rewrote the message - was refused with "the maximum of 1000
@@ -452,8 +472,12 @@ service cloud.firestore {
                domain, where it can dress itself up as a Nokveth sign-in page.
                Pictures, video and audio are drawn inside the page and are not
                affected by this line. */
+            /* V61 - the test is against the path, not the whole address: a
+               query string or a fragment used to walk past the anchor at the
+               end and a .html?x=1 was accepted as a file and drawn as a
+               link. xml joins the list for the same reason. */
             && (media.kind != 'file'
-                || !(media.url.matches('(?i).*\\.(html?|xhtml|svg|js|mjs)$')))
+                || !(media.url.matches('(?i)^[^?#]*\\.(html?|xhtml|svg|js|mjs|xml)([?#].*)?$')))
             && (media.url.matches('^https://res\\.cloudinary\\.com/.*')
                 /* the six stickers that ship with the site are inline SVG. They
                    are only ever drawn inside an <img>, where no script runs, so
@@ -603,6 +627,14 @@ service cloud.firestore {
         && !('admin' in request.resource.data)
         && !('email' in request.resource.data)
         && !('guest' in request.resource.data)
+        /* V61 - the profile sign-up writes, exactly: a crafted create can no
+           longer carry a switch of its own (perms, permOverrides) or any
+           field the page never writes. The three legacy switches stay on the
+           list because signUp still writes them; V58's permOf() reads the
+           plans table, never them. */
+        && request.resource.data.keys().hasOnly(['name', 'nameKey', 'uid', 'tier',
+             'callsEnabled', 'dmEnabled', 'whisperEnabled', 'createdAt',
+             'colour', 'colourKey'])
         /* V15 — the client writes the level at sign-up (free for everybody,
            max for the owner). v14 refused every one of those writes, so no
            account could be created at all. The level is still not something a
@@ -1001,6 +1033,14 @@ service cloud.firestore {
     // read or write it, and a message is refused when the person it is
     // addressed to has blocked the sender.
     match /conversations/{convId} {
+      /* V61 - the other side of this thread, from the stored document: the
+         one member that is not the caller. Used by the update chain to say
+         whose unread counter a send is allowed to move. */
+      function otherUid() {
+        return resource.data.members[0] == request.auth.uid
+          ? resource.data.members[1]
+          : resource.data.members[0];
+      }
       // the owner may read any thread; he never writes to it
       allow read: if signedIn() && (request.auth.uid in resource.data.members || isOwner())
         && guestOk(resource.data.members);
@@ -1048,6 +1088,16 @@ service cloud.firestore {
         && request.resource.data.get('lastText', '').size() <= 300
         && (request.resource.data.get('lastAuthor', '') == ''
             || request.resource.data.get('lastAuthor', '') == myName())
+        /* V61 - a send raises the other side's counter by exactly one, and
+           nothing else may touch it. Before this, `unread` was in the key list
+           with no pin at all, so a member could set the other side's badge to
+           any number, zero included. The counter may also stay as it is: the
+           preview refresh after a delete writes lastText and no counter. */
+        && (request.resource.data.get('unread', {}) == resource.data.get('unread', {})
+            || (request.resource.data.get('unread', {}).diff(resource.data.get('unread', {}))
+                  .affectedKeys().hasOnly([otherUid()])
+                && request.resource.data.get('unread', {}).get(otherUid(), 0)
+                     == resource.data.get('unread', {}).get(otherUid(), 0) + 1))
         // a read mark can only ever be written for yourself, so neither side
         // can fake the other's "seen"
         && request.resource.data.get('reads', {}).diff(resource.data.get('reads', {}))
@@ -1229,6 +1279,11 @@ service cloud.firestore {
       allow create: if signedIn()
         && !shutNow()
         && (permOn('calls') || callsOrTier() || isOwner() || isGuest())
+        /* V61 - the ring carries these keys and no others: what startCall and
+           startRoomCall write, nothing else. */
+        && request.resource.data.keys().hasOnly(['members', 'names', 'state',
+             'callerUid', 'calleeUid', 'createdAt', 'answeredAt', 'endedAt',
+             'endedBy', 'media', 'room', 'kind', 'hostUid'])
         && request.resource.data.members is list
         && request.auth.uid in request.resource.data.members
         && request.resource.data.names is list
@@ -1244,6 +1299,10 @@ service cloud.firestore {
                  profile spells it — a ring cannot be labelled for them */
               && request.resource.data.names[1] == acct(request.resource.data.members[1]).name
               && exists(/databases/$(database)/documents/accounts/$(request.resource.data.members[1]))
+              /* V61 - a person who blocked the caller is not rung by them. The
+                 same check the private-chat create rule makes. */
+              && (!exists(/databases/$(database)/documents/blocks/$(request.resource.data.members[1]))
+                  || !(request.auth.uid in get(/databases/$(database)/documents/blocks/$(request.resource.data.members[1])).data.blocked))
               /* V13 — the owner is called like anybody else now. His own
                  switches never limit him, so the check is skipped for him. */
               && (request.resource.data.members[1] == ownerUid()
@@ -1618,6 +1677,11 @@ service cloud.firestore {
     match /refusalLog/{id} {
       allow read: if isOwner();
       allow create: if signedIn()
+        /* V61 - the id is '<caller uid>-<minute>', which is what _logRefusal
+           writes: the uid, a hyphen, then the minute in epoch minutes. The
+           comment below always said so and the rule never checked it, so the
+           log could be flooded under any id at all. */
+        && id.matches('^' + request.auth.uid + '-[0-9]{8,13}$')
         && request.resource.data.keys().hasOnly(['uid', 'name', 'entry', 'text', 'at',
              'where', 'roomId', 'convId', 'notice'])
         && request.resource.data.uid == request.auth.uid
@@ -1665,11 +1729,15 @@ service cloud.firestore {
 
     match /removedAccounts/{uid} {
       allow read: if isOwner();
-      allow create: if signedIn()
+      /* V61 - the owner's alone. A tombstone is what keeps a removed person
+         out, so the person it names cannot be the one who writes it: before
+         this an account could tombstone itself, and nothing in the page ever
+         wanted to (delete-my-account removes the profile and the login and
+         writes no tombstone at all). */
+      allow create: if isOwner()
         && request.resource.data.keys().hasOnly(['uid', 'at', 'blocked', 'by'])
         && request.resource.data.uid == uid
-        && request.resource.data.blocked == true
-        && (isOwner() || (request.auth.uid == uid && !isGuest()));
+        && request.resource.data.blocked == true;
       allow update: if false;
       allow delete: if isOwner();
     }
@@ -1886,8 +1954,13 @@ service cloud.firestore {
     match /settings/{docId} {
       /* C3 — settings/setup is the only document readable before signing in:
          it says whether the owner account exists yet, and carries no uid. */
+      /* V61 - the nine documents the page actually reads, and no others:
+         setup before sign-in, the member-readable ones after it, admin for the
+         owner alone. A settings document added later needs a line here. */
       allow get: if docId == 'setup'
-        || (member() && (docId != 'admin' || isOwner()));
+        || (member() && (docId in ['greeting', 'plans', 'welcome', 'moderation',
+             'shutters', 'ownerIntro', 'pinned']
+            || (docId == 'admin' && isOwner())));
       allow list: if isOwner();
       allow write: if isOwner()
         /* C3 — the setup marker says one thing: the site has an owner. It
@@ -1979,65 +2052,11 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
       }
 
-      function validOld() {
-        /* V55 body, kept for build 186 only: a device still on 185 writes
-           the old shape and must be able to play until it has the new page.
-           187 drops this branch. `audioOnly` and `albumId` belong on this list. They were added
-           to the client and to the two clauses below them in build 154, but
-           not to the list, and `hasOnly` means every key present must be on
-           it: every play in every room was refused from 154 until this line
-           was fixed, album and plain video alike, because setWatch always
-           writes both fields. A field the client always sends belongs here,
-           not only in a clause that can never be reached. */
-        return request.resource.data.keys().hasOnly(['src', 'kind', 'provider', 'id', 'at', 'playing', 'updatedAt', 'by', 'byName', 'queue', 'audioOnly', 'albumId'])
-          && request.resource.data.src is string
-          && request.resource.data.src.size() <= 2000
-          && request.resource.data.kind is string
-          && request.resource.data.provider is string
-          && request.resource.data.provider.size() <= 20
-          && request.resource.data.id is string
-          && request.resource.data.id.size() <= 2000
-          /* the frame is only ever one of the providers the page resolves,
-             and a plain file is only ever a media address - the room cannot be
-             pointed at a page dressed up as a player */
-          && (request.resource.data.kind == 'video'
-                ? request.resource.data.src.matches('(?i)^https://[^\\s]+\\.(mp4|webm|ogv|ogg|m4v|mov|m3u8)([?#][^\\s]*)?$')
-                : request.resource.data.kind == 'iframe'
-                  && (request.resource.data.src.matches('^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]{11}$')
-                    || request.resource.data.src.matches('^https://www\\.youtube-nocookie\\.com/embed/videoseries\\?list=[A-Za-z0-9_-]+$')
-                    || request.resource.data.src.matches('^https://www\\.youtube-nocookie\\.com/embed/[A-Za-z0-9_-]{11}\\?list=[A-Za-z0-9_-]+$')
-                    || request.resource.data.src.matches('^https://drive\\.google\\.com/file/d/[A-Za-z0-9_-]+/preview$')
-                    || request.resource.data.src.matches('^https://player\\.vimeo\\.com/video/[0-9]+$')
-                    || request.resource.data.src.matches('^https://geo\\.dailymotion\\.com/player\\.html\\?video=[A-Za-z0-9]+$')
-                    || request.resource.data.src.matches('^https://player\\.twitch\\.tv/\\?[^\\s]+$')
-                    || request.resource.data.src.matches('^https://streamable\\.com/e/[A-Za-z0-9]+$')
-                    || request.resource.data.src.matches('^https://w\\.soundcloud\\.com/player/\\?url=[^\\s]+$')
-                    || request.resource.data.src.matches('^https://www\\.tiktok\\.com/embed/v2/[0-9]+$')
-                    || request.resource.data.src.matches('^https://platform\\.twitter\\.com/embed/Tweet\\.html\\?id=[0-9]+$')))
-          && request.resource.data.at is number
-          && request.resource.data.at >= 0
-          && request.resource.data.at <= 86400
-          && request.resource.data.playing is bool
-          && request.resource.data.by == request.auth.uid
-          /* the name on the notice is the name the rules know, so a pause
-             can never be blamed on somebody who did not do it */
-          && request.resource.data.byName == myName()
-          && request.resource.data.updatedAt == request.time
-          && request.resource.data.queue is list
-          && request.resource.data.queue.size() <= 50
-          /* an album's song says so on the document: `audioOnly` keeps the
-             picture out of the layout on every screen at once, and `albumId`
-             says which list the queue should be read from */
-          && (!('audioOnly' in request.resource.data) || request.resource.data.audioOnly is bool)
-          && (!('albumId' in request.resource.data) || (request.resource.data.albumId is string
-                && request.resource.data.albumId.size() <= 40));
-      }
-
-      /* 186 accepts both shapes: the new one the page now writes, and the old
-         one a device still on 185 writes. Tightening to the new shape alone is
-         187, once 186 has reached the devices. */
+      /* V61 - 187 dropped the legacy shape as planned; this pass removes the
+         branch itself. Build 218 is the only client, it writes the song shape,
+         and validNew() is the whole rule. */
       function valid() {
-        return validNew() || validOld();
+        return validNew();
       }
       allow read: if member();
       allow create, update: if allowedHere() && valid();
