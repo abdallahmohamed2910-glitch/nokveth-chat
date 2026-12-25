@@ -8,7 +8,7 @@
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<link rel="icon" href="assets/favicon.svg?v=222" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.svg?v=223" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
@@ -16,19 +16,19 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nokveth">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="assets/app.css?v=222">
+<link rel="stylesheet" href="assets/app.css?v=223">
 </head>
 <body class="rtl">
 
 <!-- the opening is one small file and it only runs for a device that has
      opened the app before; a first visit paints the sign-in panel itself -->
-<script src="assets/splash.js?v=222"></script>
+<script src="assets/splash.js?v=223"></script>
 
 <!-- ============ Auth ============ -->
 <!-- the opening: one screen, one button, nothing to fill in -->
 <div id="heroScreen" class="hero-screen" hidden>
   <div class="hero-inner">
-    <span class="hero-mark"><img src="assets/favicon.svg?v=222" alt="" width="96" height="96"></span>
+    <span class="hero-mark"><img src="assets/favicon.svg?v=223" alt="" width="96" height="96"></span>
     <h1 class="hero-title">Nokveth Chat</h1>
     <p class="hero-line" data-i18n="hero.line">روم عام واحد. كل اللي يفتح الموقع بيشوف كل رسالة فيه.</p>
     <!-- the name sits where the button used to be: readable, not a whisper -->
@@ -39,7 +39,7 @@
 <div id="authScreen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="mark"><img src="assets/favicon.svg?v=222" alt="" width="34" height="34"></span>
+      <span class="mark"><img src="assets/favicon.svg?v=223" alt="" width="34" height="34"></span>
       <div>
         <h1>Nokveth Chat</h1>
         <p data-i18n="app.tagline">روم عام واحد. اسم وباسورد وبس.</p>
@@ -110,7 +110,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="brand">
-        <span class="mark"><img src="assets/favicon.svg?v=222" alt="" width="34" height="34"></span>
+        <span class="mark"><img src="assets/favicon.svg?v=223" alt="" width="34" height="34"></span>
         <div class="brand-text">
           <strong>Nokveth Chat</strong>
           <span class="room" data-i18n="side.publicRoom">Public room</span>
@@ -165,7 +165,7 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
       <div class="head-info">
-        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=222" alt="" width="26" height="26"></span>
+        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=223" alt="" width="26" height="26"></span>
         <div class="head-text">
           <h2 id="headTitle">Nokveth Chat</h2>
           <span class="head-sub-line"><span id="headSub" data-i18n="head.sub">Everyone sees everything</span><span id="headOnline" class="head-online" hidden></span></span>
@@ -192,7 +192,7 @@
 
     <div class="whisper-chip" id="burnChip" hidden>
       <span id="burnLabel"></span>
-      <button type="button" class="icon-btn" id="burnClear" aria-label="Cancel the burning message">✕</button>
+      <button type="button" class="icon-btn" id="burnClear" aria-label="إلغاء الرسالة المحروقة" data-i18n-aria="ui.cancelBurn">✕</button>
     </div>
 
     <div class="search-panel" id="searchPanel" hidden>
@@ -225,7 +225,7 @@
       <div class="chat-fade"></div>
       <div class="messages" id="messages">
       <div class="room-intro">
-        <span class="mark big"><img src="assets/favicon.svg?v=222" alt="" width="56" height="56"></span>
+        <span class="mark big"><img src="assets/favicon.svg?v=223" alt="" width="56" height="56"></span>
         <h3>Welcome</h3>
         <p>One room. Everyone who opens Nokveth Chat sees every message here.</p>
       </div>
@@ -359,7 +359,7 @@
           </button>
           <button type="button" class="icon-btn call-door" id="dmCall" title="Voice call" aria-label="Voice call" data-i18n-title="ui.voiceCall"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 3.5h2.2l1.5 4-2 1.4a12 12 0 0 0 6.8 6.8l1.4-2 4 1.5v2.2a2.3 2.3 0 0 1-2.5 2.3A17.5 17.5 0 0 1 4.3 6a2.3 2.3 0 0 1 2.3-2.5z"/></svg></button>
           <button type="button" class="icon-btn" id="dmMembersBtn" title="Members" aria-label="Members" data-i18n-title="ui.members"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.4 6-5.4s6 2.2 6 5.4"/><path d="M16 5.5a3 3 0 0 1 0 5.6"/><path d="M17.5 14.6c2.1.6 3.5 2.3 3.5 4.4"/></svg></button>
-          <button type="button" class="icon-btn" id="dmBlock" title="Block this person" aria-label="Block"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg></button>
+          <button type="button" class="icon-btn" id="dmBlock" title="Block this person" aria-label="احظر الشخص ده" data-i18n-title="ui.block" data-i18n-aria="ui.block"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg></button>
         </div>
       </header>
       <div class="messages" id="dmMessages">
@@ -466,7 +466,7 @@
 
   <div class="call-bar">
     <div class="call-row">
-      <button type="button" class="call-btn" id="callMute" title="Mute" aria-label="Mute" aria-pressed="false">
+      <button type="button" class="call-btn" id="callMute" title="Mute" aria-label="كتم الصوت" data-i18n-title="ui.mute" data-i18n-aria="ui.mute" aria-pressed="false">
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></span>
         <span class="call-btn-t" id="callMuteLabel">Mute</span>
       </button>
@@ -480,7 +480,7 @@
       </button>
       <!-- a listener is not a speaker: this is the one control that starts a
            microphone, and it is only drawn while he is listening -->
-      <button type="button" class="call-btn" id="callSpeak" hidden title="Speak in this call">
+      <button type="button" class="call-btn" id="callSpeak" hidden title="اتكلم في المكالمة" data-i18n-title="ui.speak">
         <span class="call-btn-ico"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M8 21h8"/></svg></span>
         <span class="call-btn-t" id="callSpeakLabel">Speak</span>
       </button>
@@ -524,18 +524,18 @@
 <input type="file" id="filePicker" hidden>
 
 <!-- the sign-in screen needs these nine and nothing else -->
-<script defer src="assets/guard.js?v=222"></script>
-<script defer src="assets/i18n-literals.js?v=222"></script>
-<script defer src="assets/i18n.js?v=222"></script>
-<script defer src="assets/config.js?v=222"></script>
-<script defer src="assets/firebase-backend.js?v=222"></script>
-<script defer src="assets/offline.js?v=222"></script>
-<script defer src="assets/lock.js?v=222"></script>
-<script defer src="assets/later.js?v=222"></script>
-<script defer src="assets/album.js?v=222"></script>
-<script defer src="assets/song.js?v=222"></script>
-<script defer src="assets/swipe-reply.js?v=222"></script>
-<script defer src="assets/app.js?v=222"></script>
+<script defer src="assets/guard.js?v=223"></script>
+<script defer src="assets/i18n-literals.js?v=223"></script>
+<script defer src="assets/i18n.js?v=223"></script>
+<script defer src="assets/config.js?v=223"></script>
+<script defer src="assets/firebase-backend.js?v=223"></script>
+<script defer src="assets/offline.js?v=223"></script>
+<script defer src="assets/lock.js?v=223"></script>
+<script defer src="assets/later.js?v=223"></script>
+<script defer src="assets/album.js?v=223"></script>
+<script defer src="assets/song.js?v=223"></script>
+<script defer src="assets/swipe-reply.js?v=223"></script>
+<script defer src="assets/app.js?v=223"></script>
 <!-- the room fetches the rest itself (assets/later.js): games, calls, the
      emoji picker and its sprite, the dashboard, the plans, the player, the
      gallery, the cutout, the composer, notifications -->

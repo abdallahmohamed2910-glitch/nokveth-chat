@@ -2647,9 +2647,17 @@
     var uid = (this.session && this.session.uid) || '';
     var groups = { shared: [], mine: [] };
 
+    /* the whole document the rest of the app reads off this list: `code` is the
+       private-use character a custom emoji travels as, and `type` is what tells
+       a video sticker from a still one. A shape that dropped them left the
+       emoji sheet empty and gave every new emoji the same code, because
+       nextCode() could not see the codes already taken. */
     function shape(d) {
       var v = d.data();
-      return { id: d.id, name: v.name, url: v.url, shared: !!v.shared, owner: v.owner, uid: v.uid, createdAt: toMillis(v.createdAt) };
+      return { id: d.id, name: v.name, url: v.url, shared: !!v.shared, owner: v.owner, uid: v.uid,
+        code: typeof v.code === 'number' ? v.code : null,
+        type: v.type || '',
+        createdAt: toMillis(v.createdAt) };
     }
     function emit() {
       var seen = {}, out = [];

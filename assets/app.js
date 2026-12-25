@@ -341,7 +341,7 @@
     root.innerHTML =
       '<div class="modal-scrim" id="thScrim"><div class="modal theme-modal">' +
       '<div class="modal-head"><h3>Site theme</h3>' +
-      '<button class="icon-btn" id="thClose" aria-label="Close">\u2715</button></div>' +
+      '<button class="icon-btn" id="thClose" aria-label="' + T('إغلاق', 'Close') + '">\u2715</button></div>' +
       '<div class="modal-body"><div class="theme-grid">' +
       THEMES.map(function (t) {
         var locked = !t.free && !pro;
@@ -411,7 +411,7 @@
       btn.type = 'button';
       btn.className = 'pass-eye';
       btn.tabIndex = -1;
-      btn.setAttribute('aria-label', 'Show password');
+      btn.setAttribute('aria-label', T('ورّي الباسورد', 'Show password'));
       btn.setAttribute('aria-pressed', 'false');
       btn.innerHTML = ICON.eye;
       wrap.appendChild(btn);
@@ -421,7 +421,7 @@
         var show = input.type === 'password';
         input.type = show ? 'text' : 'password';
         btn.innerHTML = show ? ICON.eyeOff : ICON.eye;
-        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        btn.setAttribute('aria-label', show ? T('خبّي الباسورد', 'Hide password') : T('ورّي الباسورد', 'Show password'));
         btn.setAttribute('aria-pressed', show ? 'true' : 'false');
         input.focus();
         try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
@@ -1424,7 +1424,7 @@
       root.innerHTML =
         '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal v2">' +
         '<div class="modal-head"><h3>' + (arWait ? 'رقّي خطتك' : 'Upgrade your plan') + '</h3>' +
-        '<button class="icon-btn" id="upClose" aria-label="Close">\u2715</button></div>' +
+        '<button class="icon-btn" id="upClose" aria-label="' + T('إغلاق', 'Close') + '">\u2715</button></div>' +
         '<div class="modal-body"><p class="plans-lead plans-wait">' +
         (arWait ? 'بيحمّل الخطط…' : 'Loading the plans…') + '</p></div></div></div>';
       $('#upClose').addEventListener('click', closeModal);
@@ -1488,7 +1488,7 @@
     root.innerHTML =
       '<div class="modal-scrim" id="upScrim"><div class="modal plans-modal v2">' +
       '<div class="modal-head"><h3>' + L('Upgrade your plan', 'رقّي خطتك') + '</h3>' +
-      '<button class="icon-btn" id="upClose" aria-label="Close">\u2715</button></div>' +
+      '<button class="icon-btn" id="upClose" aria-label="' + T('إغلاق', 'Close') + '">\u2715</button></div>' +
       '<div class="modal-body">' +
       '<p class="plans-lead">' + L('Pick the plan that fits. The owner turns it on for your account; nothing is paid here.',
         'اختار الباقة اللي تناسبك. المالك هو اللي بيفعّلها على حسابك، ومفيش دفع على الموقع.') + '</p>' +
@@ -1762,7 +1762,7 @@
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="acScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Add to this call</h3><button class="icon-btn" id="acClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Add to this call</h3><button class="icon-btn" id="acClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">They get a ring and join the call when they accept. Your private chat stays between the two of you.</p>' +
       '<div class="fwd-list">' + (people.map(function (acc) {
@@ -2576,7 +2576,7 @@
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="whScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Whisper to one person</h3><button class="icon-btn" id="whClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Whisper to one person</h3><button class="icon-btn" id="whClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">Only that person sees the words. Everyone else sees an empty bubble marked <strong>Whisper</strong>, with no names.</p>' +
       '<div class="fwd-list">' + (people.map(function (acc) {
@@ -2923,7 +2923,7 @@
     root.innerHTML =
       '<div class="modal-scrim" id="mntScrim"><div class="modal">' +
       '<div class="modal-head"><h3>' + (ar() ? 'اللي عملوا لك إشارة' : 'Mentions') + '</h3>' +
-      '<button class="icon-btn" id="mntClose" aria-label="Close">✕</button></div>' +
+      '<button class="icon-btn" id="mntClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       (rows.length ? rows.map(function (r) {
         return '<button type="button" class="mention-row" data-id="' + esc(r.id) + '" data-place="' + esc(r.place) + '"' +
@@ -3151,7 +3151,7 @@
           ' data-name="' + esc(media.name || 'video') + '" data-original="' + esc(url || '') + '"' +
           ' src="' + esc(play) + '"></video>' +
           '<span class="video-play" aria-hidden="true">' + ICON.play + '</span>' +
-          '<button type="button" class="media-open video-open" data-full="' + esc(url) + '" data-kind="video" aria-label="Open the video full screen" title="Full screen">' + ICON.expand + '</button></div>' +
+          '<button type="button" class="media-open video-open" data-full="' + esc(url) + '" data-kind="video" aria-label="' + T('افتح الفيديو على الشاشة الكبيرة', 'Open the video full screen') + '" title="' + T('شاشة كبيرة', 'Full screen') + '">' + ICON.expand + '</button></div>' +
           '<a class="video-original" href="' + esc(url) + '" target="_blank" rel="noopener">Original</a></div>'
         : '<div class="file-card"><span class="fi">' + ICON.video + '</span><div><div class="fname">' + esc(media.name || 'video') + '</div><div class="fsize">Video unavailable</div></div></div>') + '</div>';
     }
@@ -3169,7 +3169,7 @@
             '<p class="voice-text-body" hidden dir="auto">' + esc(media.transcript) + '</p></div>'
         : '';
       return '<div class="msg-media"><div class="voice-card" data-audio="' + esc(playableAudioUrl(url) || '') + '" data-original="' + esc(url || '') + '">' +
-        '<button type="button" class="voice-play" aria-label="Play voice note">' + ICON.play + '</button>' +
+        '<button type="button" class="voice-play" aria-label="' + T('اسمع الفويس نوت', 'Play the voice note') + '">' + ICON.play + '</button>' +
         '<span class="wave">' + bars + '</span>' +
         '<span class="voice-dur">' + formatDur(media.duration || 0) + '</span></div>' + transcript + '</div>';
     }
@@ -3503,7 +3503,7 @@
       root.innerHTML =
         '<div class="modal-scrim" id="pollScrim"><div class="modal">' +
         '<div class="modal-head"><h3>' + (ar() ? 'استطلاع جديد' : 'New poll') + '</h3>' +
-        '<button class="icon-btn" id="pollClose" aria-label="Close">✕</button></div>' +
+        '<button class="icon-btn" id="pollClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
         '<div class="modal-body">' +
         '<div class="field"><label for="pollQ">' + (ar() ? 'السؤال' : 'Question') + '</label>' +
         '<input id="pollQ" maxlength="140" autocomplete="off" placeholder="' + (ar() ? 'تسأل عن إيه؟' : 'What do you want to ask?') + '"></div>' +
@@ -7479,7 +7479,7 @@
              edit never appears and the words leak to everybody. No edit. */
           (mine && !msg.whisper
             ? '<button type="button" data-act="edit" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'عدّل الرسالة' : 'Edit message') + '" aria-label="' + (ar() ? 'عدّل الرسالة' : 'Edit message') + '">' + ICON.pencil + '</button>' : '') +
-          '<button type="button" data-act="copy" data-id="' + esc(msg.id) + '" title="Copy" aria-label="نسخ الرسالة">' +
+          '<button type="button" data-act="copy" data-id="' + esc(msg.id) + '" title="' + T('نسخ الرسالة', 'Copy the message') + '" aria-label="نسخ الرسالة">' +
             '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>' +
           ((state.me && (state.me.admin || same(msg.author, state.me.name)))
             ? '<button type="button" data-act="delete" data-id="' + esc(msg.id) + '" title="' + (ar() ? 'امسح الرسالة' : 'Delete message') + '" aria-label="' + (ar() ? 'امسح الرسالة' : 'Delete message') + '">' + ICON.trash + '</button>' : '') +
@@ -7743,7 +7743,7 @@
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="fwdScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Forward to</h3><button class="icon-btn" id="fwdClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Forward to</h3><button class="icon-btn" id="fwdClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">' + (source === 'dm' ? 'From this private chat' : 'From the public room') + '. The message goes as it is, with its attachment, and says who wrote it.</p>' +
       '<div class="fwd-list">' + options.map(function (o, i) {
@@ -8104,7 +8104,7 @@
     processStickerImage(file).then(function (made) {
       $('#modalRoot').innerHTML =
         '<div class="modal-scrim" id="stickerScrim"><div class="modal">' +
-        '<div class="modal-head"><h3>New sticker</h3><button class="icon-btn" id="stickerClose" aria-label="Close">✕</button></div>' +
+        '<div class="modal-head"><h3>New sticker</h3><button class="icon-btn" id="stickerClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
         '<div class="modal-body">' +
         '<div class="sticker-preview"><img src="' + made.dataUrl + '" alt="sticker preview"></div>' +
         '<div class="field"><label for="stickerName">Name</label><input id="stickerName" maxlength="40" value="' + esc(suggested) + '"></div>' +
@@ -8291,7 +8291,7 @@
         '<span class="up-pct">' + (done ? '' : Math.round(pct * 100) + '%') + '</span></div>' +
       (done ? '' : '<span class="bar"><i style="width:' + Math.round(pct * 100) + '%"></i></span>' + meta) +
       (done
-        ? '<button type="button" class="icon-btn" id="clearAttach" aria-label="Remove">✕</button>'
+        ? '<button type="button" class="icon-btn" id="clearAttach" aria-label="' + T('شيل', 'Remove') + '">✕</button>'
         : '<button type="button" class="up-cancel" id="cancelUpload" aria-label="إلغاء الرفع">' + window.NokvethI18n.t('Cancel') + '</button>');
     if (done) {
       var btn = $('#clearAttach');
@@ -8340,11 +8340,11 @@
     root.innerHTML =
       '<div class="modal-scrim" id="recScrim"><div class="rec-modal">' +
         '<div class="rec-head"><span>' + (ar() ? 'سجّل فيديو' : 'Record a video') + '</span>' +
-          '<button type="button" class="icon-btn" id="recClose" aria-label="Close">✕</button></div>' +
+          '<button type="button" class="icon-btn" id="recClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
         '<video id="recPreview" autoplay muted playsinline></video>' +
         '<div class="rec-actions">' +
-          '<button type="button" class="rec-start" id="recStart" aria-label="Start recording">●</button>' +
-          '<button type="button" class="rec-stop" id="recStop" aria-label="Stop" disabled>■</button>' +
+          '<button type="button" class="rec-start" id="recStart" aria-label="' + T('ابدأ التسجيل', 'Start recording') + '">●</button>' +
+          '<button type="button" class="rec-stop" id="recStop" aria-label="' + T('وقّف', 'Stop') + '" disabled>■</button>' +
           '<span class="rec-time" id="recTime">0:00</span>' +
         '</div>' +
       '</div></div>';
@@ -10051,7 +10051,7 @@
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="editScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Edit message</h3><button class="icon-btn" id="editClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Edit message</h3><button class="icon-btn" id="editClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">Everyone sees the new text, and the message is marked as edited.</p>' +
       '<textarea id="editText" rows="4" maxlength="4000">' + esc(msg.text || '') + '</textarea>' +
@@ -10262,7 +10262,7 @@
       root.innerHTML =
         '<div class="modal-scrim" id="lockScrim"><div class="modal">' +
         '<div class="modal-head"><h3>' + (on ? 'Change your PIN' : 'Set an app lock') + '</h3>' +
-        '<button class="icon-btn" id="lkClose" aria-label="Close">✕</button></div>' +
+        '<button class="icon-btn" id="lkClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
         '<div class="modal-body">' +
         '<p class="hint">Six digits. They are stored only as a scrambled hash on this device, and the lock asks for them when the app comes back after a few minutes away.</p>' +
         '<label for="lkPin1">PIN</label><input id="lkPin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="••••">' +
@@ -10295,7 +10295,7 @@
     var canBio = !!(window.PublicKeyCredential);
     root.innerHTML =
       '<div class="modal-scrim" id="lockScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>App lock</h3><button class="icon-btn" id="lkClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>App lock</h3><button class="icon-btn" id="lkClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">' + (ar()
         ? 'التطبيق بيقفل نفسه بعد ' + Lock.lockAfter() + ' دقيقة برة، وكل مرة يتفتح من جديد.'
@@ -10694,7 +10694,7 @@
     var root = $('#modalRoot');
     root.innerHTML =
       '<div class="modal-scrim" id="adminScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Admin panel</h3><button class="icon-btn" id="adminClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Admin panel</h3><button class="icon-btn" id="adminClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<div class="field"><label for="wordsInput">Blocked words</label>' +
       '<textarea id="wordsInput" placeholder="one word per line">' + esc((admin.blockedWords || []).join('\n')) + '</textarea>' +
@@ -11075,7 +11075,7 @@
     root.innerHTML =
       '<div class="modal-scrim" id="palScrim"><div class="modal">' +
       '<div class="modal-head"><h3>Quick search is in the Pro plan</h3>' +
-      '<button class="icon-btn" id="palClose" aria-label="Close">\u2715</button></div>' +
+      '<button class="icon-btn" id="palClose" aria-label="' + T('إغلاق', 'Close') + '">\u2715</button></div>' +
       '<div class="modal-body"><p class="hint">One box for every message, person and room, on Ctrl+K. It comes with Pro, along with rooms, whispers and the site themes.</p></div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="palLater">Not now</button>' +
       '<button type="button" class="btn primary" id="palAsk">Ask for Pro</button></div>' +
@@ -11199,7 +11199,7 @@
        who use it reach it anyway. */
     var btn = $('#paletteBtn');
     if (btn) {
-      btn.setAttribute('title', 'Summarise');
+      btn.setAttribute('title', T('لخّص اللي اتقال', 'Summarise the room'));
       btn.setAttribute('aria-label', T('لخّص اللي اتقال', 'Summarise the room'));
       btn.setAttribute('data-i18n-title', 'ui.summarise');
       btn.addEventListener('click', function () { openSummaryModal(); });
@@ -13265,7 +13265,7 @@
     });
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="rmScrim"><div class="modal wide">' +
-      '<div class="modal-head"><h3>' + esc(room.name) + ' · ' + window.NokvethI18n.t('room.members') + '</h3><button class="icon-btn" id="rmClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>' + esc(room.name) + ' · ' + window.NokvethI18n.t('room.members') + '</h3><button class="icon-btn" id="rmClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<p class="hint">' + window.NokvethI18n.t('room.permsNotePre') + ' <strong>' + window.NokvethI18n.t('room.permsAnd') + '</strong> ' + window.NokvethI18n.t('room.permsNotePost') + '</p>' +
       '<div class="room-members">' + rows + '</div>' +
@@ -13356,7 +13356,7 @@
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="ppScrim"><div class="modal">' +
       '<div class="modal-head"><h3>' + window.NokvethI18n.t('side.members') + '</h3>' +
-      '<button class="icon-btn" id="ppClose" aria-label="Close">✕</button></div>' +
+      '<button class="icon-btn" id="ppClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body"><div class="room-members">' + (rows || '<p class="hint">' + window.NokvethI18n.t('side.noMembers') + '</p>') + '</div></div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="ppDone">' + T('تمام', 'Done') + '</button></div></div></div>';
     function close() { root.innerHTML = ''; }
@@ -13425,7 +13425,7 @@
     if (!roomsPlanAllows()) return lockToast(myTier() === 'free' ? 'pro' : 'max');
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="crScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>New room</h3><button class="icon-btn" id="crClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>New room</h3><button class="icon-btn" id="crClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<div class="field"><label for="crName">Room name</label><input id="crName" maxlength="32" placeholder="For example: Study group"></div>' +
       '<p class="hint">' + window.NokvethI18n.t('room.supervisorIntro') + '</p>' +
@@ -13539,7 +13539,7 @@
       'T' + pad(soon.getHours()) + ':' + pad(soon.getMinutes());
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="scScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Send later</h3><button class="icon-btn" id="scClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Send later</h3><button class="icon-btn" id="scClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body">' +
       '<div class="sched-preview">' + emojiHtml(snippet(text, 160) || 'attachment') + '</div>' +
       '<div class="field"><label for="scWhen">When</label><input id="scWhen" type="datetime-local" value="' + value + '"></div>' +
@@ -13615,7 +13615,7 @@
     var root = $('#modalRoot');
     var list = state.stickers || builtinStickers();
     root.innerHTML = '<div class="modal-scrim" id="rs2Scrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Stickers</h3><button class="icon-btn" id="rs2Close" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Stickers</h3><button class="icon-btn" id="rs2Close" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body"><div class="sticker-grid">' +
       list.map(function (s, i) {
         return '<button type="button" class="sticker-tile" data-i="' + i + '"><img src="' + esc(s.url) + '" alt="' + esc(s.name || 'sticker') + '"></button>';
@@ -13645,7 +13645,7 @@
     var root = $('#modalRoot');
     var list = state.stickers || builtinStickers();
     root.innerHTML = '<div class="modal-scrim" id="dsScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Stickers</h3><button class="icon-btn" id="dsClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Stickers</h3><button class="icon-btn" id="dsClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body"><div class="sticker-grid">' +
       list.map(function (s, i) {
         return '<button type="button" class="sticker-tile" data-i="' + i + '"><img src="' + esc(s.url) + '" alt="' + esc(s.name || 'sticker') + '"></button>';
@@ -13670,7 +13670,7 @@
   function roomEditDialog(msg) {
     var root = $('#modalRoot');
     root.innerHTML = '<div class="modal-scrim" id="reScrim"><div class="modal">' +
-      '<div class="modal-head"><h3>Edit message</h3><button class="icon-btn" id="reClose" aria-label="Close">✕</button></div>' +
+      '<div class="modal-head"><h3>Edit message</h3><button class="icon-btn" id="reClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body"><div class="field"><label for="reText">Message</label>' +
       '<textarea id="reText" rows="4" maxlength="4000">' + esc(msg.text || '') + '</textarea></div></div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="reCancel">Cancel</button>' +
