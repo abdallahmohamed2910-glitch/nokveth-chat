@@ -8371,19 +8371,30 @@
   /* 20,000 characters: a long message is sent whole, and the bubble clamps
      what it shows until the person asks for the rest */
   var MAX_LEN = 20000;
-  function updateCounter() {
-    var input = $('#input');
-    var el = $('#charCount');
+  /* Every box that can send a long message says how long it is, from the same
+     limit: the public room, a room, and a private chat. Before this only the
+     public room had a counter, so a private box stopped at the limit with
+     nothing on screen saying why. */
+  var COUNTER_BOXES = [['#input', '#charCount'], ['#roomInput', '#roomCharCount'], ['#dmInput', '#dmCharCount']];
+  function paintCounter(inputSel, countSel) {
+    var input = $(inputSel);
+    var el = $(countSel);
+    if (!input || !el) return;
     var len = input.value.length;
     if (len >= 3500) {
       el.hidden = false;
       /* one left-to-right number pair, and the limit from the limit itself */
       el.setAttribute('dir', 'ltr');
       el.textContent = len.toLocaleString('en-US') + ' / ' + MAX_LEN.toLocaleString('en-US');
-      el.classList.toggle('near', len >= 3900);
+      /* the warning belongs next to the limit, not at a number the limit left
+         behind: it used to turn at 3,900 when the limit was 4,000 */
+      el.classList.toggle('near', len >= MAX_LEN - 1000);
     } else {
       el.hidden = true;
     }
+  }
+  function updateCounter() {
+    COUNTER_BOXES.forEach(function (pair) { paintCounter(pair[0], pair[1]); });
   }
 
   function autoGrow() {
@@ -12154,6 +12165,14 @@
       noteTyping(input);
       maybeMention();
     });
+    /* the other two boxes count their own length the same way: a room and a
+       private chat are where a long message is just as likely */
+    COUNTER_BOXES.forEach(function (pair) {
+      if (pair[0] === '#input') return;
+      var box = $(pair[0]);
+      if (!box) return;
+      box.addEventListener('input', function () { paintCounter(pair[0], pair[1]); });
+    });
     startWatch();
     input.addEventListener('keydown', function (e) {
       if (mentionKey(e, input, $('#mentionMenu'))) return;
@@ -12622,7 +12641,7 @@
     $('#dmComposer').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var input = $('#dmInput');
-      var text = input.value.trim();
+      var text = input.value.trim().slice(0, MAX_LEN);
       if (!text || !state.dm.convId) return;
       /* the chat with the owner is its own door, not a private chat between two
          members: it is a Free feature in his table, so the private permission
@@ -13380,6 +13399,9 @@
         : '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>');
     ownEmojiNow(box);
     fillCardTitles(box);
+    /* a room draws a long message the same way the public room does: the words
+       are all there, the bubble just does not grow past a block of them */
+    applyReadMore(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideRoomJump(); }
       else scroller.scrollTop = keep;
@@ -14002,7 +14024,7 @@
     root.innerHTML = '<div class="modal-scrim" id="reScrim"><div class="modal">' +
       '<div class="modal-head"><h3>Edit message</h3><button class="icon-btn" id="reClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
       '<div class="modal-body"><div class="field"><label for="reText">Message</label>' +
-      '<textarea id="reText" rows="4" maxlength="4000">' + esc(msg.text || '') + '</textarea></div></div>' +
+      '<textarea id="reText" rows="4" maxlength="20000">' + esc(msg.text || '') + '</textarea></div></div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="reCancel">Cancel</button>' +
       '<button type="button" class="btn primary" id="reSave">Save</button></div></div></div>';
     function close() { root.innerHTML = ''; }

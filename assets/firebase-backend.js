@@ -4702,7 +4702,9 @@
     return this._refuseIfForbidden(clean, null).then(function (refused) {
       if (refused) throw refused;
       return fs.updateDoc(fs.doc(self.db, 'rooms', roomId, 'messages', id), {
-        text: clean.slice(0, 4000), editedAt: Date.now()
+        /* the same limit the page sends with: this used to cut an edited message
+           at 4,000, so saving a long one silently threw the rest away */
+        text: clean.slice(0, 20000), editedAt: Date.now()
       });
     });
   };
@@ -4844,7 +4846,9 @@
       if (target.kind === 'dm') { doc.convId = target.convId; doc.toUid = target.toUid || ''; }
       return fs.addDoc(col, doc).then(function (ref) {
         return fs.setDoc(fs.doc(col, ref.id, 'body', 'main'), {
-          text: text.slice(0, 4000),
+          /* a scheduled message keeps the length it was written with: the rules
+             allow 20,000 here, and this cut it to 4,000 */
+          text: text.slice(0, 20000),
           media: payload.media || null,
           replyTo: payload.replyTo || null,
           toUid: doc.toUid || ''
