@@ -5650,10 +5650,9 @@
     });
   }
 
-  /* ---- the four texts the site says ---- */
+  /* ---- the three texts the site says ---- */
 
   var SYS_TEXTS = [
-    { k: 'welcome', ar: 'ترحيب الروم', en: 'Room welcome', get: 'getWelcome', set: 'setWelcome', max: 600 },
     { k: 'greeting', ar: 'رسالة أول حساب', en: 'First sign-up message', get: 'getGreeting', set: 'setGreeting', max: 400 },
     { k: 'ownerChat', ar: 'كارت أول مرة في محادثتك', en: 'First-time card in your chat', get: 'getOwnerChat', set: 'setOwnerChat', max: 600 },
     { k: 'warning', ar: 'رسالة الرفض (كارت الإنذار)', en: 'Refusal card', get: 'getWarning', set: 'setWarning', max: 400 }
@@ -5707,7 +5706,7 @@
     if (!jobs.length) return;
     Promise.all(jobs.map(function (job) { return job(); })).then(function () {
       sysCloseScreen();
-      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T('نصوص الموقع', 'The site\u2019s words'), note: T('الأربعة اتكتبوا زي ما هما في الشاشة.', 'All four are saved exactly as they were on the screen.') }));
+      sysPush(sysCard({ label: T('اتحفظ', 'Saved'), text: T('نصوص الموقع', 'The site\u2019s words'), note: T('التلاتة اتكتبوا زي ما هما في الشاشة.', 'All three are saved exactly as they were on the screen.') }));
     }).catch(function (err) {
       sysPush(sysCard({ label: T('متحفظش', 'Not saved'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
     });
