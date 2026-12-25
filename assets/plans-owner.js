@@ -127,6 +127,7 @@
   var state = {
     api: null, hooks: {}, cfgHooks: [],
     data: null, source: 'idle', error: null, migrate: false,
+    firstWait: null, firstFinish: null,
     unsub: null, body: null, toast: function () {}, esc: function (v) { return String(v == null ? '' : v); },
     preview: '', sig: '', dirty: false, saving: false, loading: false,
     sel: null, status: '', docWired: false, attempts: 0
@@ -368,12 +369,48 @@
     });
   }
 
+  /* The live listener and this read ask for the very same document. load()
+     used to read settings/plans with getDoc and listen() then opened a
+     listener on it in the same breath: one table, paid for twice on every
+     load, and paid again on every screen that asked for the board. The
+     listener's first snapshot IS the answer, so it is used; a listener that
+     has not answered in LISTEN_WAIT, or one that is not there at all, falls
+     back to the single read exactly as before. A read that fails is still told
+     apart from a table that is not there, because the listener reports its own
+     failure. */
+  var LISTEN_WAIT = 4000;
+
+  function firstSnapshot() {
+    var api = state.api;
+    if (!api || typeof api.onPlans !== 'function') return null;
+    if (state.firstWait) return state.firstWait;
+    state.firstWait = new Promise(function (resolve) {
+      var done = false, timer = 0;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        if (timer) { clearTimeout(timer); timer = 0; }
+        if (state.firstFinish === finish) state.firstFinish = null;
+        state.firstWait = null;
+        resolve(v);
+      }
+      state.firstFinish = finish;
+      timer = setTimeout(function () { finish(null); }, LISTEN_WAIT);
+    });
+    return state.firstWait;
+  }
+
   function load() {
     if (state.loading) return;
     state.loading = true;
     state.attempts++;
     paintLoading();
-    readDoc().then(function (res) {
+    /* the listener has to be up before its answer is waited for */
+    listen();
+    var answer = firstSnapshot();
+    (answer || readDoc()).then(function (res) {
+      return res || readDoc();
+    }).then(function (res) {
       state.loading = false;
       if (!res.ok) {
         state.source = 'failed';
@@ -1252,6 +1289,8 @@
     if (!api || typeof api.onPlans !== 'function' || state.unsub) return;
     try {
       state.unsub = api.onPlans(function (doc) {
+        /* the first snapshot is also the answer load() was waiting for */
+        if (state.firstFinish) state.firstFinish({ ok: true, data: doc || null });
         if (state.saving) return;
         var before = state.sig;
         var source = doc ? 'server' : 'empty';

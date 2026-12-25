@@ -1825,6 +1825,9 @@
         state.accounts = list || [];
         state.accountsLoaded = true;
         state.accountsLive = true;
+        /* whoever was waiting on the directory gets it here instead of paying
+           for a second read of the same collection */
+        if (state.accountsWaiter) state.accountsWaiter(state.accounts);
         renderPresence(state.online);
         renderMessages({ keepScroll: true });
         if (state.dm.open) renderDM();
@@ -2011,6 +2014,37 @@
     showAuthError(message || '');
   }
 
+  /* how long the directory's own listener is given before boot reads the list
+     itself. It is the same query, so it answers in the same time a read would;
+     this only covers the case where the listener is refused or never lands,
+     and it is short enough that a member never sees an empty member list. */
+  var ACCOUNTS_WAIT = 1500;
+
+  /* the directory, from the listener that is about to read it anyway.
+     getDocs(members) here and onSnapshot(members) a moment later in wireLive
+     were two full reads of the same collection on every single load: every
+     member document paid for twice, for one list on the screen. The listener's
+     first snapshot is the answer, and a listener that has not answered in
+     ACCOUNTS_WAIT falls back to the one read exactly as before. */
+  function directoryFromListener() {
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = 0;
+      function finish(list) {
+        if (done) return;
+        done = true;
+        if (timer) { clearTimeout(timer); timer = 0; }
+        if (state.accountsWaiter === finish) state.accountsWaiter = null;
+        resolve(list || null);
+      }
+      state.accountsWaiter = finish;
+      timer = setTimeout(function () { finish(null); }, ACCOUNTS_WAIT);
+    }).then(function (list) {
+      if (list) return list;
+      return state.backend.listAccounts();
+    });
+  }
+
   function refreshAccounts() {
     /* The directory has one live listener for the whole session (wireLive) and
        it delivers the full list on every change. Asking the database again for
@@ -2026,7 +2060,12 @@
       return Promise.resolve(state.accounts);
     }
     if (state.accountsJob) return state.accountsJob;
-    state.accountsJob = state.backend.listAccounts().then(function (list) {
+    /* a guest has no directory listener (the rules refuse that list for him),
+       so his one read stays a read */
+    var source = (state.backend.onAccounts && state.me && !state.me.guest)
+      ? directoryFromListener()
+      : state.backend.listAccounts();
+    state.accountsJob = source.then(function (list) {
       state.accounts = list || [];
       state.accountsLoaded = true;
       renderPresence(state.online);

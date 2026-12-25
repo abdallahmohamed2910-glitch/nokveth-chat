@@ -546,6 +546,117 @@
     return fs.deleteDoc(fs.doc(this.db, 'albums', String(albumId), 'items', String(itemId)));
   };
 
+  /* ---------------- the read meter ---------------------------------------
+   * Build 220 already keeps the store on the device: offline.js replaces
+   * init() below and creates the Firestore instance with the persistent cache,
+   * so a reload re-attaches every listener where it left off instead of
+   * reading the site again. That is why the lever left is the number of
+   * documents each load asks for, not the cache - and why this meter exists:
+   * it counts what a load really costs, per path, in the browser.
+   */
+  /* A read counter, off unless the page is opened with ?reads=1. It wraps the
+     three calls the site reads with and adds up the documents each one really
+     fetched, per path, so one load can be measured in the browser instead of
+     guessed from the console's daily graph:
+
+       window.NOKVETH_READS.total    documents read on this page
+       window.NOKVETH_READS.byPath   the same, per document or collection
+       console.table(window.NOKVETH_READS.byPath)
+
+     A listener's first snapshot counts what it brought and every later one
+     only what changed, which is how Firestore bills. A document that is not
+     there is not counted, and neither is one served from the cache. */
+  function meteredFs(mods) {
+    var on = false;
+    try {
+      on = /(^|[?&])reads=1(&|$)/.test(String((window.location && window.location.search) || ''));
+    } catch (e) { on = false; }
+    if (!on) return mods;
+    var fs = {};
+    Object.keys(mods).forEach(function (k) { fs[k] = mods[k]; });
+    var tally = { total: 0, byPath: {} };
+    try { window.NOKVETH_READS = tally; } catch (e) {}
+    function add(path, n) {
+      if (!n) return;
+      tally.total += n;
+      tally.byPath[path] = (tally.byPath[path] || 0) + n;
+    }
+    function label(snap) {
+      try {
+        if (snap && snap.ref && snap.ref.path) return snap.ref.path;
+        if (snap && snap.query && snap.query._query && snap.query._query.path) {
+          return snap.query._query.path.canonicalString();
+        }
+      } catch (e) {}
+      return 'unknown';
+    }
+    function firstCount(snap) {
+      try {
+        if (snap && typeof snap.size === 'number') return snap.size;
+        return (snap && snap.exists && snap.exists()) ? 1 : 0;
+      } catch (e) { return 0; }
+    }
+    function changeCount(snap) {
+      try {
+        if (typeof snap.docChanges === 'function') {
+          return snap.docChanges().filter(function (c) { return c.type !== 'removed'; }).length;
+        }
+        return (snap && snap.exists && snap.exists()) ? 1 : 0;
+      } catch (e) { return 0; }
+    }
+    /* what came out of the device's own cache was never read from the server
+       and is not billed: counting it would make the meter lie about exactly
+       the thing it is here to measure */
+    function fromCache(snap) {
+      try { return !!(snap && snap.metadata && snap.metadata.fromCache); } catch (e) { return false; }
+    }
+    fs.getDoc = function (ref) {
+      return mods.getDoc(ref).then(function (snap) {
+        if (!fromCache(snap)) add(label(snap), firstCount(snap));
+        return snap;
+      });
+    };
+    fs.getDocs = function (q) {
+      return mods.getDocs(q).then(function (snap) {
+        if (snap && !fromCache(snap)) add(label(snap), snap.size || 0);
+        return snap;
+      });
+    };
+    fs.onSnapshot = function (target, a, b, c) {
+      var seen = false;
+      function count(snap) {
+        if (!fromCache(snap)) add(label(snap), seen ? changeCount(snap) : firstCount(snap));
+        seen = true;
+      }
+      if (typeof a === 'function') {
+        return mods.onSnapshot(target, function (snap) { count(snap); return a(snap); }, b, c);
+      }
+      if (a && typeof a.next === 'function') {
+        var obs = {};
+        Object.keys(a).forEach(function (k) { obs[k] = a[k]; });
+        obs.next = function (snap) { count(snap); return a.next(snap); };
+        return mods.onSnapshot(target, obs);
+      }
+      return mods.onSnapshot(target, function (snap) { count(snap); }, a, b);
+    };
+    return fs;
+  }
+
+  /* the meter is applied to whatever _fs the live path installed: offline.js
+     replaces init() and sets _fs itself, so wrapping it inside init() would
+     never run. ready() is the one door every read goes through. */
+  try { global.NOKVETH_METER = meteredFs; } catch (e) {}
+
+  FirebaseBackend.prototype._applyMeter = function () {
+    if (this._metered || !this._fs) return;
+    this._metered = true;
+    var meter = null;
+    try { meter = global.NOKVETH_METER; } catch (e) { meter = null; }
+    if (typeof meter === 'function') {
+      try { this._fs = meter(this._fs); } catch (e) { console.warn('[nokveth] meter', e); }
+    }
+  };
+
   FirebaseBackend.prototype.init = function () {
     var self = this;
     return Promise.all([
@@ -574,7 +685,7 @@
     var self = this;
     if (!this._readyPromise) {
       this._readyPromise = Promise.resolve().then(function () { return self.init(); })
-        .then(function () { return self; })
+        .then(function () { self._applyMeter(); return self; })
         .catch(function (err) { self._readyPromise = null; throw err; });
     }
     return this._readyPromise;
