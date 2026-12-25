@@ -12819,8 +12819,8 @@
         '</div>' +
         '<p class="hint">' + T('اسحب الإطار على الحتة اللي عايزها تظهر، وكبّره من الأركان لو حابب.',
           'Drag the frame over the part you want to keep, and pull a corner to make it bigger.') + '</p>' +
-        '<p class="hint">' + T('أول ١٠ ثواني من الفيديو، من غير صوت، وتلف لوحدها.',
-          'The first ten seconds, silent, and it loops on its own.') + '</p>' +
+        '<p class="hint">' + T('أول ١٠ ثواني من الفيديو، بصوته، وتلف لوحدها.',
+          'The first ten seconds, with its sound, and it loops on its own.') + '</p>' +
         '<div class="field"><label for="vsStart">' + T('يبدأ من ', 'Starts at ') +
           '<span id="vsStartLabel">' + T('0.0 ثانية', '0.0s') + '</span></label>' +
           '<input id="vsStart" type="range" min="0" max="0" step="0.1" value="0"></div>' +
