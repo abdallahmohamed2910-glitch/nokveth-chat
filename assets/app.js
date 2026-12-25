@@ -1663,6 +1663,18 @@
     return can('private');
   }
 
+  /* The chat with the owner is its own door, and the plans table already says
+     so: it is a Free feature, and the rules open that one conversation to every
+     member on both writes - creating the conversation, and writing a message
+     inside it (firestore.rules, V58). Ordinary private chat between members
+     stays behind the plan, so this is the only thread the permission does not
+     decide. */
+  function canDmTo(uid) {
+    if (canDm()) return true;
+    var o = ownerUidNow();
+    return !!(uid && o && String(uid) === String(o));
+  }
+
   function canWhisper() {
     return can('whisper');
   }
@@ -12357,7 +12369,7 @@
         var conv = row.getAttribute('data-conv');
         /* reading an existing thread is always allowed; only starting a new
            one needs the private permission */
-        if (!conv && !canDm()) return dmRefused();
+        if (!conv && !canDmTo(uid)) return dmRefused();
         if (uid) openDM(uid, name, conv ? { convId: conv } : undefined);
       });
     }
@@ -13757,7 +13769,7 @@
     if (target.kind === 'room2') {
       var room = state.room.data;
       if (!roomPerm(room, 'chat') || room.closed) return toast(T('مش مسموح لك ترسل هنا.', 'You cannot send here.'));
-    } else if (target.kind === 'dm' && !canDm()) return dmRefused();
+    } else if (target.kind === 'dm' && !inOwnerChat() && !canDm()) return dmRefused();
     else if (target.kind === 'room' && !can('chat')) return permRefused('Chat');
 
     var soon = new Date(Date.now() + 10 * 60000);
