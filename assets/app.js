@@ -5040,7 +5040,14 @@
      arrives when they do. */
   function inFlowAnnouncements(list, messages) {
     if (!list || !list.length) return [];
-    var floor = (messages && messages.length) ? (messages[0].createdAt || 0) : 0;
+    /* The floor exists so a card from last month does not jump into a room
+       whose older messages are not on screen. It is only the oldest message
+       when a full page is loaded, because that is the only time there is
+       history above it: with fewer than a page, the room is showing its whole
+       life, and a card posted before the first message belongs in it - the
+       card used to vanish the moment that first message arrived, and come
+       back when the message was deleted. */
+    var floor = (messages && messages.length >= PAGE) ? (messages[0].createdAt || 0) : 0;
     return list.filter(function (a) {
       if (!a || !a.id || !a.text) return false;
       if (floor && (a.at || 0) < floor) return false;
