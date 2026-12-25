@@ -4074,7 +4074,7 @@
       { text: clean, at: Date.now() });
   };
 
-  FirebaseBackend.prototype.sendAnnouncement = function (text) {
+  FirebaseBackend.prototype.sendAnnouncement = function (text, rooms) {
     var fs = this._fs;
     if (!this.session || !this.isOwnerName(this.session.name)) {
       return Promise.reject(new Error('Only the owner can announce.'));
@@ -4082,10 +4082,21 @@
     var clean = String(text || '').trim();
     if (!clean) return Promise.reject(new Error('Write something first.'));
     if (clean.length > 400) return Promise.reject(new Error('Keep it under 400 characters.'));
+    /* Every room that exists at this moment is named on the card: the public
+       room is 'general', and the rest are the room ids the page is showing.
+       The card used to be one row with no room on it, so only the public room
+       drew it. A room made after this announcement does not inherit it. */
+    var list = [];
+    (Array.isArray(rooms) ? rooms : []).forEach(function (r) {
+      var id = String(r == null ? '' : r).trim();
+      if (id && list.indexOf(id) < 0) list.push(id);
+    });
+    if (!list.length) list = ['general'];
     return fs.addDoc(fs.collection(this.db, 'announcements'), {
       text: clean,
       by: this.session.name,
-      at: Date.now()
+      at: Date.now(),
+      rooms: list
     });
   };
 
@@ -4102,7 +4113,10 @@
       fs.orderBy('at', 'desc'), fs.limit(ANNOUNCEMENTS_KEPT)), function (snap) {
       var list = snap.docs.map(function (doc) {
         var v = doc.data() || {};
-        return { id: doc.id, text: v.text || '', at: v.at || 0, by: v.by || '' };
+        return { id: doc.id, text: v.text || '', at: v.at || 0, by: v.by || '',
+          /* the rooms the card was sent to; a row from before this build has
+             none, and it means the public room */
+          rooms: Array.isArray(v.rooms) ? v.rooms : null };
       }).reverse();
       try { cb(list); } catch (e) { console.error(e); }
     }, function (err) { console.warn('[nokveth] announcements', err); });

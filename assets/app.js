@@ -1914,6 +1914,9 @@
         state.annSig = sig;
         state.announcements = list || [];
         var follow = state.atBottom || nearBottom($('#messages'));
+        /* a room is drawn from the same list: an announcement has to land in
+           the room that is open without waiting for a reload */
+        if (state.room && state.room.open) renderRoom();
         renderMessages({ keepScroll: !follow }).then(function () {
           if (follow) scrollToBottom();
         });
@@ -5038,7 +5041,29 @@
      messages that is loaded take part, so a card from last month does not jump
      to the top of a room whose older messages are not on screen yet - it
      arrives when they do. */
-  function inFlowAnnouncements(list, messages) {
+  /* the public room's id in an announcement's room list */
+  var PUBLIC_ROOM = 'general';
+
+  /* The rooms an announcement was sent to. One written before this build
+     carries no list, and it went to the public room, so that is what it means. */
+  function announcementRooms(a) {
+    var list = a && a.rooms;
+    if (!Array.isArray(list) || !list.length) return [PUBLIC_ROOM];
+    return list;
+  }
+
+  /* every room that exists at this moment: the public room and every room the
+     sidebar is showing. Read once, when he announces, so a room made later
+     does not inherit an announcement it never heard. */
+  function allRoomIds() {
+    var ids = [PUBLIC_ROOM];
+    (state.rooms || []).forEach(function (r) {
+      if (r && r.id && ids.indexOf(r.id) < 0) ids.push(r.id);
+    });
+    return ids;
+  }
+
+  function inFlowAnnouncements(list, messages, roomId) {
     if (!list || !list.length) return [];
     /* The floor exists so a card from last month does not jump into a room
        whose older messages are not on screen. It is only the oldest message
@@ -5048,8 +5073,12 @@
        card used to vanish the moment that first message arrived, and come
        back when the message was deleted. */
     var floor = (messages && messages.length >= PAGE) ? (messages[0].createdAt || 0) : 0;
+    var here = roomId || PUBLIC_ROOM;
     return list.filter(function (a) {
       if (!a || !a.id || !a.text) return false;
+      /* the card belongs to the rooms it was sent to, and to no other: the
+         announcement is one row, so every room reads the same list */
+      if (announcementRooms(a).indexOf(here) < 0) return false;
       if (floor && (a.at || 0) < floor) return false;
       /* a prayer announcement never reaches the people it never paused: the
          owner and the uids on the freeze's exempt list */
@@ -6425,11 +6454,16 @@
       sysPush(sysSay(T('الإعلان مش متاح دلوقتي.', 'Announcements are not available just now.')));
       return;
     }
-    state.backend.sendAnnouncement(body).then(function () {
+    var rooms = allRoomIds();
+    state.backend.sendAnnouncement(body, rooms).then(function () {
       sysPush(sysCard({
         label: T('اتنشر', 'Sent'),
         text: body,
-        note: T('الكارت نزل في الروم لكل الناس، ومش رسالة من حسابك.', 'The card is in the room for everybody, and it is not a message from your account.')
+        note: rooms.length > 1
+          ? T('الكارت نزل في كل الرومات الموجودة دلوقتي (' + rooms.length + ')، ومش رسالة من حسابك.',
+              'The card is in every room that exists right now (' + rooms.length + '), and it is not a message from your account.')
+          : T('الكارت نزل في الروم العام، ومش رسالة من حسابك.',
+              'The card is in the public room, and it is not a message from your account.')
       }));
     }).catch(function (err) {
       sysPush(sysCard({ label: T('مش قادر', 'Could not'), text: friendlyError(err) || T('حاول تاني.', 'Try again.'), warn: true }));
@@ -6656,7 +6690,7 @@
     };
     h.fs.setDoc(nkShutRef(), doc, { merge: true }).catch(function () {});
     if (state.backend.sendAnnouncement) {
-      Promise.resolve(state.backend.sendAnnouncement(words)).catch(function () {});
+      Promise.resolve(state.backend.sendAnnouncement(words, allRoomIds())).catch(function () {});
     }
   }
 
@@ -6731,7 +6765,7 @@
         if (localStorage.getItem(key)) return;
         localStorage.setItem(key, '1');
       } catch (e) { return; }
-      Promise.resolve(state.backend.sendAnnouncement(String(words).trim())).catch(function () {});
+      Promise.resolve(state.backend.sendAnnouncement(String(words).trim(), allRoomIds())).catch(function () {});
     };
     if (from && to && now >= from && now < to) {
       post('nokveth.lock.closed.' + from, l.closeText);
@@ -7523,7 +7557,7 @@
 
     /* what is due from the schedule joins the room in its own place in time */
     var visible = mergedFeed(mergedFeed(mergedFeed(state.messages, dueAsMessages(state.sched.mainDue)),
-      inFlowAnnouncements(state.announcements, state.messages)),
+      inFlowAnnouncements(state.announcements, state.messages, PUBLIC_ROOM)),
       inFlowRefusals(state.refusals, state.messages));
     if (state.pendingSends && state.pendingSends.length) visible = mergedFeed(visible, state.pendingSends);
     var welcome = state.welcome && !state.welcomed ? state.welcome : '';
@@ -13298,6 +13332,9 @@
 
   function roomMsgHtml(m) {
     if (m.refusal) return refusalHtml(m);
+    /* the site's card is not a message and has no sender: it lands in the room
+       at the moment it was sent, the same card the public room draws */
+    if (m.announcement) return announcementHtml(m);
     var room = state.room.data || {};
     var mine = state.me && same(m.author, state.me.name);
     var isSup = same(m.author, room.ownerName);
@@ -13383,7 +13420,8 @@
     var scroller = $('#roomMsgs');
     var follow = state.roomAtBottom !== false && nearBottom(scroller);
     var keep = scroller ? scroller.scrollTop : 0;
-    var feed = mergedFeed(mergedFeed((state.room.older || []).concat(state.room.messages), dueAsMessages(state.room.due)),
+    var feed = mergedFeed(mergedFeed(mergedFeed((state.room.older || []).concat(state.room.messages), dueAsMessages(state.room.due)),
+      inFlowAnnouncements(state.announcements, (state.room.older || []).concat(state.room.messages), state.room.id)),
       inFlowRefusals(state.room.refusals, (state.room.older || []).concat(state.room.messages)));
     /* a room being read is not an empty room: while the read is out, hold the
        message area at its height with a skeleton and say nothing about the room
