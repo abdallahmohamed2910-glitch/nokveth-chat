@@ -104,6 +104,9 @@
     dm: { open: false, uid: '', name: '', convId: '', messages: [], unsub: null, gate: null, gateUnsub: null },
     admin: { blockedWords: [], blockedIps: [] },
     pendingMedia: null,
+    /* a message drawn the moment it is sent, before the server has written it:
+       the box empties at once, so the bubble has to be there at once too */
+    pendingSends: [],
     stickers: [],
     pickerMode: 'message',
     knownIds: {},
@@ -7305,9 +7308,44 @@
     setTimeout(restore, 80);
   }
 
+  /* ---- the bubble that is already on its way --------------------------
+   * The room listens for messages and draws what the database has. A send
+     only reaches the server after a round trip, so for several seconds the
+     person saw an empty box and nothing else - which reads as a lost
+     message. These three keep that bubble on screen: drawn at once, kept
+     while the write is in flight, marked when the write is refused, and
+     dropped the moment the real one arrives in the feed. */
+  function pendingDrop(local) {
+    state.pendingSends = (state.pendingSends || []).filter(function (p) { return p !== local; });
+    renderMessages({ keepScroll: true });
+  }
+  function pendingFail(local) {
+    if (!local || local.failed) return;
+    local.failed = true; local.pending = false;
+    renderMessages({ keepScroll: true });
+  }
+  function pendingAck(local) {
+    if (!local) return;
+    local.ack = true;
+    renderMessages({ keepScroll: true });
+  }
+
   function renderMessages(opts) {
     watchReactions(state.messages);
     opts = opts || {};
+    /* an accepted send leaves the pending row as soon as its real message is
+       in the feed, so the two are never on screen together */
+    if (state.pendingSends && state.pendingSends.length) {
+      state.pendingSends = state.pendingSends.filter(function (p) {
+        /* a bubble nobody answered for two minutes is not still on its way */
+        if (Date.now() - p.createdAt > 120000) return false;
+        if (!p.ack) return true;
+        return !(state.messages || []).some(function (m) {
+          return m.uid === p.uid && String(m.text || '') === p.text
+            && Math.abs((m.createdAt || 0) - p.createdAt) < 120000;
+        });
+      });
+    }
     var listEl = $('#messageList');
     var scroller = $('#messages');
     var beforeHeight = scroller.scrollHeight;
@@ -7317,6 +7355,7 @@
     var visible = mergedFeed(mergedFeed(mergedFeed(state.messages, dueAsMessages(state.sched.mainDue)),
       inFlowAnnouncements(state.announcements, state.messages)),
       inFlowRefusals(state.refusals, state.messages));
+    if (state.pendingSends && state.pendingSends.length) visible = mergedFeed(visible, state.pendingSends);
     var welcome = state.welcome && !state.welcomed ? state.welcome : '';
     var jobs = visible.map(function (msg) {
       return fetchWhisper(msg).then(function () {
@@ -7338,6 +7377,20 @@
         if (day !== lastDay) {
           divider = '<div class="day-divider"><span>' + esc(day) + '</span></div>';
           lastDay = day;
+        }
+
+        /* the message the person just sent: on screen before the server has
+           answered, saying what it is doing, never pretending to be sent */
+        if (msg.pending) {
+          return divider + '<article class="msg pending' + (mine ? ' mine' : '') + (msg.failed ? ' failed' : '') + '" data-id="' + esc(msg.id) + '">' +
+            avatarTag(msg.author, msg.uid) +
+            '<div class="msg-body">' +
+            '<div class="msg-head"><span class="name">' + esc(authorLabel(msg.author, msg.uid)) + '</span>' +
+            '<time>' + esc(formatTime(msg.createdAt)) + '</time></div>' +
+            '<div class="bubble">' + (msg.text ? '<div class="msg-text" dir="auto">' + highlightMentions(msg.text) + '</div>' : '') +
+            '<div class="pending-note">' + (msg.failed
+              ? T('مبعتتش · جرّب تاني', 'Not sent · try again')
+              : T('بيتبعت…', 'Sending…')) + '</div></div></div></article>';
         }
 
         /* an announcement has no sender and no time of its own to show: it
@@ -7643,7 +7696,7 @@
   function loadOlder() {
     if (state.olderBusy || !state.hasMore || !state.messages.length) return;
     state.olderBusy = true;
-    $('#loadOlderBtn').textContent = 'Loading…';
+    $('#loadOlderBtn').textContent = T('بيحمّل…', 'Loading…');
     state.backend.loadMessages({ limit: PAGE, beforeId: state.messages[0].id }).then(function (page) {
       var older = (page.messages || []).filter(function (m) { return !state.knownIds[m.id]; });
       state.hasMore = !!page.hasMore;
@@ -8208,6 +8261,20 @@
     $('#sendBtn').disabled = true;
     var whisper = state.whisperTo;
     var burn = !!state.burnRoom;
+    /* a whisper and a burning message have their own look and their own
+       rules, so only a plain message is drawn ahead of the server */
+    var localMsg = null;
+    if (!whisper && !burn && state.me) {
+      localMsg = {
+        id: 'local-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        author: state.me.name, uid: state.me.uid,
+        text: text, media: media, replyTo: reply, createdAt: Date.now(),
+        reactions: {}, deleted: false, pending: true, failed: false, ack: false
+      };
+      state.pendingSends.push(localMsg);
+      renderMessages({ keepScroll: false });
+      scrollToBottom();
+    }
     /* a refused send must not run the success step below, which is what empties
        the box: the words have to stay where the person can take the entry out */
     var refused = false;
@@ -8227,11 +8294,14 @@
         refused = true;
         putBack(input, text);
         showRefusalNote('main');
+        if (localMsg) pendingDrop(localMsg);
         return;
       }
+      if (localMsg) pendingFail(localMsg);
       toast(esc(friendlyError(err) || T('مش قادر أبعت ده.', 'Could not send that. Try again.')));
     }).then(function () {
       if (refused) return;
+      if (localMsg) pendingAck(localMsg);
       if (whisper) clearWhisper();
       if (burn) setBurnRoom(false);
       /* the visible composer mirrors the textarea only on input, so clearing the
@@ -10858,7 +10928,7 @@
       (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>' + T('صورة البروفايل', 'Profile picture') + '</label>' +
       '<div class="profile-actions"><button type="button" class="btn ghost" id="pickPhoto" style="width:auto;padding:0 14px;height:36px">' + T('اختار صورة', 'Choose a picture') + '</button>' +
       (acct.photoURL ? '<button type="button" class="btn ghost" id="clearPhoto" style="width:auto;padding:0 14px;height:36px">' + T('شيلها', 'Remove') + '</button>' : '') +
-      '</div><p>' + T('الصورة بتترفع على Cloudinary وبتظهر جنب رسايلك.', 'The picture is uploaded to Cloudinary and shown next to your messages.') + '</p></div>' +
+      '</div><p>' + T('الصورة بتترفع وبتظهر جنب رسايلك.', 'The picture is uploaded and shown next to your messages.') + '</p></div>' +
       '<div class="field' + (planAllows('profile', 'pro') ? '' : ' locked') + '"' +
       (planAllows('profile', 'pro') ? '' : ' data-lock="Pro"') + '><label>' + T('لون الرسايل', 'Message colour') + '</label>' +
       '<div class="swatches" id="swatches"></div>' +
@@ -10868,7 +10938,7 @@
       '<div class="lang-row">' +
       '<button type="button" class="btn ghost lang-btn' + (window.NokvethI18n.lang() === 'ar' ? ' on' : '') + '" data-lang="ar">عربي</button>' +
       '<button type="button" class="btn ghost lang-btn' + (window.NokvethI18n.lang() === 'en' ? ' on' : '') + '" data-lang="en">English</button>' +
-      '</div><p>' + window.NokvethI18n.t('lang.label') + ' · ' + esc(state.me.name) + '</p></div>' +
+      '</div></div>' +
       '<div class="field"><label>' + T('تغيير الباسورد', 'Change password') + '</label>' +
       '<input id="oldPass" type="password" placeholder="' + T('الباسورد الحالي', 'Current password') + '" autocomplete="current-password">' +
       '<input id="newPass" type="password" placeholder="' + T('الباسورد الجديد (٦ حروف على الأقل)', 'New password (6+ characters)') + '" autocomplete="new-password" style="margin-top:8px">' +
@@ -10899,6 +10969,9 @@
         renderThreads(state.threads);
         renderRoomsSide();
         paintAdminPanel();
+        /* the screen the switch was made on is rebuilt, not just repainted:
+           its labels are written once, at build time, in the old language */
+        profileModal();
         toast(window.NokvethI18n.t('lang.saved'));
       });
     });
@@ -10930,7 +11003,10 @@
         var by = taken[key];
         var ownerOnly = key === String(state.backend.ownerColour).toLowerCase() && !state.me.admin;
         var off = (by && !isMine) || ownerOnly;
-        var tip = isMine ? 'Your colour' : by ? 'Used by ' + by : ownerOnly ? 'The owner\'s colour' : 'Free';
+        var tip = isMine ? T('لونك', 'Your colour')
+          : by ? T('مستخدم عند ', 'Used by ') + by
+          : ownerOnly ? T('لون المالك', 'The owner\'s colour')
+          : T('فاضي', 'Free');
         return '<button type="button" class="swatch' + (isMine ? ' on' : '') + (off ? ' off' : '') + '"' +
           ' data-colour="' + esc(key) + '"' + (off ? ' disabled' : '') +
           ' style="background:' + esc(key) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"></button>';
@@ -10951,8 +11027,8 @@
         toast(T('اللون اتغيّر.', 'Colour updated.'));
       }).catch(function (err) {
         var msg = err && err.code === 'permission-denied'
-          ? 'Colour changes are not switched on for this site yet.'
-          : (friendlyError(err) || 'Could not change the colour.');
+          ? T('تغيير اللون مش متفعّل على الموقع ده لسه.', 'Colour changes are not switched on for this site yet.')
+          : (friendlyError(err) || T('مش قادر أغيّر اللون.', 'Could not change the colour.'));
         toast(esc(msg));
         renderSwatches();
       });
@@ -13865,4 +13941,25 @@
   } else {
     try { boot(); } catch (e) { bootFailed(); }
   }
+})();
+
+/* ---- a closed sheet must not swallow the next dialog --------------------
+ * The sheets that close themselves (the song sheet, the poll, the mentions
+ * list, the recorder) hide the shared modal root. Every dialog that opens
+ * afterwards writes into that root without clearing the flag, so its text is
+ * in the page and the page shows nothing: the profile, the delete confirm and
+ * the summary button all read as dead taps. The root is shown again whenever
+ * it gets content, so no sheet can leave the next dialog invisible.
+ */
+(function () {
+  'use strict';
+  function watch() {
+    var root = document.getElementById('modalRoot');
+    if (!root || !window.MutationObserver) return;
+    new MutationObserver(function () {
+      if (root.hidden && root.children.length) root.hidden = false;
+    }).observe(root, { childList: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
+  else watch();
 })();

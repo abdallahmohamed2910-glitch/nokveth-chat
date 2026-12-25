@@ -173,10 +173,26 @@
   }
   /* "Artist - Song" is how a music video is named on YouTube, and the album
      keeps that name; the two halves are shown as artist and track */
+  /* a bracket that opens and never closes, or the other way round, is how a
+     half of a title reads once it has been cut in the wrong place */
+  function balanced(s) {
+    function count(c) { return (String(s).match(new RegExp('\\' + c, 'g')) || []).length; }
+    return count('(') === count(')') && count('[') === count(']');
+  }
   function parts(doc) {
     var t = titleOf(doc);
     var m = /^(.{1,60}?)\s+[-–—]\s+(.+)$/.exec(t);
-    if (m) return { artist: m[1].trim(), name: m[2].trim() };
+    /* "Artist - Song" is the shape of a music video's name, but not every
+       upload keeps it: one of them puts a line of the lyric first. A left half
+       with a bracket left open, a bar in it, or more than forty letters is not
+       a name, so nothing is named and the whole title is the track - better
+       than naming a song after half a lyric. */
+    if (m) {
+      var left = m[1].trim();
+      if (left.length <= 40 && balanced(left) && balanced(t) && left.indexOf('|') === -1) {
+        return { artist: left, name: m[2].trim() };
+      }
+    }
     return { artist: '', name: t };
   }
 
@@ -257,7 +273,9 @@
   function closeSheet() {
     st.sheet = false;
     var r = root();
-    if (r) { r.hidden = true; r.innerHTML = ''; }
+    /* only the content goes: the root's hidden flag is what left every dialog
+       after this sheet invisible, and the empty root hides itself */
+    if (r) { r.innerHTML = ''; }
   }
   S.closeSheet = closeSheet;
   S.playTrack = playTrack;
