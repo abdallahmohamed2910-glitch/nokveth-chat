@@ -132,3 +132,21 @@ The box ships with thirty-five entries: the nineteen symbols, then the sixteen
 words the owner confirmed. Eight more sit in `BLOCKED_PENDING` in
 `assets/firebase-backend.js`, beside the list and outside it, waiting for his
 answer - moving those eight strings into `BLOCKED_DEFAULT` is the whole change.
+
+## A new settings document needs a line in the rules
+
+`settings` reads are an allow-list, not "anything but admin". V61 narrowed
+`settings get` to the documents the page actually reads - `greeting`, `plans`,
+`welcome`, `moderation`, `shutters`, `ownerIntro`, `pinned` - because a wider
+door let a member read any settings document anybody added later.
+
+The cost of that: **add a settings document and members cannot read it** until
+its name is added to that list in `firestore.rules`, and the failure is silent.
+The read comes back empty, the feature behaves as if nothing was ever saved, and
+nothing in the console says why. The owner's own reads still work, so it looks
+like a bug in the feature rather than in the rules.
+
+So when a build introduces a settings document, the same deploy adds its name to
+the `settings get` clause, and the rules publish goes out with the client. A
+settings document that is the owner's alone belongs in the `isOwner()` branch
+instead, the way `admin` does.
