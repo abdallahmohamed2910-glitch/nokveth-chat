@@ -12691,6 +12691,7 @@
          unmuted for the take - and nobody hears it: taking its audio into the
          graph is what plays it, and the graph's only output is the recorder. */
       var audioCtx = null;
+      var audioAdded = false;
       try {
         var AC = window.AudioContext || window.webkitAudioContext;
         if (AC) {
@@ -12703,6 +12704,7 @@
           if (audioTrack) {
             stream.addTrack(audioTrack);
             video.muted = false;
+            audioAdded = true;
           }
         }
       } catch (e) {
@@ -12711,7 +12713,7 @@
         try {
           var cs = video.captureStream ? video.captureStream() : null;
           var ct = cs && cs.getAudioTracks()[0];
-          if (ct) { stream.addTrack(ct); video.muted = false; }
+          if (ct) { stream.addTrack(ct); video.muted = false; audioAdded = true; }
         } catch (e2) {}
         audioCtx = null;
       }
@@ -12752,14 +12754,25 @@
       function begin() {
         if (began) return;
         began = true;
-        video.muted = true;
-        rec.start(200);
-        var p = video.play();
-        if (p && p.catch) p.catch(function () { try { rec.stop(); } catch (e) {} });
-        /* a timer, not a frame callback: a frame callback stops when the tab is
-           not being painted, and a sticker that silently stopped recording
-           halfway would be worse than one that takes a moment longer */
-        drawTimer = setInterval(draw, 40);
+        /* muting here is what silences the take: a muted element hands the
+           graph nothing, so a sticker whose sound is already in the recording
+           must keep the element unmuted from the first frame */
+        video.muted = !audioAdded;
+        function startTake() {
+          rec.start(200);
+          var p = video.play();
+          if (p && p.catch) p.catch(function () { try { rec.stop(); } catch (e) {} });
+          /* a timer, not a frame callback: a frame callback stops when the tab is
+             not being painted, and a sticker that silently stopped recording
+             halfway would be worse than one that takes a moment longer */
+          drawTimer = setInterval(draw, 40);
+        }
+        if (audioAdded && audioCtx && audioCtx.state === 'suspended' && audioCtx.resume) {
+          /* a context still waking up records silence just the same */
+          audioCtx.resume().then(startTake, startTake);
+        } else {
+          startTake();
+        }
       }
       /* seek first, then record: recording from wherever the preview happened
          to be would make the sticker start in the wrong place */
