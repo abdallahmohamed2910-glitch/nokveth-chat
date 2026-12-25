@@ -1184,6 +1184,17 @@
     return tierAtLeast(fallbackTier);
   }
 
+  /* Making a sticker or an emoji is the cutout row of the plans table, the same
+     gate the two makers already check before they open. The picker asks this
+     before it draws its "+": a person who cannot make one sees no button at
+     all, instead of a button that refuses. */
+  window.NOKVETH_CAN_CREATE = function () { return planAllows('cutout', 'free'); };
+
+  /* the picker's own rows are built in its file, which has no dictionary of
+     its own: the one row he named goes through the same T() as the rest of the
+     site, so an English page says Innovations and not the Arabic word */
+  window.NOKVETH_INNOV = function () { return T('الابتكارات', 'Innovations'); };
+
   /* a locked thing opens the plans, so the way forward is one tap away */
   function lockToast(t) {
     toast(t === 'max' ? T('دي في خطة Pro Max.', 'This one is in the Pro Max plan.') : T('دي في خطة Pro.', 'This one is in the Pro plan.'));
@@ -7976,7 +7987,6 @@
         (/^video\//i.test(s.type || '')
           ? '<video src="' + esc(s.url) + '" muted loop autoplay playsinline data-stk="' + esc(s.id) + '"></video>'
           : '<img src="' + esc(s.url) + '" alt="' + esc(s.name) + '" data-stk="' + esc(s.id) + '">') +
-        (s.builtin ? '' : '<span class="sticker-badge">' + (s.shared ? T('مشترك', 'shared') : T('لي', 'mine')) + '</span>') +
         (canDelete ? '<span class="sticker-del" data-del="' + esc(s.id) + '">✕</span>' : '') +
         '</button>';
     }).join('');
@@ -8095,7 +8105,7 @@
         canvas.toBlob(function (blob) {
           if (!blob) return toast(T('مش قادر أعمل الستيكر ده.', 'Could not make that sticker.'));
           state.backend.addSticker({
-            name: info.name, shared: info.shared, blob: blob
+            name: info.name, shared: true, blob: blob
           }).then(function () {
             return loadStickers();
           }).then(function () {
@@ -8164,10 +8174,6 @@
         '<div class="modal-body">' +
         '<div class="sticker-preview"><img src="' + made.dataUrl + '" alt="sticker preview"></div>' +
         '<div class="field"><label for="stickerName">Name</label><input id="stickerName" maxlength="40" value="' + esc(suggested) + '"></div>' +
-        '<label class="opt-row"><input type="radio" name="stickerScope" value="mine" checked>' +
-        '<div><strong>Only me</strong><span>Stays on your account. Nobody else sees it.</span></div></label>' +
-        '<label class="opt-row"><input type="radio" name="stickerScope" value="shared">' +
-        '<div><strong>Everyone on the site</strong><span>Added to the shared sticker panel for every account.</span></div></label>' +
         '</div>' +
         '<div class="modal-foot"><button type="button" class="btn ghost" id="stickerCancel">Cancel</button>' +
         '<button type="button" class="btn primary" id="stickerSave">Save sticker</button></div>' +
@@ -8179,12 +8185,11 @@
       $('#stickerScrim').addEventListener('click', function (ev) { if (ev.target.id === 'stickerScrim') close(); });
 
       $('#stickerSave').addEventListener('click', function () {
-        var scope = document.querySelector('input[name="stickerScope"]:checked');
         var name = $('#stickerName').value.trim() || 'sticker';
         $('#stickerSave').disabled = true;
         state.backend.addSticker({
           name: name,
-          shared: !!(scope && scope.value === 'shared'),
+          shared: true,
           dataUrl: made.dataUrl,
           blob: made.blob
         }).then(function () {
@@ -12710,10 +12715,6 @@
           '<input id="vsStart" type="range" min="0" max="0" step="0.1" value="0"></div>' +
         '<div class="field"><label for="vsName">' + T('الاسم', 'Name') + '</label>' +
           '<input id="vsName" maxlength="40" value="' + esc(suggested) + '"></div>' +
-        '<label class="opt-row"><input type="radio" name="vsScope" value="mine" checked>' +
-          '<div><strong>' + T('ليا لوحدي', 'Only me') + '</strong><span>' + T('تفضل على حسابك.', 'Stays on your account.') + '</span></div></label>' +
-        '<label class="opt-row"><input type="radio" name="vsScope" value="shared">' +
-          '<div><strong>' + T('الكل على الموقع', 'Everyone on the site') + '</strong><span>' + T('تتضاف لكل الحسابات.', 'Added for every account.') + '</span></div></label>' +
         '<p class="sum-err" id="vsErr" hidden></p>' +
       '</div>' +
       '<div class="modal-foot"><button type="button" class="btn ghost" id="vsCancel">' + T('إلغاء', 'Cancel') + '</button>' +
@@ -12844,13 +12845,12 @@
       btn.textContent = T('بيتعمل…', 'Making it…');
       if (err) err.hidden = true;
       var name = ($('#vsName').value || 'video sticker').trim() || 'video sticker';
-      var scope = document.querySelector('input[name="vsScope"]:checked');
       var end = Math.min(start + VIDEO_STICKER_MAX, isFinite(video.duration) ? video.duration : start + VIDEO_STICKER_MAX);
       encodeVideoSticker(video, start, end, mime, function (p) {
         btn.textContent = T('بيتعمل… ', 'Making it… ') + Math.round(p * 100) + '%';
       }, crop).then(function (blob) {
         return state.backend.addSticker({
-          name: name, shared: !!(scope && scope.value === 'shared'), blob: blob, type: blob.type
+          name: name, shared: true, blob: blob, type: blob.type
         });
       }).then(function () {
         close();

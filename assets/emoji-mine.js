@@ -1,19 +1,15 @@
-/* Nokveth - the emoji he made himself, in the picker.
+/* Nokveth - «الابتكارات»: every emoji anyone has made, in the picker.
  *
- * The picker builds its own "ماي إيموجيز" section, but only when the list it
- * reads is already filled at the moment the tab is drawn. The list is filled
- * when the stickers arrive from the server, which is usually after the tab has
- * been built, so the section was simply never there: his custom emoji lived in
- * the sticker panel and nowhere else.
+ * One section, not two. Everything a person makes is for everybody, so there
+ * is no mine-and-shared split any more: what he made and what the others made
+ * sit in the same row, under the most used ones. The picker's own version of
+ * this row is built when the tab is drawn, before the stickers have arrived
+ * from the server, which is why this one rebuilds it whenever the list lands.
  *
- * This puts the section where he asked for it - directly under the most used
- * ones - and keeps it true to the list: rebuilt when a sticker is added or
- * deleted, newest first, and a cell whose picture does not load is taken out of
- * the row by the picker's own error handler rather than left as an empty box.
- *
- * It is drawn even when he has made nothing yet: the heading and the + tile on
- * their own. He went looking for it and could not find it, which is the same
- * as it not existing.
+ * Newest first, a cell whose picture does not load is taken out of the row by
+ * the picker's own error handler rather than left as an empty box, and the +
+ * tile is drawn only for someone the plans table lets make one - no button
+ * that refuses, no button at all.
  */
 (function () {
   'use strict';
@@ -27,9 +23,10 @@
     return '';
   }
 
-  /* his own emoji, newest first: the stickers carry the private-use code and
-     the moment they were made, and nothing else in the app has either */
-  function mineList() {
+  /* everything anyone made, newest first: the stickers carry the private-use
+     code and the moment they were made, and nothing else in the app has
+     either. The owner is not read here on purpose - the row is everyone's. */
+  function madeList() {
     var all = window.NOK_STICKERS || [];
     var out = [];
     for (var i = 0; i < all.length; i++) {
@@ -71,10 +68,14 @@
     if (!pop) { LAST = null; return; }
     var scroll = pop.querySelector('.emoji-scroll');
     if (!scroll) return;
+    /* the sheet is rebuilt tab by tab, and this row belongs to the emoji tab:
+       drawn there, never carried over into the sticker list */
+    var sw = pop.querySelector('.emoji-sw[data-sw="emoji"]');
+    if (!sw || !sw.classList.contains('on')) { LAST = null; return; }
 
     guardCells(pop);
 
-    var list = mineList();
+    var list = madeList();
     var sig = list.map(function (e) { return e.code + ':' + e.url; }).join('|');
     var have = scroll.querySelector('[data-sec="mine"]');
     /* the section is drawn even with nothing in it. An empty row is where he
@@ -85,13 +86,23 @@
 
     if (have && have.parentNode) have.parentNode.removeChild(have);
 
+    /* making is gated, using is not: someone who may not make one gets no
+       empty row and no +, only the emoji that are already there */
+    var canMake = !window.NOKVETH_CAN_CREATE || window.NOKVETH_CAN_CREATE();
+    /* one + is enough, and it lives in the row with the emoji: the picker puts
+       its own in the search bar while the shelf is empty, and it stays there
+       after the emoji arrive */
+    var lone = pop.querySelector('.emoji-search [data-new-emoji]');
+    if (lone && lone.parentNode) lone.parentNode.removeChild(lone);
+    if (!list.length && !canMake) return;
+
     var sec = document.createElement('div');
     sec.className = 'emoji-sec';
     sec.setAttribute('data-sec', 'mine');
 
     var head = document.createElement('div');
     head.className = 'emoji-h';
-    head.textContent = 'اللي بعملها';
+    head.textContent = window.NOKVETH_INNOV ? window.NOKVETH_INNOV() : 'الابتكارات';
     sec.appendChild(head);
 
     var grid = document.createElement('div');
@@ -124,14 +135,16 @@
       grid.appendChild(cell);
     });
 
-    var add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'emoji-cell nke-add';
-    add.setAttribute('data-new-emoji', '1');
-    add.title = 'إيموجي جديد من صورة';
-    add.textContent = '+';
-    grid.appendChild(add);
-    if (window.NOKVETH_MARK_PLAN_LOCK) window.NOKVETH_MARK_PLAN_LOCK(add, 'cutout', 'free');
+    if (canMake) {
+      var add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'emoji-cell nke-add';
+      add.setAttribute('data-new-emoji', '1');
+      add.title = 'إيموجي جديد من صورة';
+      add.textContent = '+';
+      grid.appendChild(add);
+      if (window.NOKVETH_MARK_PLAN_LOCK) window.NOKVETH_MARK_PLAN_LOCK(add, 'cutout', 'free');
+    }
 
     sec.appendChild(grid);
 

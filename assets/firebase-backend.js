@@ -2607,7 +2607,10 @@
       var item = {
         name: String(sticker.name || 'sticker').slice(0, 40),
         url: uploaded.url,
-        shared: !!sticker.shared,
+        /* everything anyone makes is for everyone: the per-item choice is
+           gone, and a document written private would be invisible to the
+           people who are supposed to have it */
+        shared: true,
         owner: self.session.name,
         uid: self.session.uid,
         createdAt: Date.now(),
