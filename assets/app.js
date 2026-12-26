@@ -8827,7 +8827,12 @@
       var done = null;
       try { done = handleFile(file); } catch (e) { done = Promise.reject(e); }
       if (done && done.then) {
-        done.catch(function (err) {
+        /* handleFile uploads and hangs the clip on the composer; the message
+           goes out when the clip is up, so one press sends the note */
+        done.then(function () {
+          var btn = document.querySelector('#composer .send-btn') || document.querySelector('.send-btn');
+          if (btn) { try { btn.click(); } catch (e) {} }
+        }).catch(function (err) {
           /* the strip keeps the clip and offers one more try; say it here too */
           note((ar1 ? 'الرفع فشل: ' : 'The upload failed: ') +
             (friendlyError(err) || (ar1 ? 'جرّب تاني.' : 'try again.')), 'bad');
