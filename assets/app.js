@@ -8622,70 +8622,219 @@
     }
     var root = $('#modalRoot');
     if (!root) return;
+    var ar1 = ar();
     root.innerHTML =
       '<div class="modal-scrim" id="recScrim"><div class="rec-modal">' +
-        '<div class="rec-head"><span>' + (ar() ? 'سجّل فيديو' : 'Record a video') + '</span>' +
+        '<div class="rec-head"><span>' + (ar1 ? 'سجّل فيديو' : 'Record a video') + '</span>' +
           '<button type="button" class="icon-btn" id="recClose" aria-label="' + T('إغلاق', 'Close') + '">✕</button></div>' +
-        '<video id="recPreview" autoplay muted playsinline></video>' +
+        '<div class="rec-stage" id="recStage">' +
+          '<video id="recPreview" autoplay muted playsinline></video>' +
+          '<video id="recPlayback" playsinline loop muted hidden></video>' +
+          '<div class="rec-note" id="recNote" hidden></div>' +
+        '</div>' +
         '<div class="rec-actions">' +
+          '<button type="button" class="rec-side" id="recFlip" aria-label="' + T('اقلب الكاميرا', 'Flip camera') + '" title="' + T('اقلب الكاميرا', 'Flip camera') + '">⟲</button>' +
           '<button type="button" class="rec-start" id="recStart" aria-label="' + T('ابدأ التسجيل', 'Start recording') + '">●</button>' +
           '<button type="button" class="rec-stop" id="recStop" aria-label="' + T('وقّف', 'Stop') + '" disabled>■</button>' +
+          '<button type="button" class="rec-send" id="recSend" aria-label="' + T('إرسال', 'Send') + '" disabled>➤</button>' +
+          '<button type="button" class="rec-side" id="recRetake" aria-label="' + T('من جديد', 'Record again') + '" title="' + T('من جديد', 'Record again') + '" hidden>↺</button>' +
           '<span class="rec-time" id="recTime">0:00</span>' +
         '</div>' +
+        '<div class="rec-hint" id="recHint" hidden></div>' +
       '</div></div>';
     root.hidden = false;
     var stream = null, rec = null, chunks = [], startedAt = 0, tick = 0;
+    var facing = 'user', recording = false, clip = null, busy = false;
+
+    function note(text, kind) {
+      var el = $('#recNote');
+      if (!el) return;
+      el.textContent = text;
+      el.hidden = false;
+      el.className = 'rec-note' + (kind ? ' ' + kind : '');
+    }
+    function clearNote() { var el = $('#recNote'); if (el) { el.hidden = true; el.textContent = ''; } }
+    function hint(text) {
+      var el = $('#recHint');
+      if (!el) return;
+      el.textContent = text;
+      el.hidden = !text;
+      el.style.cursor = text ? 'pointer' : '';
+      el.onclick = text ? function () { retry(); } : null;
+    }
+    function timer() {
+      if (!startedAt) return;
+      var secs = Math.floor((Date.now() - startedAt) / 1000);
+      var el = $('#recTime');
+      if (el) el.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+      if (secs >= 180) stopRecording();
+    }
+    function startTick() { if (tick) clearInterval(tick); tick = setInterval(timer, 400); }
+    function stopTick() { if (tick) { clearInterval(tick); tick = 0; } }
+
+    function openCamera() {
+      return navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: true })
+        .then(function (s) {
+          stream = s;
+          var preview = $('#recPreview');
+          if (preview) preview.srcObject = s;
+          clearNote();
+          hint('');
+          return s;
+        })
+        .catch(function () {
+          /* the camera is the one failure a person can fix, so it says what to
+             do and offers the press that tries again */
+          note(ar1
+            ? 'الكاميرا مش بتفتح. اسمح للمتصفح بالكاميرا والمايك، وبعدين دوس هنا عشان تجرب تاني.'
+            : 'The camera did not open. Allow the camera and the microphone in the browser, then press here to try again.', 'bad');
+          hint(ar1 ? 'جرّب تاني' : 'Try again');
+          return null;
+        });
+    }
+    function retry() {
+      hint('');
+      if (stream) { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); stream = null; }
+      openCamera();
+    }
 
     function close() {
-      if (tick) { clearInterval(tick); tick = 0; }
+      stopTick();
       try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
       if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      var pb = $('#recPlayback');
+      if (pb && pb.src) { try { URL.revokeObjectURL(pb.src); } catch (e) {} }
       root.innerHTML = '';
       root.hidden = true;
     }
 
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true })
-      .then(function (s) {
-        stream = s;
-        var preview = $('#recPreview');
-        if (preview) preview.srcObject = s;
-      })
-      .catch(function () {
-        close();
-        toast(esc(ar() ? 'محتاج إذن الكاميرا عشان تسجّل.' : T('الكاميرا محتاجة إذن عشان تسجل.', 'The camera needs permission to record.')));
-      });
+    function mimeFor() {
+      return ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+        .filter(function (m) { return window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(m); })[0] || '';
+    }
+
+    /* one recorder at a time: flipping the camera in the middle of a clip closes
+       this one and opens the next on the other camera, and the pieces are joined
+       into one clip when the person stops */
+    function beginRecorder() {
+      if (!stream) return false;
+      var mime = mimeFor();
+      try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+      catch (e) { return false; }
+      rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      rec.start();
+      recording = true;
+      return true;
+    }
+
+    function stopRecording() {
+      if (!recording) return;
+      recording = false;
+      stopTick();
+      try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+      setTimeout(review, 300);
+    }
+
+    function review() {
+      var type = (chunks[0] && chunks[0].type) || 'video/webm';
+      var blob = new Blob(chunks, { type: type });
+      var start = $('#recStart'), stop = $('#recStop'), send = $('#recSend'), again = $('#recRetake');
+      if (stop) stop.disabled = true;
+      if (!blob.size) {
+        note(ar1
+          ? 'المقطع طلع فاضي، يعني الكاميرا ما سجّلتش حاجة. دوس «من جديد» وجرّب تاني.'
+          : 'That clip came out empty: the camera recorded nothing. Press Record again and try once more.', 'bad');
+        if (again) again.hidden = false;
+        if (start) start.disabled = true;
+        return;
+      }
+      clip = new File([blob], 'clip-' + Date.now() + (/mp4/.test(type) ? '.mp4' : '.webm'), { type: type });
+      var pb = $('#recPlayback'), pv = $('#recPreview');
+      if (pb && pv) {
+        pb.src = URL.createObjectURL(blob);
+        pb.hidden = false;
+        pv.hidden = true;
+        try { pb.play(); } catch (e) {}
+      }
+      if (send) send.disabled = false;
+      if (again) again.hidden = false;
+      if (start) start.disabled = true;
+      if (stream) { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); stream = null; }
+    }
+
+    function reset() {
+      chunks = []; clip = null; startedAt = 0;
+      var pb = $('#recPlayback'), pv = $('#recPreview');
+      if (pb) { if (pb.src) { try { URL.revokeObjectURL(pb.src); } catch (e) {} } pb.hidden = true; pb.removeAttribute('src'); }
+      if (pv) pv.hidden = false;
+      var send = $('#recSend'); if (send) send.disabled = true;
+      var again = $('#recRetake'); if (again) again.hidden = true;
+      var start = $('#recStart'); if (start) start.disabled = false;
+      var stop = $('#recStop'); if (stop) stop.disabled = true;
+      var tm = $('#recTime'); if (tm) tm.textContent = '0:00';
+      clearNote(); hint('');
+      openCamera();
+    }
+
+    openCamera();
 
     $('#recClose').addEventListener('click', close);
+
     $('#recStart').addEventListener('click', function () {
-      if (!stream) return;
-      chunks = [];
-      var mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
-        .filter(function (m) { return window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(m); })[0] || '';
-      try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
-      catch (e) { return toast(esc(ar() ? 'مش قادر أبدأ التسجيل.' : T('مش قادر أبدأ التسجيل.', 'Could not start recording.'))); }
-      rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
-      rec.onstop = function () {
-        if (tick) { clearInterval(tick); tick = 0; }
-        var type = (chunks[0] && chunks[0].type) || 'video/webm';
-        var blob = new Blob(chunks, { type: type });
-        close();
-        if (!blob.size) return;
-        var ext = /mp4/.test(type) ? 'mp4' : 'webm';
-        handleFile(new File([blob], 'clip-' + Date.now() + '.' + ext, { type: type }));
-      };
-      rec.start();
-      startedAt = Date.now();
-      $('#recStart').disabled = true;
-      $('#recStop').disabled = false;
-      tick = setInterval(function () {
-        var secs = Math.floor((Date.now() - startedAt) / 1000);
-        var el = $('#recTime');
-        if (el) el.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
-        if (secs >= 180) $('#recStop').click();
-      }, 500);
+      if (busy) return;
+      if (!stream) {
+        note(ar1 ? 'الكاميرا لسه ما فتحتش. دوس «جرّب تاني» فوق.' : 'The camera is not open yet. Press Try again above.', 'bad');
+        return;
+      }
+      chunks = []; startedAt = Date.now();
+      if (!beginRecorder()) {
+        note(ar1 ? 'مش قادر أبدأ التسجيل على المتصفح ده.' : 'Could not start recording in this browser.', 'bad');
+        return;
+      }
+      var start = $('#recStart'); if (start) start.disabled = true;
+      var stop = $('#recStop'); if (stop) stop.disabled = false;
+      startTick();
+      timer();
     });
-    $('#recStop').addEventListener('click', function () {
-      if (rec && rec.state !== 'inactive') rec.stop();
+
+    $('#recStop').addEventListener('click', function () { stopRecording(); });
+
+    /* the flip works while the clip is running: the camera changes and the
+       recording carries on into the same clip */
+    $('#recFlip').addEventListener('click', function () {
+      if (busy) return;
+      busy = true;
+      var wasRecording = recording;
+      facing = facing === 'user' ? 'environment' : 'user';
+      if (wasRecording) { recording = false; try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {} }
+      if (stream) { stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); stream = null; }
+      setTimeout(function () {
+        openCamera().then(function (s) {
+          if (wasRecording && s) { if (!beginRecorder()) { stopRecording(); } }
+          busy = false;
+        });
+      }, 240);
+    });
+
+    $('#recRetake').addEventListener('click', function () { if (!busy) reset(); });
+
+    $('#recSend').addEventListener('click', function () {
+      if (!clip) return;
+      var file = clip;
+      var send = $('#recSend');
+      if (send) send.disabled = true;
+      note(ar1 ? 'بيتبعت…' : 'Sending…');
+      var done = null;
+      try { done = handleFile(file); } catch (e) { done = Promise.reject(e); }
+      if (done && done.then) {
+        done.catch(function (err) {
+          /* the strip keeps the clip and offers one more try; say it here too */
+          note((ar1 ? 'الرفع فشل: ' : 'The upload failed: ') +
+            (friendlyError(err) || (ar1 ? 'جرّب تاني.' : 'try again.')), 'bad');
+          var s2 = $('#recSend'); if (s2) s2.disabled = false;
+        });
+      }
+      close();
     });
   }
 
