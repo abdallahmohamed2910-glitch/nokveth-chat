@@ -5085,9 +5085,11 @@
          announcement is one row, so every room reads the same list */
       if (announcementRooms(a).indexOf(here) < 0) return false;
       if (floor && (a.at || 0) < floor) return false;
-      /* a prayer announcement never reaches the people it never paused: the
-         owner and the uids on the freeze's exempt list */
-      if (SHUT.freeze && SHUT.freeze.on && (SHUT.freeze.words || SHUT.freeze.text) && a.text === (SHUT.freeze.words || SHUT.freeze.text) && nkExempt(SHUT.freeze)) return false;
+      /* 251 - the pause card reaches everybody, the owner and the people on
+         the exempt list included. The exemption is about one thing only: their
+         own sending is not stopped while the site is paused. It was never meant
+         to hide the site's own words from them, and it did: the owner could not
+         see the card of the very pause he was in. */
       return true;
     }).map(function (a) {
       return {
