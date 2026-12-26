@@ -4511,9 +4511,6 @@
     data['media.' + this.session.uid] = {
       name: this.session.name,
       muted: !!row.muted,
-      /* the recording light: the row dropped this, so media[uid].rec never
-         became true and the other side never saw that a call was recorded */
-      rec: !!row.rec,
       at: Date.now(),
       beat: Number(row.beat) || 0
     };
