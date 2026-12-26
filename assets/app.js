@@ -8616,6 +8616,69 @@
   /* ---- a clip shot straight into the room ------------------------------
      Filming outside and uploading works, but it is two apps and a wait. This
      is the camera, a record button and the same upload path underneath. */
+  /* ---- the back button goes back inside the app --------------------------
+   * A phone's back gesture and the browser's back arrow leave the page unless
+   * the page has something in its own history. Every layer the app opens - a
+   * modal, the lightbox, the games board, a room, a private chat, the sidebar -
+   * puts one entry in the history while it is open, and the back press takes
+   * the top one away. On the first screen there is nothing to take away, so the
+   * press does what it always did and the page is left.
+   *
+   * The layers are read from the screen itself rather than from every place
+   * that opens one: one list, one order, and no open path can forget to say it
+   * happened. A layer closed by its own X gives its entry back, so the history
+   * never grows past the layers that are really open. */
+  var nkHist = { depth: 0, ignore: 0 };
+  function nkLayers() {
+    var list = [];
+    var mr = $('#modalRoot');
+    if (mr && !mr.hidden && mr.innerHTML) list.push('modal');
+    var lb = $('#lightbox');
+    if (lb && !lb.hidden) list.push('lightbox');
+    var gs = $('#gScrim');
+    if (gs && !gs.hidden && getComputedStyle(gs).display !== 'none') list.push('games');
+    if (state.room && state.room.open) list.push('room');
+    if (state.dm && state.dm.open) list.push('dm');
+    var sb = $('#sidebar');
+    if (sb && sb.classList.contains('open')) list.push('sidebar');
+    return list;
+  }
+  function nkCloseTop() {
+    var list = nkLayers();
+    var top = list[list.length - 1];
+    if (!top) return false;
+    try {
+      if (top === 'modal') closeModal();
+      else if (top === 'lightbox') closeLightbox();
+      else if (top === 'games') { var gc = $('#gClose'); if (gc) gc.click(); else return false; }
+      else if (top === 'room') closeRoomView();
+      else if (top === 'dm') closeDM();
+      else if (top === 'sidebar') {
+        var sb = $('#sidebar'); if (sb) sb.classList.remove('open');
+        var sc = $('#drawerScrim'); if (sc) sc.hidden = true;
+      }
+    } catch (e) { return false; }
+    return true;
+  }
+  function nkSyncHistory() {
+    var n = nkLayers().length;
+    while (nkHist.depth < n) {
+      try { history.pushState({ nokveth: nkHist.depth + 1 }, ''); } catch (e) { break; }
+      nkHist.depth++;
+    }
+    while (nkHist.depth > n) {
+      nkHist.depth--;
+      nkHist.ignore++;
+      try { history.back(); } catch (e) { nkHist.ignore--; break; }
+    }
+  }
+  window.addEventListener('popstate', function () {
+    if (nkHist.ignore > 0) { nkHist.ignore--; return; }
+    if (nkHist.depth > 0) nkHist.depth--;
+    nkCloseTop();
+  });
+  setInterval(nkSyncHistory, 300);
+
   function openRecorder() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
       return toast(esc(ar() ? 'المتصفح ده مش بيسجّل فيديو.' : T('المتصفح ده مش بيسجل فيديو.', 'This browser cannot record video.')));
