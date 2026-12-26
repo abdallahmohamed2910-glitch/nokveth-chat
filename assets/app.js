@@ -8628,7 +8628,7 @@
    * that opens one: one list, one order, and no open path can forget to say it
    * happened. A layer closed by its own X gives its entry back, so the history
    * never grows past the layers that are really open. */
-  var nkHist = { depth: 0, ignore: 0 };
+  var nkHist = { depth: 0, ignore: 0, settle: 0 };
   function nkLayers() {
     var list = [];
     var mr = $('#modalRoot');
@@ -8661,6 +8661,10 @@
     return true;
   }
   function nkSyncHistory() {
+    /* a layer closes with an animation, so for a moment after a back press the
+       screen still shows it: counting then would push the entry back on and the
+       next press would leave the page */
+    if (Date.now() < nkHist.settle) return;
     var n = nkLayers().length;
     while (nkHist.depth < n) {
       try { history.pushState({ nokveth: nkHist.depth + 1 }, ''); } catch (e) { break; }
@@ -8673,8 +8677,9 @@
     }
   }
   window.addEventListener('popstate', function () {
-    if (nkHist.ignore > 0) { nkHist.ignore--; return; }
+    if (nkHist.ignore > 0) { nkHist.ignore--; nkHist.settle = Date.now() + 600; return; }
     if (nkHist.depth > 0) nkHist.depth--;
+    nkHist.settle = Date.now() + 800;
     nkCloseTop();
   });
   setInterval(nkSyncHistory, 300);
