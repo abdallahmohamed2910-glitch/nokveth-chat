@@ -5103,8 +5103,24 @@
      label line, same signature - so there is one builder and no second style
      to keep in step with the first. */
   function siteCardHtml(card) {
+    /* 245 - the owner pins an announcement from the card itself. The button is
+       his alone, and only on a card that stands for a real announcement row: a
+       pin has to point at one, and the cards the site draws from its own
+       settings have no row behind them (they pass pin: false). */
+    var pinnedCard = !!(card.annId && state.pinned && state.pinned.kind === 'announcement'
+      && state.pinned.messageId === card.annId);
+    var pinBtn = '';
+    if (card.pin !== false && card.annId && state.me && state.me.admin) {
+      var pinWords = pinnedCard
+        ? T('شيل التثبيت', 'Unpin this announcement')
+        : T('ثبّت الإعلان في كل الروم', 'Pin this announcement in every room');
+      pinBtn = '<button type="button" class="ann-pin' + (pinnedCard ? ' on' : '') + '" data-act="ann-pin"' +
+        ' data-ann="' + esc(card.annId) + '" title="' + pinWords + '" aria-label="' + pinWords + '">' +
+        ICON.pin + '</button>';
+    }
     return '<article class="owner-intro ann-card' + (card.warning ? ' ann-warn' : '') + '" data-id="' + esc(card.id) + '"' +
       (card.annId ? ' data-ann="' + esc(card.annId) + '"' : '') + '>' +
+      pinBtn +
       '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
       '<div class="owner-intro-body">' +
       (card.label ? '<div class="ann-card-label">' + esc(card.label) + '</div>' : '') +
@@ -5118,7 +5134,7 @@
      time, no actions, nothing to reply to or react to, and it is not counted
      as a message from anybody. */
   function announcementHtml(a) {
-    return siteCardHtml({ id: a.id, annId: a.annId, label: T('إعلان', 'Announcement'), text: a.text });
+    return siteCardHtml({ id: a.id, annId: a.annId, label: T('إعلان', 'Announcement'), text: a.text, pin: a.pin });
   }
 
   /* The owner's words for the refusal card, split the way the card draws them:
@@ -6754,7 +6770,9 @@
   }
 
   function nkAnnounceCardHtml(words) {
-    return announcementHtml({ id: 'nk-ann', annId: 'nk-ann', text: words });
+    /* no row in `announcements` stands behind this card - it is drawn from the
+       freeze/lock settings - so there is nothing a pin could point at */
+    return announcementHtml({ id: 'nk-ann', annId: 'nk-ann', text: words, pin: false });
   }
 
   function nkDmAnnounceCard() {
@@ -11675,10 +11693,42 @@
     attachEyes(document);
     $('#profileBtn').addEventListener('click', openProfile);
     $('#pinJump').addEventListener('click', function () {
-      if (state.pinned && state.pinned.messageId) scrollToMessage(state.pinned.messageId);
+      if (!state.pinned || !state.pinned.messageId) return;
+      /* 245 - an announcement pin points at a card, not at a message: the card
+         is in the rooms the announcement was sent to, and nowhere else */
+      if (state.pinned.kind === 'announcement') {
+        var card = document.querySelector('.ann-card[data-ann="' + state.pinned.messageId + '"]');
+        if (!card) { toast(T('الإعلان ده مش في الروم اللي مفتوحة.', 'That announcement is not in this room.')); return; }
+        card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        card.classList.add('flash');
+        setTimeout(function () { card.classList.remove('flash'); }, 1800);
+        return;
+      }
+      scrollToMessage(state.pinned.messageId);
     });
     $('#pinUnpin').addEventListener('click', function () {
       state.backend.setPinned(null).then(loadPinned).catch(function (err) { toast(esc(friendlyError(err))); });
+    });
+    /* 245 - the owner pins an announcement. One handler for the whole page: the
+       card is drawn in the public room, in a room and in the owner's own chat,
+       and all three draw the same card. The pin carries the card's own words
+       and the site's signature, and it is one slot - pinning a second
+       announcement replaces the first, the same way a message pin does. */
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('[data-act="ann-pin"]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      var annId = btn.getAttribute('data-ann');
+      var ann = (state.announcements || []).filter(function (a) { return a && a.id === annId; })[0];
+      if (!ann) return;
+      var already = !!(state.pinned && state.pinned.kind === 'announcement' && state.pinned.messageId === annId);
+      state.backend.setPinned(already ? null : {
+        id: ann.id, author: 'Nokveth', text: ann.text, kind: 'announcement'
+      }).then(function () { return loadPinned(); }).then(function () {
+        toast(already
+          ? T('اتشال التثبيت.', 'Unpinned.')
+          : T('الإعلان اتثبت فوق، وبيبان في كل الروم.', 'The announcement is pinned above, in every room.'));
+      }).catch(function (err) { toast(esc(friendlyError(err))); });
     });
 
     $('#ownerContactBtn').addEventListener('click', openOwnerContact);

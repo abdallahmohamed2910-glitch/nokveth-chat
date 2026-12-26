@@ -4308,7 +4308,8 @@
       messageId: message.id,
       author: message.author,
       text: (message.text || '').slice(0, 240),
-      kind: message.media ? message.media.kind : 'text',
+      /* 245 - an announcement pin says so: it is not a message and has no media */
+      kind: message.kind || (message.media ? message.media.kind : 'text'),
       at: Date.now()
     });
   };
