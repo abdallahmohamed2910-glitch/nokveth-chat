@@ -5049,6 +5049,11 @@
   function announcementRooms(a) {
     var list = a && a.rooms;
     if (!Array.isArray(list) || !list.length) return [PUBLIC_ROOM];
+    /* 243 - "*" is every room that exists when the card is drawn, not when it
+       was sent: the Worker that posts a pause card has no room list of its own,
+       so it says so and the page resolves it here. A row with no list at all is
+       still the public room, so an old card never moves. */
+    if (list.indexOf('*') >= 0) return allRoomIds();
     return list;
   }
 
