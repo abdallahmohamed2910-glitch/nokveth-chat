@@ -7508,17 +7508,30 @@
     /* an accepted send leaves the pending row as soon as its real message is
        in the feed, so the two are never on screen together */
     if (state.pendingSends && state.pendingSends.length) {
+      var claimed = {};
+      var real = state.messages || [];
       state.pendingSends = state.pendingSends.filter(function (p) {
         /* a bubble nobody answered for two minutes is not still on its way */
         if (Date.now() - p.createdAt > 120000) return false;
-        if (!p.ack) return true;
         /* the room's own rule for "mine" is the name, not a uid: a message
            from the database carries authorId and no uid, so matching on uid
-           never matched and the pending bubble stayed for two minutes */
-        return !(state.messages || []).some(function (m) {
-          return same(m.author, p.author) && String(m.text || '') === p.text
-            && Math.abs((m.createdAt || 0) - p.createdAt) < 120000;
-        });
+           never matched and the pending bubble stayed for two minutes.
+           The answer does not wait for the write's promise: the stream carries
+           the real message before that promise settles, and waiting for it drew
+           both the bubble and its copy for a moment. One real message answers
+           one bubble, and only a message written at or after the bubble's own
+           time counts, so two identical sends in a row stay two bubbles. */
+        for (var pi = 0; pi < real.length; pi++) {
+          var rm = real[pi];
+          if (!rm || claimed[rm.id]) continue;
+          if (!same(rm.author, p.author)) continue;
+          if (String(rm.text || '') !== p.text) continue;
+          if ((rm.createdAt || 0) < p.createdAt - 2000) continue;
+          if (Math.abs((rm.createdAt || 0) - p.createdAt) >= 120000) continue;
+          claimed[rm.id] = true;
+          return false;
+        }
+        return true;
       });
     }
     var listEl = $('#messageList');
@@ -12741,7 +12754,13 @@
            the only way to see what you just sent is not a thread. */
         if (!sent || !sent.message || !state.dm.open || state.dm.convId !== sent.convId) return;
         if (!state.dm.messages) state.dm.messages = [];
-        if (state.dm.messages.some(function (m) { return m && m.id === sent.id; })) return;
+        /* the copy is keyed by the message's own id. Comparing against sent.id
+           let this copy and the stream's copy of the same message sit on the
+           screen together until the next snapshot replaced the list. */
+        var mid = sent.message.id || sent.id;
+        if (!mid) return;
+        sent.message.id = mid;
+        if (state.dm.messages.some(function (m) { return m && m.id === mid; })) return;
         state.dm.messages.push(sent.message);
         renderDM();
       }).catch(function (err) {
