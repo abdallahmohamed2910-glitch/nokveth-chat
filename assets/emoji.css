@@ -41,3 +41,11 @@
    meant for Latin capitals: in Arabic it pulls the joined letters apart and clips
    the first word at the edge. Spacing off, wrapping on, and the line is whole. */
 .vs-modal .field label{letter-spacing:normal;text-transform:none;white-space:normal;overflow:visible;line-height:1.6}
+
+/* A mouse that stops on an emoji asks it to move. The rule above makes an
+   emoji unhittable, which is right for a finger (a tap keeps meaning what it
+   meant: the message opens, the composer takes the caret) but it also meant a
+   desktop pointer could never reach one, so the animation added for hover
+   never started. Only a device with a real hovering pointer, and only inside a
+   message bubble: a phone and the composer keep pointer-events:none. */
+@media (hover:hover) and (pointer:fine){.msg-text .nkemo-anim{pointer-events:auto}}
