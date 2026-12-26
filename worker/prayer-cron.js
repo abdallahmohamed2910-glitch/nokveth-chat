@@ -21,13 +21,23 @@
  *                                      the whole JSON, pasted here and nowhere
  *                                      else. It is never logged, never echoed
  *                                      and never written to a document.
+ *   Secret        CRON_TOKEN          required: the word /run asks for. The
+ *                                     cron trigger never sends it, because the
+ *                                     cron enters by scheduled() and not by a
+ *                                     request; an outside caller must, or the
+ *                                     call is refused.
  *   Var           FIREBASE_PROJECT_ID  optional, default nokveth-chat
  *
  * Routes, for checking it by hand:
  *   GET  /          a one-line health answer
  *   GET  /status    what it knows right now: credential present, the day's
  *                   times, which prayers have fired. No secrets.
- *   GET  /run       the same work the cron does, once, answered as JSON
+ *   GET  /run       the same work the cron does, once, answered as JSON.
+ *                   Needs CRON_TOKEN, as ?token= or as an x-cron-token
+ *                   header; without it the answer is 403 and nothing runs.
+ *                   With ?dry=1 it reports what it would do and writes
+ *                   nothing at all, not even the mark that says a prayer
+ *                   already fired.
  */
 
 const DEFAULTS = {
@@ -105,6 +115,20 @@ function json(body, status) {
     status: status || 200,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
   });
+}
+
+/* compares the token without letting the time taken say how much of it was
+   right, and treats a missing secret as no way in at all */
+function tokenOk(env, url, request) {
+  const want = env && env.CRON_TOKEN ? String(env.CRON_TOKEN) : '';
+  if (!want) return false;
+  const got = url.searchParams.get('token') ||
+    (request.headers.get('x-cron-token') || '');
+  const a = String(got);
+  if (a.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ want.charCodeAt(i);
+  return diff === 0;
 }
 
 /* ---------------- the credential ----------------
@@ -234,6 +258,19 @@ async function writePause(c, token, shutters, untilMs, words) {
     body: JSON.stringify(body)
   });
   if (!res.ok) throw new Error('write_' + res.status);
+  /* V62 - the members read the public copy, because the owner's document now
+     carries the uids of the people the pause does not apply to. Same five
+     fields, none of them a person. A failure here is not a failed pause: the
+     rules read the owner's document, so the site is still shut; only the strip
+     would be late, and the next run in five minutes writes it again. */
+  try {
+    await fetch(docUrl(c, 'settings/shuttersPublic') +
+      '?' + mask.map((k) => 'updateMask.fieldPaths=' + k).join('&'), {
+      method: 'PATCH',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  } catch (e) {}
   return true;
 }
 
@@ -244,11 +281,8 @@ async function postAnnouncement(c, token, id, text) {
       text: { stringValue: String(text || '') },
       by: { stringValue: 'Nokveth' },
       at: { timestampValue: new Date().toISOString() },
-      /* 248 - the card belongs to every room, not only the public one. The
-         page reads "*" as "every room that exists when the card is drawn", the
-         same rule the pause card from the dashboard follows. Without this the
-         row carried no list at all, and the page reads a missing list as the
-         public room. */
+      /* 243 - a card posted here cannot know the rooms: it names them all, and
+         the page reads "*" as every room that exists when it draws the card */
       rooms: { arrayValue: { values: [{ stringValue: '*' }] } }
     }
   };
@@ -339,11 +373,16 @@ async function runOnce(env, opts) {
     if (env.PRAYER_KV) {
       const seen = await env.PRAYER_KV.get(markKey);
       if (seen) { summary.skipped.push(key + ':already'); continue; }
+    }
+    /* a dry run stops here and touches nothing: no mark, no write, no card.
+       It used to mark first, and then a stranger calling /run?dry=1 inside the
+       window could make the real run skip that prayer. */
+    if (dry) { summary.did.push(key + ':would_fire'); continue; }
+    if (env.PRAYER_KV) {
       /* the mark goes down before the write, so a second run in the same
          window cannot post the same prayer twice */
       await env.PRAYER_KV.put(markKey, '1', { expirationTtl: 60 * 60 * 48 });
     }
-    if (dry) { summary.did.push(key + ':would_fire'); continue; }
 
     const words = noticeWords(shutters.text, arabic, minutes);
     try {
@@ -408,6 +447,10 @@ export default {
       });
     }
     if (route === '/run') {
+      /* the cron never comes through here: it enters by scheduled(), so it
+         needs no token. Anybody else does, and a missing secret is a closed
+         door rather than an open one. */
+      if (!tokenOk(env, url, request)) return json({ error: 'forbidden' }, 403);
       const dry = url.searchParams.get('dry') === '1';
       const out = await runOnce(env, { dry: dry });
       return json(out);
