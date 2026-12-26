@@ -925,12 +925,18 @@ function providerFor(env) {
    one a person sees, this one is the one a direct call meets. A feature the
    table does not mention stays open (Free), and a read that fails is not a
    refusal — the page already asked, and a rules change must not break it. */
+/* V64 - the opening week's deadline, in the server's own clock */
+const PROMO_END = 1798495200000;
+
 async function planAllowsSummary(env, token, uid) {
   const c = cfgOf(env);
   if (uid === c.OWNER_UID) return true;
   try {
     const acct = await fsGet(env, 'accounts/' + encodeURIComponent(uid), token);
-    const tier = acct && (acct.data.tier === 'pro' || acct.data.tier === 'max') ? acct.data.tier : 'free';
+    /* V64 - the opening week, the same instant the rules use
+       (2026-12-28T22:00:00Z): everybody is on the top plan until it passes. */
+    const tier = Date.now() < PROMO_END ? 'max'
+      : (acct && (acct.data.tier === 'pro' || acct.data.tier === 'max') ? acct.data.tier : 'free');
     const plans = await fsGet(env, 'settings/plans', token);
     const flags = plans && plans.data && plans.data.flags;
     const row = flags && flags.summary;

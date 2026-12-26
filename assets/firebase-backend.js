@@ -107,6 +107,11 @@
   /* Three plans, and the plan is what fills the switches. The switches are
      still stored one by one, so the owner can change a single one afterwards
      without touching the plan: the plan is a starting point, not a cage. */
+  /* V64 - THE OPENING WEEK, the same instant the rules use
+     (2026-12-28T22:00:00Z). The page reads it only to show the right plan and
+     to open the right switches; the rules are what actually decides, so a
+     browser with a moved clock gains nothing but buttons that refuse. */
+  var PROMO_END = 1798495200000;
   var TIER_ORDER = { free: 0, pro: 1, max: 2 };
   function tierOf(raw) {
     return raw === 'pro' || raw === 'max' ? raw : 'free';
@@ -992,14 +997,16 @@
        missing one must never be able to lock the owner out of his own plan,
        his calls or his dashboard. */
     if (this.ownerUid && user && user.uid === this.ownerUid) admin = true;
-    var sessionPerms = permsOf(perms, !!admin, isGuest, (admin || isGuest) ? 'max' : tier, overrides);
+    /* V64 - during the opening week everybody is on the top plan */
+    var effTier = (admin || isGuest || Date.now() < PROMO_END) ? 'max' : tierOf(tier);
+    var sessionPerms = permsOf(perms, !!admin, isGuest, effTier, overrides);
     this.session = {
       name: name,
       admin: !!admin,
       guest: isGuest,
       /* the owner account is above the plans, and so is a guest: his door is
          the guest flag, not a price. Everything is open for both. */
-      tier: (admin || isGuest) ? 'max' : tierOf(tier),
+      tier: effTier,
       /* the owner and a guest always may do everything; everybody else by the
          plan, unless the owner set a switch for this one account by hand */
       perms: sessionPerms.perms,
