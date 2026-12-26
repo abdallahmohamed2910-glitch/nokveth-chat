@@ -280,7 +280,14 @@ async function postAnnouncement(c, token, id, text) {
     fields: {
       text: { stringValue: String(text || '') },
       by: { stringValue: 'Nokveth' },
-      at: { timestampValue: new Date().toISOString() },
+      /* 249 - `at` is the same shape the page writes on its own announcements:
+         a number of milliseconds, not a Firestore timestamp. The page sorts and
+         divides the flow by that number, and it reads the collection ordered by
+         it; one document with a timestamp in a field every other document holds
+         a number made Firestore put the two types in separate blocks, so the
+         prayer card jumped above the welcome card and its day divider said
+         "Invalid Date". */
+      at: { integerValue: String(Date.now()) },
       /* 243 - a card posted here cannot know the rooms: it names them all, and
          the page reads "*" as every room that exists when it draws the card */
       rooms: { arrayValue: { values: [{ stringValue: '*' }] } }
