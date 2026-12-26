@@ -10972,7 +10972,22 @@
     var bar = $('#pinnedBar');
     if (!bar) return;
     var pin = state.pinned;
-    if (!pin || !pin.messageId) { bar.hidden = true; return; }
+    var live = !!(pin && pin.messageId);
+    /* 246 - the card's own pin button reads the same state as the bar, and the
+       card is drawn before the pin changes: keep the two in step here instead
+       of re-drawing the whole conversation for one button. Without this the
+       button stayed lit after an unpin and kept saying "unpin" with nothing
+       pinned. */
+    Array.prototype.slice.call(document.querySelectorAll('.ann-pin')).forEach(function (b) {
+      var on = !!(live && pin.kind === 'announcement' && pin.messageId === b.getAttribute('data-ann'));
+      b.classList.toggle('on', on);
+      var words = on
+        ? T('شيل التثبيت', 'Unpin this announcement')
+        : T('ثبّت الإعلان في كل الروم', 'Pin this announcement in every room');
+      b.title = words;
+      b.setAttribute('aria-label', words);
+    });
+    if (!live) { bar.hidden = true; return; }
     bar.hidden = false;
     $('#pinText').innerHTML = emojiHtml((pin.author ? pin.author + ': ' : '') + (pin.text || '[' + (pin.kind || 'message') + ']'));
     $('#pinUnpin').hidden = !(state.me && state.me.admin);
