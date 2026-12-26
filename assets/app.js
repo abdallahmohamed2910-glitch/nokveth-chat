@@ -11630,11 +11630,30 @@
       /* 245 - an announcement pin points at a card, not at a message: the card
          is in the rooms the announcement was sent to, and nowhere else */
       if (state.pinned.kind === 'announcement') {
-        var card = document.querySelector('.ann-card[data-ann="' + state.pinned.messageId + '"]');
-        if (!card) { toast(T('الإعلان ده مش في الروم اللي مفتوحة.', 'That announcement is not in this room.')); return; }
-        card.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        card.classList.add('flash');
-        setTimeout(function () { card.classList.remove('flash'); }, 1800);
+        var annId = state.pinned.messageId;
+        /* 250 - the card may be further back than the page that is loaded: a
+           pinned card never leaves the conversation, so "View" has to reach it
+           wherever it is. Look first, then load the older page the way a pinned
+           message does, and only say it is not here when it really is not. */
+        var jumpToCard = function () {
+          var card = document.querySelector('.ann-card[data-ann="' + annId + '"]');
+          if (!card) return false;
+          card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          card.classList.add('flash');
+          setTimeout(function () { card.classList.remove('flash'); }, 1800);
+          return true;
+        };
+        if (jumpToCard()) return;
+        var notHere = function () {
+          toast(T('الإعلان ده مش في الروم اللي مفتوحة.', 'That announcement is not in this room.'));
+        };
+        state.backend.loadMessages({ limit: 200 }).then(function (page) {
+          mergeMessages(page.messages || []);
+          (page.messages || []).forEach(function (m) { state.knownIds[m.id] = true; });
+          return renderMessages({ keepScroll: true });
+        }).then(function () {
+          if (!jumpToCard()) notHere();
+        }).catch(notHere);
         return;
       }
       scrollToMessage(state.pinned.messageId);
