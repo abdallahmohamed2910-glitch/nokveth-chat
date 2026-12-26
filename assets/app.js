@@ -6512,10 +6512,6 @@
      every occurrence is replaced and nothing else in his words is touched.
      Note the shape of the row above: NK_PRAYERS is [key, Arabic, Latin], while
      the Worker's table is [key, Latin, Arabic] - the Arabic is row[1] here. */
-  var NK_PRAYER_SLOT = '[الصلاة]';
-  function nkPrayerWords(text, arabic) {
-    return String(text == null ? '' : text).split(NK_PRAYER_SLOT).join(String(arabic || ''));
-  }
 
   /* Suez, and the Egyptian General Authority's angles: the same numbers the
      source answers with when it is asked by city */
@@ -6651,97 +6647,17 @@
     }
   }
 
-  /* ---- prayer times: one request a day, kept for that day ---- */
-
-  function nkDateKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  /* 248 - THE PAGE DOES NOT FIRE THE PRAYER ANY MORE.
+     The Worker is the only place a prayer pause is started: it owns the clock,
+     the KV mark and the announcement card. The page used to run the same race
+     from its own timer with a localStorage mark, and neither side could see the
+     other, so a prayer fired twice when the owner's page was open and the pause
+     ran late. Everything that made the page fire it is gone: the tick, the
+     fired marks, the write to settings/shutters and the card it posted. What
+     stays is the read: nkShutWatch() listens to the shutter document, so a page
+     that is open when the Worker writes the pause shows it at once, and the
+     composer blocks the way it always did. */
   function nkTwo(n) { return ('0' + n).slice(-2); }
-
-  function nkPrayerTimes() {
-    var key = nkDateKey(new Date());
-    if (SHUT.times && SHUT.timesDate === key) return Promise.resolve(SHUT.times);
-    var cached = null;
-    try { cached = JSON.parse(localStorage.getItem('nokveth.prayer.' + key) || 'null'); } catch (e) {}
-    if (cached && cached.Fajr) { SHUT.times = cached; SHUT.timesDate = key; return Promise.resolve(cached); }
-    var d = new Date();
-    var day = nkTwo(d.getDate()) + '-' + nkTwo(d.getMonth() + 1) + '-' + d.getFullYear();
-    var url = 'https://api.aladhan.com/v1/timings/' + day +
-      '?latitude=' + NK_SUEZ.lat + '&longitude=' + NK_SUEZ.lon + '&method=5&timezonestring=Africa%2FCairo';
-    return fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
-      var t = (j && j.data && j.data.timings) || null;
-      if (!t || !t.Fajr) throw new Error('no times');
-      try { localStorage.setItem('nokveth.prayer.' + key, JSON.stringify(t)); } catch (e) {}
-      SHUT.times = t;
-      SHUT.timesDate = key;
-      return t;
-    });
-  }
-
-  function nkFiredKey(key) { return 'nokveth.prayer.fired.' + key; }
-  function nkFiredList(key) {
-    try { return JSON.parse(localStorage.getItem(nkFiredKey(key)) || '[]') || []; } catch (e) { return []; }
-  }
-  function nkMarkFired(key, id, list) {
-    if (list.indexOf(id) < 0) list.push(id);
-    try { localStorage.setItem(nkFiredKey(key), JSON.stringify(list)); } catch (e) {}
-  }
-
-  /* one page fires it, and that page is the owner's: a member who happens to
-     have the site open does not get to announce anything */
-  function nkPrayerTick() {
-    var p = SHUT.freeze;
-    if (!p || p.on !== true) return;
-    if (!(state.me && state.me.admin)) return;
-    var now = new Date();
-    var key = nkDateKey(now);
-    nkPrayerTimes().then(function (t) {
-      var done = nkFiredList(key);
-      var on = p.prayers || {};
-      NK_PRAYERS.forEach(function (row) {
-        if (on[row[0]] === false) return;
-        var hhmm = String(t[row[2]] || '');
-        if (!/^\d{1,2}:\d{2}/.test(hhmm)) return;
-        var bits = hhmm.split(':');
-        var at = new Date(now.getFullYear(), now.getMonth(), now.getDate(),
-          parseInt(bits[0], 10), parseInt(bits[1], 10), 0, 0);
-        var id = key + ':' + row[0];
-        if (done.indexOf(id) >= 0) return;
-        if (now.getTime() < at.getTime()) return;
-        /* a page opened long after the time does not announce a prayer that
-           has passed: it marks it and waits for the next one */
-        if (now.getTime() - at.getTime() > 15 * 60000) { nkMarkFired(key, id, done); return; }
-        nkMarkFired(key, id, done);
-        nkPrayerFire(p, row);
-      });
-    }).catch(function () {});
-  }
-
-  function nkPrayerFire(p, row) {
-    var h = nkFs();
-    if (!h) return;
-    var minutes = nkNum(p.minutes, 10);
-    var own = String(p.text || '').trim();
-    var words = own
-      ? nkPrayerWords(own, row[1])
-      : T('حان وقت صلاة ' + row[1] + '، والموقع واقف ' + minutes + ' دقايق.',
-        'It is ' + row[2] + ' time. The site pauses for ' + minutes + ' minutes.');
-    /* the exception is resolved again here: the accounts list may only have
-       arrived after he saved, and a pause that quietly forgot Roka is worse
-       than one that never had her */
-    var ex = nkExceptLookup();
-    var doc = {
-      /* freezeText is the sentence for this pause; text stays the owner's own
-         template, so [الصلاة] is still there for the next prayer instead of
-         being replaced by the name of the one that just fired */
-      freezeOn: true, freezeText: words, minutes: minutes, prayers: p.prayers || {},
-      freezeExempt: (ex.ok ? ex.uids : (p.exempt || [])),
-      freezeNames: null,
-      until: new Date(Date.now() + minutes * 60000), at: new Date()
-    };
-    nkShutWrite(doc).catch(function () {});
-    if (state.backend.sendAnnouncement) {
-      Promise.resolve(state.backend.sendAnnouncement(words, allRoomIds())).catch(function () {});
-    }
-  }
 
   /* ---- what the site is saying, in one place -----------------------------
      The pause's words while it runs, the lock's closing words while it is
@@ -6830,8 +6746,10 @@
   function nkShutStart() {
     nkShutWatch();
     if (SHUT.timer) return;
-    SHUT.timer = setInterval(function () { nkPrayerTick(); nkLockAnnounce(); nkDmAnnounceCard(); }, 20000);
-    setTimeout(function () { nkPrayerTick(); nkLockAnnounce(); nkDmAnnounceCard(); }, 4000);
+    /* 248 - the tick is gone with the prayer executor: what is left on this
+       timer is the lock's own card, which the owner sets by hand */
+    SHUT.timer = setInterval(function () { nkLockAnnounce(); nkDmAnnounceCard(); }, 20000);
+    setTimeout(function () { nkLockAnnounce(); nkDmAnnounceCard(); }, 4000);
   }
 
   /* ---- the exception, resolved by name once, stored as uids ------------
