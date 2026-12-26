@@ -8830,6 +8830,9 @@
         /* handleFile uploads and hangs the clip on the composer; the message
            goes out when the clip is up, so one press sends the note */
         done.then(function () {
+          /* the clip is on the composer now, and the composer's own send is the
+             one door that knows about whispers, replies and the room view */
+          try { sendMessage(); return; } catch (e) {}
           var btn = document.querySelector('#composer .send-btn') || document.querySelector('.send-btn');
           if (btn) { try { btn.click(); } catch (e) {} }
         }).catch(function (err) {
