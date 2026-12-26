@@ -243,7 +243,13 @@ async function postAnnouncement(c, token, id, text) {
     fields: {
       text: { stringValue: String(text || '') },
       by: { stringValue: 'Nokveth' },
-      at: { timestampValue: new Date().toISOString() }
+      at: { timestampValue: new Date().toISOString() },
+      /* 248 - the card belongs to every room, not only the public one. The
+         page reads "*" as "every room that exists when the card is drawn", the
+         same rule the pause card from the dashboard follows. Without this the
+         row carried no list at all, and the page reads a missing list as the
+         public room. */
+      rooms: { arrayValue: { values: [{ stringValue: '*' }] } }
     }
   };
   const res = await fetch(url, {
