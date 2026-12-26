@@ -12295,6 +12295,27 @@
           moreBtn.classList.remove('on');
         }
       });
+      /* A narrow phone drops the games and the theme from the header, and until
+         now there was no other way to reach them. Both live in this menu at
+         every width, and each one presses the header button it stands for, so
+         there is one implementation of each. */
+      function closeMore() {
+        sideActions.hidden = true;
+        moreBtn.setAttribute('aria-expanded', 'false');
+        moreBtn.classList.remove('on');
+        var sb = $('#sidebar'); if (sb) sb.classList.remove('open');
+        var scrim = $('#drawerScrim'); if (scrim) scrim.hidden = true;
+      }
+      var gamesMore = $('#gamesMoreBtn');
+      if (gamesMore) gamesMore.addEventListener('click', function () {
+        closeMore();
+        var b = $('#gamesBtn'); if (b) b.click();
+      });
+      var themeMore = $('#themeMoreBtn');
+      if (themeMore) themeMore.addEventListener('click', function () {
+        closeMore();
+        var b = $('#themeBtn'); if (b) b.click();
+      });
     }
 
     $('#attachBtn').addEventListener('click', function (e) {
