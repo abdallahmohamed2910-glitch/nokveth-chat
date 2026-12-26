@@ -6509,7 +6509,35 @@
      spends one of the ten document reads a write is allowed, and the message
      rules already spend most of that; two documents would spend four here and
      risk refusing ordinary sends. One document, one read, both windows. */
-  function nkShutRef() { var h = nkFs(); return h ? h.fs.doc(h.db, 'settings', 'shutters') : null; }
+  /* V62 - the document that carries the exempt uids is the owner's alone now:
+     a member could read it and, with the member list, name the people the lock
+     does not apply to. The words and the window are copied into a public
+     document every save, and that is the one everybody else reads. */
+  function nkShutRef() {
+    var h = nkFs();
+    if (!h) return null;
+    return h.fs.doc(h.db, 'settings', isOwnerAccount() ? 'shutters' : 'shuttersPublic');
+  }
+  /* the fields a member may see: the words, the window, and nothing that names
+     a person */
+  function nkShutPublic(d) {
+    var o = {};
+    ['freezeOn', 'freezeText', 'minutes', 'prayers', 'until', 'text', 'lockOn',
+      'from', 'to', 'closeText', 'openText', 'reason', 'at'].forEach(function (k) {
+      if (k in d) o[k] = d[k];
+    });
+    return o;
+  }
+  /* one save writes both: the owner's document with the uids the rules read,
+     and the public copy the room reads */
+  function nkShutWrite(doc) {
+    var h = nkFs();
+    if (!h) return Promise.reject(new Error('offline'));
+    return h.fs.setDoc(h.fs.doc(h.db, 'settings', 'shutters'), doc, { merge: true })
+      .then(function () {
+        return h.fs.setDoc(h.fs.doc(h.db, 'settings', 'shuttersPublic'), nkShutPublic(doc), { merge: true });
+      });
+  }
   function nkMs(v) {
     if (v && typeof v.toMillis === 'function') return v.toMillis();
     if (v instanceof Date) return v.getTime();
@@ -6688,7 +6716,7 @@
       freezeNames: null,
       until: new Date(Date.now() + minutes * 60000), at: new Date()
     };
-    h.fs.setDoc(nkShutRef(), doc, { merge: true }).catch(function () {});
+    nkShutWrite(doc).catch(function () {});
     if (state.backend.sendAnnouncement) {
       Promise.resolve(state.backend.sendAnnouncement(words, allRoomIds())).catch(function () {});
     }
@@ -6882,7 +6910,7 @@
       until: (SHUT.freeze && SHUT.freeze.until) || null,
       at: new Date()
     };
-    h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
+    nkShutWrite(doc).then(function () {
       sysCloseScreen();
       if (!ex.ok && d.on === true) {
         /* saved, but the exception it depends on did not resolve: say so
@@ -6994,7 +7022,7 @@
       lockNames: null,
       at: new Date()
     };
-    h.fs.setDoc(nkShutRef(), doc, { merge: true }).then(function () {
+    nkShutWrite(doc).then(function () {
       sysCloseScreen();
       if (!ex.ok && d.on === true) {
         sysPush(sysCard({
@@ -8587,7 +8615,16 @@
         : '<button type="button" class="up-cancel" id="cancelUpload" aria-label="إلغاء الرفع">' + window.NokvethI18n.t('Cancel') + '</button>');
     if (done) {
       var btn = $('#clearAttach');
-      if (btn) btn.addEventListener('click', function () { clearPendingMedia(w); });
+      if (btn) btn.addEventListener('click', function () {
+        /* V62-orphans - the file is uploaded and will never be sent: take it
+           off Cloudinary as well, or it stays there for ever with nothing
+           pointing at it */
+        var pending = state.pendingMedia;
+        if (pending && pending.publicId && state.backend && state.backend.destroyMedia) {
+          Promise.resolve(state.backend.destroyMedia(pending.publicId)).catch(function () {});
+        }
+        clearPendingMedia(w);
+      });
     } else {
       var cancel = $('#cancelUpload');
       if (cancel) cancel.addEventListener('click', function () {

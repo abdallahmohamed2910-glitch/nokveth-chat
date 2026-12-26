@@ -3199,7 +3199,7 @@
       return fetch(base + '/sign', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t },
-        body: JSON.stringify({ folder: folder || 'nokveth' })
+        body: JSON.stringify({ folder: folder || 'nokveth', publicId: true })
       }).then(function (r) {
         if (r.ok) return r.json();
         return r.json().catch(function () { return {}; }).then(function (b) {
@@ -3226,6 +3226,7 @@
       form.append('timestamp', String(sig.timestamp));
       form.append('folder', sig.folder);
       form.append('signature', sig.signature);
+      if (sig.publicId) form.append('public_id', sig.publicId);
 
       var xhr = new XMLHttpRequest();
       xhr.open('POST', 'https://api.cloudinary.com/v1_1/' + cfg.cloudName + '/auto/upload');
@@ -3263,7 +3264,8 @@
             size: file.size || 0,
             kind: kind,
             width: data.width || null,
-            height: data.height || null
+            height: data.height || null,
+            publicId: data.public_id || ''
           });
         } catch (e) { reject(new Error('Upload failed.')); }
       };
@@ -3271,6 +3273,27 @@
       xhr.send(form);
     });
     });
+  };
+
+  /* The file a send never used. The attachment goes up before the message is
+     written, so a send that fails leaves it on Cloudinary with nothing pointing
+     at it. The Worker deletes it, and only for the account it minted the id
+     for: an id it never chose has no record and is refused there. Best effort
+     by design - if this call fails the file is exactly as orphaned as it is
+     today, and nothing the person can see changes. */
+  FirebaseBackend.prototype.destroyMedia = function (publicId) {
+    var c = this.config || {};
+    var base = String((c.worker && c.worker.endpoint) || (c.push && c.push.endpoint) || '').replace(/\/+$/, '');
+    if (!base || !publicId) return Promise.resolve(false);
+    var token = this.idToken ? this.idToken() : null;
+    return Promise.resolve(token).then(function (t) {
+      if (!t) return false;
+      return fetch(base + '/destroy', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t },
+        body: JSON.stringify({ publicId: publicId })
+      }).then(function (r) { return !!(r && r.ok); }).catch(function () { return false; });
+    }).catch(function () { return false; });
   };
 
   /* ---------------- call recordings ----------------
@@ -4488,6 +4511,9 @@
     data['media.' + this.session.uid] = {
       name: this.session.name,
       muted: !!row.muted,
+      /* the recording light: the row dropped this, so media[uid].rec never
+         became true and the other side never saw that a call was recorded */
+      rec: !!row.rec,
       at: Date.now(),
       beat: Number(row.beat) || 0
     };
