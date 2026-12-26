@@ -41,19 +41,3 @@
    meant for Latin capitals: in Arabic it pulls the joined letters apart and clips
    the first word at the edge. Spacing off, wrapping on, and the line is whole. */
 .vs-modal .field label{letter-spacing:normal;text-transform:none;white-space:normal;overflow:visible;line-height:1.6}
-
-/* A mouse that stops on an emoji asks it to move. The rule above makes an
-   emoji unhittable, which is right for a finger (a tap keeps meaning what it
-   meant: the message opens, the composer takes the caret) but it also meant a
-   desktop pointer could never reach one, so the animation added for hover
-   never started. Only a device with a real hovering pointer, and only inside a
-   message bubble: a phone and the composer keep pointer-events:none.
-
-   The artwork inside it stays unhittable on purpose. A Lottie redraws itself
-   several times a second and swaps which shape sits under the cursor, so with
-   the shapes hittable a pointer resting on one emoji fired pointerover and
-   pointerout eight times a second between them, and every pointerout put the
-   animation back on its first frame: the emoji shook at frame zero and never
-   ran. With the children out of the way the pointer lands on the host, which
-   never changes, so it enters once and the animation runs to the end. */
-@media (hover:hover) and (pointer:fine){.msg-text .nkemo-anim{pointer-events:auto}.msg-text .nkemo-anim *{pointer-events:none}}
