@@ -11163,7 +11163,7 @@
     var last = { item: items[items.length - 1], idx: items.length - 1, total: items.length };
     if (!list || !sc) return last;
     var top = sc.getBoundingClientRect().top;
-    var best = null, bestD = Infinity, bestI = -1;
+    var found = [];
     for (var i = 0; i < items.length; i++) {
       var id = String(items[i].messageId || '').replace(/"/g, '');
       var el = null;
@@ -11173,11 +11173,19 @@
       } catch (e) { el = null; }
       if (!el) continue;
       var r = el.getBoundingClientRect();
-      var d = r.bottom < top ? (top - r.bottom) : (r.top > top ? (r.top - top) : 0);
-      if (d < bestD) { bestD = d; best = items[i]; bestI = i; }
+      found.push({ item: items[i], top: r.top, bottom: r.bottom });
     }
-    if (!best) return last;
-    return { item: best, idx: bestI, total: items.length };
+    if (!found.length) return last;
+    /* the conversation's own order, so the counter counts down the page and not
+       the order the pins were made in */
+    found.sort(function (a, b) { return a.top - b.top; });
+    var best = found[0], bestD = Infinity, bestI = 0;
+    for (var j = 0; j < found.length; j++) {
+      var d = found[j].bottom < top ? (top - found[j].bottom)
+            : (found[j].top > top ? (found[j].top - top) : 0);
+      if (d < bestD) { bestD = d; best = found[j]; bestI = j; }
+    }
+    return { item: best.item, idx: bestI, total: found.length };
   }
 
   function renderPinned() {
