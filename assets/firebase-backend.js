@@ -4321,6 +4321,54 @@
     });
   };
 
+  /* ---- more than one pin ------------------------------------------------
+     One document per pin, under the document the single pin used to live in.
+     The id of the document is the message's own id, so pinning the same thing
+     twice is the same write, and unpinning is a delete of that one document. */
+  FirebaseBackend.prototype.pinIdOf = function (messageId) {
+    return String(messageId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  };
+
+  FirebaseBackend.prototype.onPinItems = function (cb) {
+    var fs = this._fs;
+    var col = fs.collection(this.db, 'settings', 'pinned', 'items');
+    var unsub = fs.onSnapshot(col, function (snap) {
+      var rows = [];
+      snap.forEach(function (d) {
+        var v = d.data() || {};
+        v.id = d.id;
+        rows.push(v);
+      });
+      rows.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      try { cb(rows); } catch (e) { console.error(e); }
+    }, function (err) { console.warn('[nokveth] pins stream', err); });
+    this._unsubs.push(unsub);
+    return unsub;
+  };
+
+  FirebaseBackend.prototype.setPinItem = function (entry) {
+    var fs = this._fs;
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    var id = this.pinIdOf(entry && entry.messageId);
+    if (!id) return Promise.reject(new Error('Nothing to pin.'));
+    return fs.setDoc(fs.doc(fs.collection(this.db, 'settings', 'pinned', 'items'), id), {
+      messageId: String(entry.messageId),
+      author: String(entry.author || '').slice(0, 60),
+      by: this.session.name,
+      text: String(entry.text || '').slice(0, 240),
+      kind: String(entry.kind || 'text'),
+      at: Date.now()
+    });
+  };
+
+  FirebaseBackend.prototype.removePinItem = function (messageId) {
+    var fs = this._fs;
+    if (!this.session) return Promise.reject(new Error('You are signed out.'));
+    var id = this.pinIdOf(messageId);
+    if (!id) return Promise.resolve();
+    return fs.deleteDoc(fs.doc(fs.collection(this.db, 'settings', 'pinned', 'items'), id));
+  };
+
   FirebaseBackend.prototype.clearRoom = function () {
     var self = this;
     var fs = this._fs;

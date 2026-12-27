@@ -146,6 +146,10 @@
     seenIds: {},
     titleUnread: 0,
     pinned: null,
+    /* every pin, oldest first: the bar shows the one nearest the scroll */
+    pinnedItems: [],
+    pinShown: null,
+    pinMigrated: false,
     /* every announcement, oldest first: each one is a card in the room at
        the moment it was sent, so the list is kept and not only the last */
     announcements: [], annSig: '',
@@ -1925,6 +1929,13 @@
     if (state.backend.onPinned) {
       state.backend.onPinned(function (pin) {
         state.pinned = pin;
+        renderPinned();
+      });
+    }
+    /* the pins themselves: one document each, live */
+    if (state.backend.onPinItems) {
+      state.backend.onPinItems(function (rows) {
+        state.pinnedItems = rows || [];
         renderPinned();
       });
     }
@@ -7713,7 +7724,7 @@
              so the button appears on your own message, and on the pin itself
              so anybody can clear one */
           (state.me && (mine || state.me.admin)
-            ? '<button type="button" data-act="pin" data-id="' + esc(msg.id) + '" title="' + (state.pinned && state.pinned.messageId === msg.id ? (ar() ? 'شيل التثبيت' : 'Unpin message') : (ar() ? 'ثبّت الرسالة' : 'Pin message')) + '">' + ICON.pin + '</button>' : '') +
+            ? '<button type="button" data-act="pin" data-id="' + esc(msg.id) + '" title="' + ((state.pinnedItems || []).some(function (it) { return it.messageId === msg.id; }) ? (ar() ? 'شيل التثبيت' : 'Unpin message') : (ar() ? 'ثبّت الرسالة' : 'Pin message')) + '">' + ICON.pin + '</button>' : '') +
           /* a whisper has no words on this document: its text lives in the
              secret under it. An edit here would write the new words into the
              public row while the bubble keeps showing the private copy, so the
@@ -11126,18 +11137,61 @@
     try { localStorage.removeItem('nokveth.announce.seen'); } catch (e) {}
   }
 
+  /* the one pin the site used to have moves into the list the first time
+     anybody opens the page; the old document is left exactly where it is */
+  function migrateOldPin() {
+    if (state.pinMigrated || !state.backend.setPinItem) return;
+    if ((state.pinnedItems || []).length) return;
+    var p = state.pinned;
+    if (!p || !p.messageId) return;
+    state.pinMigrated = true;
+    state.backend.setPinItem({
+      messageId: p.messageId,
+      author: p.author,
+      text: p.text,
+      kind: p.kind || 'text'
+    }).catch(function () { state.pinMigrated = false; });
+  }
+
+  /* the pin nearest the place the person is standing: the row closest to the
+     top edge of the conversation, above it or below it, whichever is nearer */
+  function pinNearest() {
+    var items = state.pinnedItems || [];
+    if (!items.length) return null;
+    var list = $('#messageList');
+    var sc = $('#messages');
+    var last = { item: items[items.length - 1], idx: items.length - 1, total: items.length };
+    if (!list || !sc) return last;
+    var top = sc.getBoundingClientRect().top;
+    var best = null, bestD = Infinity, bestI = -1;
+    for (var i = 0; i < items.length; i++) {
+      var id = String(items[i].messageId || '').replace(/"/g, '');
+      var el = null;
+      try {
+        el = list.querySelector('[data-id="' + id + '"]') ||
+             list.querySelector('[data-id="ann-' + id + '"]');
+      } catch (e) { el = null; }
+      if (!el) continue;
+      var r = el.getBoundingClientRect();
+      var d = r.bottom < top ? (top - r.bottom) : (r.top > top ? (r.top - top) : 0);
+      if (d < bestD) { bestD = d; best = items[i]; bestI = i; }
+    }
+    if (!best) return last;
+    return { item: best, idx: bestI, total: items.length };
+  }
+
   function renderPinned() {
     var bar = $('#pinnedBar');
     if (!bar) return;
-    var pin = state.pinned;
-    var live = !!(pin && pin.messageId);
-    /* 246 - the card's own pin button reads the same state as the bar, and the
-       card is drawn before the pin changes: keep the two in step here instead
-       of re-drawing the whole conversation for one button. Without this the
-       button stayed lit after an unpin and kept saying "unpin" with nothing
-       pinned. */
+    migrateOldPin();
+    var items = state.pinnedItems || [];
+    var pick = pinNearest();
+    var live = !!(pick && pick.item && pick.item.messageId);
+    state.pinShown = live ? pick.item : null;
+    /* 246 - the card's own pin button reads the same state as the bar */
     Array.prototype.slice.call(document.querySelectorAll('.ann-pin')).forEach(function (b) {
-      var on = !!(live && pin.kind === 'announcement' && pin.messageId === b.getAttribute('data-ann'));
+      var annId = b.getAttribute('data-ann');
+      var on = items.some(function (it) { return it.kind === 'announcement' && it.messageId === annId; });
       b.classList.toggle('on', on);
       var words = on
         ? T('شيل التثبيت', 'Unpin this announcement')
@@ -11147,8 +11201,28 @@
     });
     if (!live) { bar.hidden = true; return; }
     bar.hidden = false;
-    $('#pinText').innerHTML = emojiHtml((pin.author ? pin.author + ': ' : '') + (pin.text || '[' + (pin.kind || 'message') + ']'));
+    $('#pinText').innerHTML = emojiHtml((pick.item.author ? pick.item.author + ': ' : '') + (pick.item.text || '[' + (pick.item.kind || 'message') + ']'));
+    var cnt = $('#pinCount');
+    if (cnt) {
+      cnt.hidden = pick.total < 2;
+      cnt.textContent = (pick.idx + 1) + '/' + pick.total;
+    }
     $('#pinUnpin').hidden = !(state.me && state.me.admin);
+  }
+
+  /* the bar follows the scroll: whichever pin is nearest changes with the place
+     the person is standing, and the bar redraws only when the pin it shows does */
+  var pinScrollQueued = false;
+  function pinOnScroll() {
+    if (pinScrollQueued) return;
+    pinScrollQueued = true;
+    requestAnimationFrame(function () {
+      pinScrollQueued = false;
+      var pick = pinNearest();
+      var now = pick && pick.item ? pick.item.messageId : null;
+      var shown = state.pinShown ? state.pinShown.messageId : null;
+      if (now !== shown) renderPinned();
+    });
   }
 
   /* repaint the admin panel in place when the data under it changes */
@@ -11865,12 +11939,19 @@
     $('#deleteAccountBtn').addEventListener('click', openDeleteAccount);
     attachEyes(document);
     $('#profileBtn').addEventListener('click', openProfile);
+    /* the bar follows the scroll: the nearest pin changes with the place the
+       person is standing */
+    var pinScroller = $('#messages');
+    if (pinScroller) pinScroller.addEventListener('scroll', pinOnScroll, { passive: true });
+
     $('#pinJump').addEventListener('click', function () {
-      if (!state.pinned || !state.pinned.messageId) return;
+      /* the bar shows the pin nearest the scroll, and this is the one it goes to */
+      var shownPin = state.pinShown || state.pinned;
+      if (!shownPin || !shownPin.messageId) return;
       /* 245 - an announcement pin points at a card, not at a message: the card
          is in the rooms the announcement was sent to, and nowhere else */
-      if (state.pinned.kind === 'announcement') {
-        var annId = state.pinned.messageId;
+      if (shownPin.kind === 'announcement') {
+        var annId = shownPin.messageId;
         /* 250 - the card may be further back than the page that is loaded: a
            pinned card never leaves the conversation, so "View" has to reach it
            wherever it is. Look first, then load the older page the way a pinned
@@ -11896,10 +11977,12 @@
         }).catch(notHere);
         return;
       }
-      scrollToMessage(state.pinned.messageId);
+      scrollToMessage(shownPin.messageId);
     });
     $('#pinUnpin').addEventListener('click', function () {
-      state.backend.setPinned(null).then(loadPinned).catch(function (err) { toast(esc(friendlyError(err))); });
+      var shown = state.pinShown;
+      if (!shown || !state.backend.removePinItem) return;
+      state.backend.removePinItem(shown.messageId).catch(function (err) { toast(esc(friendlyError(err))); });
     });
     /* 245 - the owner pins an announcement. One handler for the whole page: the
        card is drawn in the public room, in a room and in the owner's own chat,
@@ -11913,10 +11996,19 @@
       var annId = btn.getAttribute('data-ann');
       var ann = (state.announcements || []).filter(function (a) { return a && a.id === annId; })[0];
       if (!ann) return;
-      var already = !!(state.pinned && state.pinned.kind === 'announcement' && state.pinned.messageId === annId);
-      state.backend.setPinned(already ? null : {
-        id: ann.id, author: 'Nokveth', text: ann.text, kind: 'announcement'
-      }).then(function () { return loadPinned(); }).then(function () {
+      /* an announcement is the site speaking: pinning one is the owner's */
+      if (!(state.me && state.me.admin)) {
+        return toast(T('تثبيت الإعلانات للمالك بس.', 'Only the owner pins an announcement.'));
+      }
+      var already = (state.pinnedItems || []).some(function (it) {
+        return it.kind === 'announcement' && it.messageId === annId;
+      });
+      var job2 = already
+        ? state.backend.removePinItem(annId)
+        : state.backend.setPinItem({
+            messageId: annId, author: 'Nokveth', text: ann.text, kind: 'announcement'
+          });
+      job2.then(function () {
         toast(already
           ? T('اتشال التثبيت.', 'Unpinned.')
           : T('الإعلان اتثبت فوق، وبيبان في كل الروم.', 'The announcement is pinned above, in every room.'));
@@ -12021,15 +12113,19 @@
         openReactionPicker(actionBtn, id);
       }
         if (act === 'pin' && msg) {
-          var already = state.pinned && state.pinned.messageId === id;
-          /* one pin at a time: somebody else's has to be cleared first */
-          if (!already && state.pinned && !same(state.pinned.author, state.me.name)) {
-            return toast(T('فيه رسالة مثبتة بالفعل. شيلها الأول وبعدين ثبّت بتاعتك.', 'There is already a pinned message. Clear it first, then pin yours.'));
-          }
-          state.backend.setPinned(already ? null : msg).then(function () {
-            return loadPinned();
-          }).then(function () {
-            toast(already ? T('اتشال التثبيت.', 'Unpinned.') : T('اتثبتت فوق.', 'Pinned to the top.'));
+          /* more than one pin, and any member may pin any message: the list is
+             one document each, and this press adds or takes away its own */
+          var pinnedNow = (state.pinnedItems || []).some(function (it) { return it.messageId === id; });
+          var job = pinnedNow
+            ? state.backend.removePinItem(id)
+            : state.backend.setPinItem({
+                messageId: msg.id,
+                author: msg.author,
+                text: msg.text,
+                kind: (msg.media && msg.media.kind) || 'text'
+              });
+          job.then(function () {
+            toast(pinnedNow ? T('اتشال التثبيت.', 'Unpinned.') : T('اتثبتت فوق.', 'Pinned to the top.'));
           }).catch(function (err) { toast(esc(friendlyError(err))); });
         }
         if (act === 'edit' && msg) openEditModal(msg, 'room');
