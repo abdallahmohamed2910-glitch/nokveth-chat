@@ -108,10 +108,10 @@
      still stored one by one, so the owner can change a single one afterwards
      without touching the plan: the plan is a starting point, not a cage. */
   /* V64 - THE OPENING WEEK, the same instant the rules use
-     (2026-12-28T22:00:00Z). The page reads it only to show the right plan and
+     (2026-12-31T22:00:00Z). The page reads it only to show the right plan and
      to open the right switches; the rules are what actually decides, so a
      browser with a moved clock gains nothing but buttons that refuse. */
-  var PROMO_END = 1798495200000;
+  var PROMO_END = 1798754400000;
   var TIER_ORDER = { free: 0, pro: 1, max: 2 };
   function tierOf(raw) {
     return raw === 'pro' || raw === 'max' ? raw : 'free';

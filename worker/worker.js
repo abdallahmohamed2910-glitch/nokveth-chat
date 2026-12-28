@@ -925,8 +925,9 @@ function providerFor(env) {
    one a person sees, this one is the one a direct call meets. A feature the
    table does not mention stays open (Free), and a read that fails is not a
    refusal — the page already asked, and a rules change must not break it. */
-/* V64 - the opening week's deadline, in the server's own clock */
-const PROMO_END = 1798495200000;
+/* V64 - the opening week's deadline (now Thursday 31 December 2026, 22:00Z),
+   in the server's own clock */
+const PROMO_END = 1798754400000;
 
 async function planAllowsSummary(env, token, uid) {
   const c = cfgOf(env);
