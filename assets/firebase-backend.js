@@ -1024,8 +1024,39 @@
     /* the owner's own sign-in repairs the "is this site set up" marker */
     if (this.session.admin) this.markSetup();
     this._syncDirectory();
+    this._loadIce();
     this._ensureNameClaim();
     return this.session;
+  };
+
+  /* the relay a call needs, asked for once with the caller's own token. The
+     credentials are the Worker's, not the page's: they used to sit in
+     assets/config.js where anybody could read them. calls.js keeps a
+     reference to this same array, so pushing here is what it reads when it
+     opens a call, and a failed ask leaves the call on the STUN list it had. */
+  FirebaseBackend.prototype._loadIce = function () {
+    var cfg = (typeof window !== 'undefined') ? window.NOKVETH_CONFIG : null;
+    if (!cfg || !cfg.calls || this._iceAsked) return Promise.resolve(false);
+    this._iceAsked = true;
+    var base = String((cfg.summary && cfg.summary.endpoint) || (cfg.push && cfg.push.endpoint) || '').replace(/\/+$/, '');
+    if (!base) return Promise.resolve(false);
+    return this.idToken().then(function (token) {
+      return fetch(base + '/turn', { headers: { authorization: 'Bearer ' + token } });
+    }).then(function (res) {
+      return res && res.ok ? res.json() : null;
+    }).then(function (data) {
+      var list = (data && Array.isArray(data.iceServers)) ? data.iceServers : [];
+      if (!list.length) return false;
+      if (!Array.isArray(cfg.calls.iceServers)) cfg.calls.iceServers = [];
+      var arr = cfg.calls.iceServers;
+      list.forEach(function (one) {
+        var u = String((one && one.urls) || '');
+        if (!u) return;
+        for (var i = 0; i < arr.length; i++) if (String((arr[i] && arr[i].urls) || '') === u) return;
+        arr.push(one);
+      });
+      return true;
+    }).catch(function () { return false; });
   };
 
   /* a profile with no claim behind it is a name nobody reserved. It happens

@@ -45,7 +45,12 @@ const DEFAULTS = {
   /* the GIF tab: GIPHY's key stays here, the page only ever sees GIPHY's own
      JSON. Without it /giphy answers giphy_key_missing and the tab keeps
      telling the reader it needs a key. */
-  GIPHY_API_KEY: ''
+  GIPHY_API_KEY: '',
+  /* the relay for calls. The credentials are Worker secrets, handed to a
+     signed-in member who asks; they are not in any file the browser loads. */
+  TURN_URLS: '',
+  TURN_USER: '',
+  TURN_PASS: ''
 };
 
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -1128,6 +1133,25 @@ export default {
         const toSign = Object.keys(params).sort().map((k) => k + '=' + params[k]).join('&');
         const signature = await sha1hex(toSign + c.CLOUDINARY_API_SECRET);
         return json({ cloud: c.CLOUDINARY_CLOUD, apiKey: c.CLOUDINARY_API_KEY, timestamp, folder, signature }, 200, cors);
+      }
+
+      /* the relay credentials for a call: TURN was published in config.js, so
+         anybody reading the page had them. They live here now, and a caller
+         gets them for their own token only. A member, not merely a token: the
+         profile is read with the caller's own token, so the rules answer. */
+      if (request.method === 'GET' && route === '/turn') {
+        const token = bearer(request);
+        const who = await verifyIdToken(token, env);
+        const me = await fsGet(env, 'accounts/' + encodeURIComponent(who.uid), token);
+        if (!me) throw new HttpError(403, 'not_a_member');
+        const c = cfgOf(env);
+        const urls = String(c.TURN_URLS || '').split(',').map((u) => u.trim()).filter(Boolean);
+        if (!urls.length || !c.TURN_USER || !c.TURN_PASS) {
+          return json({ ok: true, turn: false, iceServers: [] }, 200, cors);
+        }
+        const iceServers = urls.map((u) => ({ urls: u, username: c.TURN_USER, credential: c.TURN_PASS }));
+        return json({ ok: true, turn: true, iceServers }, 200,
+          Object.assign({ 'cache-control': 'private, max-age=300' }, cors));
       }
 
       /* the GIF tab's proxy: GIPHY's key stays here and the page gets GIPHY's
