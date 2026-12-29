@@ -283,7 +283,9 @@ service cloud.firestore {
       /* V45 — a guest sits above the plans like the owner: his door is the
          guest flag, not a price, so a call and a Pro feature inside that door
          are not refused for a level he was never asked to buy. */
-      return (isOwner() || isGuest()) ? 'max' : acct(request.auth.uid).get('tier', 'free');
+      /* V64 - and everybody else is 'max' while the opening week is open,
+         because tierOf() answers that now. One place decides the level. */
+      return (isOwner() || isGuest()) ? 'max' : tierOf(request.auth.uid);
     }
     function tierAtLeast(level) {
       return myTier() == 'max'
@@ -294,6 +296,22 @@ service cloud.firestore {
     /* a thread is open to a guest only when the owner is in it */
     function guestOk(members) {
       return !isGuest() || ownerUid() in members;
+    }
+
+    /* V62 - a block is not only "you cannot send". It is also "you cannot open
+       the thread and write the line the other person reads in their sidebar",
+       which was still open: the message rule asked blocks/ and the conversation
+       door did not. One question, asked at both doors now.
+
+       One direction only, and one exists() with one get(): the conversations
+       update rule already spends most of the ten document reads a write is
+       allowed, and a four-read version of this check pushed a normal preview
+       write over the ceiling. "Am I blocked by the other person" is the only
+       direction that matters - somebody who blocked you is the one you may not
+       reach. */
+    function blockedBy(a, b) {
+      return exists(/databases/$(database)/documents/blocks/$(b))
+        && a in get(/databases/$(database)/documents/blocks/$(b)).data.get('blocked', []);
     }
 
     /* V58 - the owner chat's gate. One document per member at ownerGate/<uid>:
@@ -350,7 +368,18 @@ service cloud.firestore {
         : {};
     }
     function tierOf(uid) {
-      return acct(uid).get('tier', 'free');
+      /* V64 - THE OPENING WEEK.
+         The owner opened Pro Max to everybody for a fixed window: until
+         Thursday 31 December 2026, 23:59:59 in Cairo (2026-12-31T22:00:00Z).
+         The level is computed here, from the server's own clock, so a browser
+         with a moved clock cannot reach past it, and the window closes itself
+         when the instant passes: no job, no document, no follow-up deploy.
+         After the instant this returns exactly what it returned before - the
+         level stored on the account - so everybody who joined during the week
+         is free again with nothing written anywhere. */
+      return request.time.toMillis() < 1798754400000
+        ? 'max'
+        : acct(uid).get('tier', 'free');
     }
     /* has the owner saved a table with keys in it yet? Before that, every
        rule below answers exactly what it answered before V46, so publishing
@@ -971,6 +1000,8 @@ service cloud.firestore {
              not need the message to name anybody */
           && request.auth.uid == parent().uid
           && parent().get('whisper', false) == true
+          /* V62 - the same block, on the door that carries words to one person */
+          && !blockedBy(request.auth.uid, toUid)
           && exists(/databases/$(database)/documents/accounts/$(toUid))
           && request.resource.data.keys().hasOnly(['text', 'media', 'from', 'fromName', 'to', 'at'])
           /* V3 — the words are held to the same limits as a message, and the
@@ -1051,6 +1082,8 @@ service cloud.firestore {
              'lastAt', 'lastText', 'lastAuthor', 'unread', 'reads'])
         && request.resource.data.members is list
         && request.resource.data.members.size() == 2
+        /* V62 - a person who blocked you does not get a thread opened on them */
+        && !blockedBy(request.auth.uid, request.resource.data.members[1])
         /* V58 - the chat with the owner is its own door. It is a Free feature
            in the plans table, so it cannot sit behind the private-chat
            permission a Pro plan carries: every member may open it. */
@@ -1075,11 +1108,18 @@ service cloud.firestore {
       allow update: if signedIn()
         && request.auth.uid in resource.data.members
         && guestOk(resource.data.members)
+        /* V62 - the same block, on the door that writes the preview line */
+        && (resource.data.members.size() < 2 || !blockedBy(request.auth.uid, otherUid()))
         && request.resource.data.members == resource.data.members
-        && request.resource.data.get('names', []) == resource.data.get('names', [])
+        && request.resource.data.get('names', []) == request.resource.data.get('names', [])
         && request.resource.data.get('createdAt', 0) == resource.data.get('createdAt', 0)
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['lastAt', 'lastText', 'lastAuthor', 'unread', 'reads'])
+        /* V62 - the sidebar sorts by lastAt, and it was unbounded: one write
+           put a thread at the top of the other person's list until the year
+           2100. Ten minutes of slack absorbs a device whose clock is wrong;
+           anything further is a pin nobody sent. */
+        && request.resource.data.get('lastAt', 0) <= request.time.toMillis() + 600000
         /* V15 — the sidebar preview is written by whoever sent the last
            message, so its name can only ever be the writer's own. Before this,
            one side could put the other person's name (the owner's included) on
@@ -1097,7 +1137,12 @@ service cloud.firestore {
             || (request.resource.data.get('unread', {}).diff(resource.data.get('unread', {}))
                   .affectedKeys().hasOnly([otherUid()])
                 && request.resource.data.get('unread', {}).get(otherUid(), 0)
-                     == resource.data.get('unread', {}).get(otherUid(), 0) + 1))
+                     == resource.data.get('unread', {}).get(otherUid(), 0) + 1
+                /* V62 - a counter may only move with a preview in the same
+                   write, which is what a real send does. Before this a member
+                   could raise the other side's badge one at a time with no
+                   message behind it. */
+                && request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastAt'])))
         // a read mark can only ever be written for yourself, so neither side
         // can fake the other's "seen"
         && request.resource.data.get('reads', {}).diff(resource.data.get('reads', {}))
@@ -1959,7 +2004,8 @@ service cloud.firestore {
          owner alone. A settings document added later needs a line here. */
       allow get: if docId == 'setup'
         || (member() && (docId in ['greeting', 'plans', 'welcome', 'moderation',
-             'shutters', 'ownerIntro', 'pinned']
+             'shuttersPublic', 'ownerIntro', 'pinned']
+            || (docId == 'shutters' && isOwner())
             || (docId == 'admin' && isOwner())));
       allow list: if isOwner();
       allow write: if isOwner()
@@ -2001,6 +2047,33 @@ service cloud.firestore {
       allow delete: if member() && docId == 'pinned'
         && resource.data.get('author', '') == myName();
     }
+
+      /* ---- more than one pin ----------------------------------------------
+         One document per pin, under the document the single pin used to live
+         in. Any member may pin or unpin any message: that is the feature he
+         asked for. An announcement is the site speaking, so pinning or
+         unpinning one stays with the owner. `by` is the member who pinned it,
+         `author` is who wrote the message, and a message pin has to point at a
+         message that is really there. */
+      match /settings/pinned/items/{pinId} {
+        allow get, list: if member();
+        allow create, update: if member()
+          && request.resource.data.keys().hasOnly(['messageId', 'author', 'by', 'text', 'kind', 'at'])
+          && request.resource.data.messageId is string
+          && request.resource.data.messageId.size() <= 200
+          && request.resource.data.author is string
+          && request.resource.data.author.size() <= 60
+          && request.resource.data.by == myName()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 240
+          && request.resource.data.kind is string
+          && request.resource.data.at is number
+          && (request.resource.data.kind == 'announcement'
+                ? isOwner()
+                : exists(/databases/$(database)/documents/messages/$(request.resource.data.messageId)));
+        allow delete: if member()
+          && (resource.data.get('kind', '') == 'announcement' ? isOwner() : true);
+      }
 
     // ---- user rooms (Pro) --------------------------------------------------
     // A room is a small private group with a Supervisor of its own: the person
@@ -2058,7 +2131,9 @@ service cloud.firestore {
       function valid() {
         return validNew();
       }
-      allow read: if member();
+      /* V62 - the read is the room's read, not every member's: a private
+         room's "what is playing" was readable by anybody signed in. */
+      allow read: if allowedHere();
       allow create, update: if allowedHere() && valid();
       allow delete: if allowedHere();
     }
@@ -2431,6 +2506,9 @@ service cloud.firestore {
         && request.resource.data.convId == convId
         && request.resource.data.toUid in conv().members
         && request.resource.data.toUid != request.auth.uid
+        /* V62 - scheduling is sending later: a blocked person cannot queue the
+           words the immediate door refuses */
+        && !blockedBy(request.auth.uid, request.resource.data.toUid)
         && request.resource.data.at is int
         && request.resource.data.at > request.time.toMillis() + 20000
         && request.resource.data.at < request.time.toMillis() + 604800000;
@@ -2449,6 +2527,7 @@ service cloud.firestore {
         allow create: if signedIn()
           && docId == 'main'
           && request.auth.uid == parentD().fromUid
+          && !blockedBy(request.auth.uid, parentD().toUid)
           && request.resource.data.keys().hasOnly(['text', 'media', 'replyTo', 'toUid'])
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 20000
