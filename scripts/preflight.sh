@@ -24,6 +24,17 @@ done
 grep -q "nokveth-shell-v${build}" sw.js || die "sw.js is missing nokveth-shell-v${build}"
 grep -q "var s=\"${build}\"" assets/later.js || die "later.js is missing var s=\"${build}\""
 
+# a file can keep its size and still be empty inside: a snapshot restore left
+# assets/firebase-backend.js as 238,415 bytes of NUL in build 290 and shipped.
+for f in $(git ls-files 'assets/*.js' 'worker/*.js' '*.html' 'sw.js'); do
+  [ -f "$f" ] || continue
+  nul=$(tr -d '\000' < "$f" | wc -c)
+  raw=$(wc -c < "$f")
+  if [ "$raw" -gt 1000 ] && [ "$nul" -lt $((raw / 2)) ]; then
+    die "$f is mostly NUL bytes ($raw bytes, only $nul readable) - the file is empty inside"
+  fi
+done
+
 for f in $(git diff --name-only HEAD~1 -- . 2>/dev/null); do
   [ -f "$f" ] || continue
   now=$(wc -c < "$f")
