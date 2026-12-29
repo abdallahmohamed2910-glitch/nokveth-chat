@@ -8629,6 +8629,9 @@
          a burning message never draw one, and their words were lost the same
          way */
       putBack(input, text);
+      /* a send that failed leaves the words in the box and the keyboard where
+         the person left it */
+      try { input.focus({ preventScroll: true }); } catch (e) {}
       notSent = true;
       if (localMsg) pendingDrop(localMsg);
       toast(esc(friendlyError(err) || T('مش قادر أبعت ده.', 'Could not send that. Try again.')));
@@ -8653,7 +8656,9 @@
       clearPendingMedia();
       scrollToBottom();
       if (window.NokvethSound) window.NokvethSound.send();
-      input.focus();
+      /* preventScroll: the caret comes back without the page jumping, and
+         without a scroll that a phone reads as "the field is gone" */
+      try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
     }).catch(function (err) {
       toast(esc(friendlyError(err) || T('مش قادر أبعت.', 'Could not send.')));
     }).then(function () {
@@ -12387,6 +12392,17 @@
     document.addEventListener('visibilitychange', refreshOnReturn);
     window.addEventListener('focus', refreshOnReturn);
     $('#loadOlderBtn').addEventListener('click', loadOlder);
+
+    /* The send button must never take the focus. On Android a tapped button is
+       focused, which blurs the composer and closes the keyboard; the focus()
+       the send calls when it lands is then too late - the browser only lets a
+       user gesture bring a keyboard back - and the box had to be tapped again
+       after every message. Refusing the button's default press keeps the
+       keyboard where it is, and the click that sends still fires. */
+    var sendButton = $('#sendBtn');
+    if (sendButton) {
+      sendButton.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+    }
 
     $('#replyCancel').addEventListener('click', clearReply);
 
