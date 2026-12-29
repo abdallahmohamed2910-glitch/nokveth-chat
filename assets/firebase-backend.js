@@ -2251,6 +2251,26 @@
 
   /* One entry, one test. The return value is the entry as the owner wrote it,
      for a message that needs one, or an empty string. */
+  /* The marks of a word written to get past the filter: a letter held down,
+     a separator dropped between two letters, a hidden character, or Latin
+     letters and digits sitting inside an Arabic word. Only a message carrying
+     one of these is worth a second look from the model. */
+  var EVASION_MARKS = [
+    /([\u0621-\u064A])\1{2,}/,
+    /[\u0621-\u064A][.\-_*~\u00B7+,;:!?\/\\|"'`()\[\]{}<>=#$%^&@\u060C\u061B\u061F]+[\u0621-\u064A]/,
+    /[\u200B-\u200F\u2060\uFEFF\u0640]/,
+    /[\u0621-\u064A][A-Za-z0-9]|[A-Za-z0-9][\u0621-\u064A]/
+  ];
+
+  function evasionMarked(text) {
+    var s = String(text == null ? '' : text);
+    if (!s) return false;
+    for (var i = 0; i < EVASION_MARKS.length; i++) {
+      if (EVASION_MARKS[i].test(s)) return true;
+    }
+    return false;
+  }
+
   function forbiddenEntry(text, list) {
     var body = foldForbidden(text);
     if (!body) return '';
@@ -2409,11 +2429,72 @@
     var t = target || null;
     return this.getModeration().then(function (mod) {
       var hit = forbiddenEntry(body, mod.blockedWords);
-      if (!hit) return null;
+      /* the exact filter said nothing: a message written to get past it gets
+         one question to the model, and nothing else does */
+      if (!hit) return self._secondLook(body, t);
       self._logRefusal(hit, body, t);
       if (t && t.kind === 'room2') self._postRefusal(t.roomId);
       else if (t && t.kind === 'room') self._postRefusal('');
       return forbiddenError();
+    }).catch(function () { return null; });
+  };
+
+  /* One message, one question, and only in the public room: a whisper, a
+     private thread, a burning message and a user's own room never leave the
+     page for a model. It fails open in every direction - no endpoint, no key,
+     a slow answer, a refused call - because a filter that stops a message
+     because the network was down is worse than one that misses a word.
+     BLOCK refuses the message the way the exact filter does; UNSURE lets it
+     through and tells the owner, who is the only one who can judge. */
+  FirebaseBackend.prototype._secondLook = function (body, target) {
+    var self = this;
+    if (!target || target.kind !== 'room') return Promise.resolve(null);
+    if (!evasionMarked(body)) return Promise.resolve(null);
+    var cfg = this.config || {};
+    var endpoint = String((cfg.push && cfg.push.endpoint) || '').replace(/\/+$/, '');
+    if (!endpoint) return Promise.resolve(null);
+    var text = String(body).slice(0, 1000);
+    /* the same words are never asked about twice in one session */
+    if (!this._looked) this._looked = {};
+    if (this._looked[text]) return Promise.resolve(null);
+    var keys = Object.keys(this._looked);
+    if (keys.length > 80) this._looked = {};
+    this._looked[text] = true;
+    return this.idToken().then(function (token) {
+      var opts = {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+        body: JSON.stringify({ text: text })
+      };
+      var ctl = null;
+      var timer = 0;
+      try {
+        if (typeof AbortController === 'function') {
+          ctl = new AbortController();
+          opts.signal = ctl.signal;
+          timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 3000);
+        }
+      } catch (e) {}
+      return fetch(endpoint + '/moderate', opts).then(function (res) {
+        if (timer) clearTimeout(timer);
+        if (!res.ok) return { verdict: 'ALLOW' };
+        return res.json().catch(function () { return { verdict: 'ALLOW' }; });
+      }, function () {
+        if (timer) clearTimeout(timer);
+        return { verdict: 'ALLOW' };
+      });
+    }).then(function (data) {
+      var verdict = String((data && data.verdict) || 'ALLOW').toUpperCase();
+      if (verdict === 'BLOCK') {
+        self._logRefusal('AI', body, target);
+        self._postRefusal('');
+        return forbiddenError();
+      }
+      if (verdict === 'UNSURE') {
+        /* the message goes through, and the owner's own log is the notice */
+        self._logRefusal('AI:UNSURE', body, target);
+      }
+      return null;
     }).catch(function () { return null; });
   };
 

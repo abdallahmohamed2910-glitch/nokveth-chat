@@ -797,6 +797,16 @@ function buildSummaryPrompt(lines, opts) {
  * burning messages, no deleted ones - and it answers with message numbers and
  * a reason, so the page can show which ones it picked and why.
  */
+/* the second look: one question about one message, only when the page's own
+   filter saw a word written to get past it. The list lives in
+   settings/moderation and is read here with the caller's own token, so the
+   worker holds no copy of it. */
+const MOD = {
+  MAX_TEXT: 1000,        /* characters of one message handed to the model */
+  LIMIT: 120,            /* checks per account per hour */
+  WINDOW: 3600000
+};
+
 const ASK = {
   MAX_MESSAGES: 300,     /* as far back as one question reads */
   PER_MESSAGE: 300,      /* characters kept from one message */
@@ -805,6 +815,44 @@ const ASK = {
   LIMIT: 30,             /* questions per account per hour */
   WINDOW: 3600000
 };
+
+async function underModerateLimit(env, uid) {
+  const bucket = 'mod:' + uid + ':' + Math.floor(Date.now() / MOD.WINDOW);
+  const raw = await env.SUBS.get(bucket);
+  const used = parseInt(raw || '0', 10) || 0;
+  if (used >= MOD.LIMIT) return false;
+  await env.SUBS.put(bucket, String(used + 1), { expirationTtl: MOD.WINDOW / 1000 * 2 });
+  return true;
+}
+
+/* The instruction is the same every time, so the list rides in the system
+   instruction and never in the message: one question about one message costs
+   the message and nothing else. */
+function moderationSystem(list) {
+  return [
+    'You are the second look at one message in an Arabic chat room.',
+    'A first, exact filter has already run and let this message through, and',
+    'the message shows a sign of being written to get past it.',
+    'The list below holds the words and symbols this room does not allow.',
+    '',
+    list,
+    '',
+    'Answer with exactly one word and nothing else:',
+    'BLOCK  - the message clearly carries an entry from the list, including when',
+    '         it is drawn out with repeated letters, split by dots, spaces or',
+    '         symbols, written with diacritics, or spelled in Latin letters.',
+    'ALLOW  - it carries none of them.',
+    'UNSURE - it is close enough that a person should look at it.',
+    'Never explain. Never add punctuation. One word.'
+  ].join('\n');
+}
+
+function parseVerdict(raw) {
+  const word = String(raw || '').trim().toUpperCase();
+  if (word.indexOf('BLOCK') === 0) return 'BLOCK';
+  if (word.indexOf('ALLOW') === 0) return 'ALLOW';
+  return 'UNSURE';
+}
 
 async function underAskLimit(env, uid) {
   const bucket = 'ask:' + uid + ':' + Math.floor(Date.now() / ASK.WINDOW);
@@ -1182,6 +1230,26 @@ export default {
           return { id: l.id, at: l.at, who: l.who, text: l.text, why: p.why };
         }).filter(Boolean);
         return json({ ok: true, count: matches.length, matches, from: since, to: Date.now(), model: provider.model(env) }, 200, cors);
+      }
+
+      if (request.method === 'POST' && route === '/moderate') {
+        const who = await verifyIdToken(bearer(request), env);
+        const provider = providerFor(env);
+        /* no key, no second look: the page's own filter is the one that runs */
+        if (!provider.key(env)) return json({ verdict: 'UNSURE', why: 'no_key' }, 200, cors);
+        const body = await readJson(request);
+        const text = String(body.text || '').slice(0, MOD.MAX_TEXT);
+        if (!text.trim()) return json({ verdict: 'ALLOW' }, 200, cors);
+        if (!(await underModerateLimit(env, who.uid))) return json({ verdict: 'UNSURE', why: 'too_many' }, 200, cors);
+        let words = [];
+        try {
+          const mod = await fsGet(env, 'settings/moderation', bearer(request));
+          words = (mod && mod.data && Array.isArray(mod.data.blockedWords)) ? mod.data.blockedWords : [];
+        } catch (e) { words = []; }
+        const list = words.filter((w) => typeof w === 'string' && w.trim()).join('\n');
+        if (!list) return json({ verdict: 'ALLOW', why: 'empty_list' }, 200, cors);
+        const raw = await provider.ask(env, { system: moderationSystem(list), user: text });
+        return json({ verdict: parseVerdict(raw), model: provider.model(env) }, 200, cors);
       }
 
       return json({ error: 'not_found' }, 404, cors);
