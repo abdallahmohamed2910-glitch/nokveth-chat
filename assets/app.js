@@ -7943,6 +7943,10 @@
       var fresh = list.filter(function (m) { return !state.knownIds[m.id]; });
       state.hasMore = !!page.hasMore;
       fresh.forEach(function (m) { state.knownIds[m.id] = true; });
+      /* a page that brought nothing new needs no redraw, and a redraw is the
+         one thing that can move a person who is standing where they chose to
+         stand - which is how a probe used to undo the jump it was called from */
+      if (!fresh.length) return { added: 0, more: state.hasMore };
       mergeMessages(list);
       return renderMessages({ keepScroll: true }).then(function () {
         return { added: fresh.length, more: state.hasMore };
@@ -7992,7 +7996,17 @@
       state.atBottom = false;
       state.unread = 0;
       hideJump();
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      /* the box is scrolled by hand, not by scrollIntoView: one assignment
+         lands where it says, while a smooth scroll races every redraw that
+         arrives while it is still moving */
+      var box = $('#messages');
+      if (box) {
+        var where = el.getBoundingClientRect().top - box.getBoundingClientRect().top
+          + box.scrollTop - (box.clientHeight - el.offsetHeight) / 2;
+        box.scrollTop = Math.max(0, where);
+      } else {
+        el.scrollIntoView({ block: 'center' });
+      }
       el.classList.add('flash');
       setTimeout(function () { el.classList.remove('flash'); }, 1800);
     };
