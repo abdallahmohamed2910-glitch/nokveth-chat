@@ -246,11 +246,15 @@
       return '<span class="avatar" style="background:rgba(225,29,46,.18);border-color:rgba(225,29,46,.42);color:#e11d2e">' +
         esc(initials(name)) + '</span>';
     }
-    var PALETTE = [0, 14, 330, 285, 205, 168, 38];
-    var seed = 0;
-    for (var i = 0; i < name.length; i++) seed = (seed * 31 + name.charCodeAt(i)) % 9973;
-    var hue = PALETTE[seed % PALETTE.length];
-    return '<span class="avatar" style="background:hsl(' + hue + ' 55% 45% / .18);border-color:hsl(' + hue + ' 55% 50% / .42);color:hsl(' + hue + ' 65% 55%)">' + esc(initials(name)) + '</span>';
+    /* the box wears the colour the name is drawn in: one answer feeds both, so
+       a member who picked blue gets a blue initial on a blue-tinted square.
+       The letter keeps the hue and sits in a lightness band that clears the
+       tint, so a dark navy never turns into a smudge on the black theme */
+    var hsl = colourHsl(colourHexFor(name));
+    if (!hsl) return '<span class="avatar">' + esc(initials(name)) + '</span>';
+    var ink = Math.min(68, Math.max(60, hsl.l));
+    var tint = hsl.h + ' ' + hsl.s + '% ' + hsl.l + '%';
+    return '<span class="avatar" style="background:hsl(' + tint + ' / .18);border-color:hsl(' + tint + ' / .45);color:hsl(' + hsl.h + ' ' + hsl.s + '% ' + ink + '%)">' + esc(initials(name)) + '</span>';
   }
   function same(a, b) { return String(a || '').toLowerCase() === String(b || '').toLowerCase(); }
 
@@ -2150,7 +2154,11 @@
     var shown = others.slice(0, 5);
     faces.innerHTML = shown.map(function (name) {
       var acct = state.accounts.filter(function (x) { return same(x.name, name); })[0] || {};
-      return '<span class="pf" title="' + esc(name) + '" aria-hidden="true">' + esc(initials(name)) + '</span>';
+      /* the little face on the presence bar wears the same colour */
+      var pfHsl = colourHsl(colourHexFor(name));
+      var pfInk = pfHsl ? Math.min(68, Math.max(60, pfHsl.l)) : 60;
+      var pfTint = pfHsl ? 'background:hsl(' + pfHsl.h + ' ' + pfHsl.s + '% ' + pfHsl.l + '% / .22);color:hsl(' + pfHsl.h + ' ' + pfHsl.s + '% ' + pfInk + '%)' : '';
+      return '<span class="pf" title="' + esc(name) + '"' + (pfTint ? ' style="' + pfTint + '"' : '') + ' aria-hidden="true">' + esc(initials(name)) + '</span>';
     }).join('') + (others.length > 5
       ? '<span class="pf more" aria-hidden="true">+' + (others.length - 5) + '</span>' : '');
     var names = others.slice(0, 2).join(', ');
@@ -3313,6 +3321,39 @@
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
   }
 
+  /* the colour a name is drawn in: the account's own pick, the owner's red, or
+     the palette slot the name hashes to. One function answers for the name and
+     for the box beside it, so the two can never disagree. */
+  function colourHexFor(name) {
+    var hex = colourOf(name);
+    if (hex) return hex;
+    var list = (state.backend && state.backend.colours) || ['#64748b'];
+    var str = String(name || '');
+    var sum = 0;
+    for (var i = 0; i < str.length; i++) sum = (sum * 31 + str.charCodeAt(i)) % 99991;
+    return list[sum % list.length] || '#64748b';
+  }
+
+  /* a hex colour as hue/saturation/lightness, the shape the avatar needs to
+     tint its background and lift the letter clear of that tint */
+  function colourHsl(hex) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    var n = parseInt(h, 16);
+    var r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var l = (max + min) / 2, d = max - min, sat = 0, hue = 0;
+    if (d) {
+      sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) hue = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) hue = (b - r) / d + 2;
+      else hue = (r - g) / d + 4;
+      hue *= 60;
+    }
+    return { h: Math.round(hue), s: Math.round(sat * 100), l: Math.round(l * 100) };
+  }
+
   /* the colour an account picked; the owner is always red */
   function colourOf(name) {
     var found = state.accounts.filter(function (a) { return same(a.name, name); })[0];
@@ -3330,13 +3371,7 @@
       var red = '#e11d2e';
       return '--mc:' + red + ';--mcs:' + hexToRgba(red, 0.15) + ';--mcl:' + hexToRgba(red, 0.5);
     }
-    var hex = colourOf(name);
-    if (!hex) {
-      var list = (state.backend && state.backend.colours) || ['#64748b'];
-      var sum = 0;
-      for (var i = 0; i < name.length; i++) sum = (sum * 31 + name.charCodeAt(i)) % 99991;
-      hex = list[sum % list.length];
-    }
+    var hex = colourHexFor(name);
     return '--mc:' + hex + ';--mcs:' + hexToRgba(hex, 0.15) + ';--mcl:' + hexToRgba(hex, 0.5);
   }
 
