@@ -29,6 +29,12 @@ os.replace(tmp, path)                        # then move it into place
 
 ## Before a push
 
+Run `bash scripts/check-committed.sh <build>` as well, **after the commit and before
+the push**. It reads the three marker files out of `HEAD`, not off the disk: a file
+whose size did not change (286 to 287 is the same length) can be skipped by git's
+stat cache and left behind in the commit. Build 287 went out once without its
+markers exactly that way.
+
 Run `bash scripts/preflight.sh <build>`. It refuses on:
 
 - `assets/app.css` smaller than 200,000 bytes, or with fewer than 2,000 rule
