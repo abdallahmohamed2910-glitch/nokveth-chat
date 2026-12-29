@@ -2227,6 +2227,11 @@
 
   function foldForbidden(s) {
     var out = String(s == null ? '' : s).toLowerCase().replace(FORBIDDEN_MARKS, '');
+    /* a letter held down is still the same word: «احااا» is «احا» written to
+       get past a filter that compares letter for letter, and it did. One run of
+       the same letter becomes one letter, on both sides of the comparison, so
+       the entry «احا» and the message «احااا» meet. */
+    out = out.replace(/([\u0621-\u064A])\1+/g, '$1');
     out = out.replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
       .replace(/\u0649/g, '\u064A')
       .replace(/\u0629/g, '\u0647')
