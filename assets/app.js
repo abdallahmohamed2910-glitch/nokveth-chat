@@ -317,7 +317,17 @@
     { id: 'sand',     base: 'dark',  name: 'Desert sand',  ar: 'صحراء',         free: false },
     { id: 'carbon',   base: 'dark',  name: 'Carbon',       ar: 'كربون',         free: false },
     { id: 'terminal', base: 'dark',  name: 'Terminal',     ar: 'تيرمنال',       free: false },
-    { id: 'paper',    base: 'light', name: 'Paper',        ar: 'ورقي',          free: false }
+    { id: 'paper',    base: 'light', name: 'Paper',        ar: 'ورقي',          free: false },
+    { id: 'sky',      base: 'light', name: 'Sky',          ar: 'سما',           free: false },
+    { id: 'rain',     base: 'dark',  name: 'Rain',         ar: 'مطر',           free: false },
+    { id: 'sea',      base: 'dark',  name: 'Sea',          ar: 'بحر',           free: false },
+    { id: 'city',     base: 'dark',  name: 'Night city',   ar: 'مدينة بالليل',  free: false },
+    { id: 'stars',    base: 'dark',  name: 'Stars',        ar: 'نجوم',          free: false },
+    { id: 'marble',   base: 'light', name: 'Marble',       ar: 'رخام',          free: false },
+    { id: 'smoke',    base: 'dark',  name: 'Smoke',        ar: 'دخان',          free: false },
+    { id: 'geo',      base: 'dark',  name: 'Geometry',     ar: 'هندسي',         free: false },
+    { id: 'bold',     base: 'dark',  name: 'Bold',         ar: 'جريء',          free: false },
+    { id: 'candy',    base: 'dark',  name: 'Candy',        ar: 'صارخ',          free: false }
   ];
   function themeById(id) {
     for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return THEMES[i];
