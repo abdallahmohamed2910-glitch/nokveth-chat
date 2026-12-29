@@ -10,10 +10,15 @@
  *
  * What it touches, and nothing else:
  *   settings/shutters                 read, then written with five fields
- *   announcements/<date>-<prayer>     created once per prayer per day
+ *   announcements/<date>-<prayer>     created once per prayer per day, and
+ *                                     removed once the day it belongs to has
+ *                                     ended (the night's sweep below)
  * The service account behind it is not subject to the security rules, so the
- * narrowness is the safety: two paths, no listing, no deletes, no other
- * collection ever.
+ * narrowness is the safety: this collection and that one document, and no
+ * other collection ever. The sweep reads the announcements list and deletes
+ * only a document whose id is a date and a prayer name: the welcome card and
+ * every announcement a person wrote carry neither, so they are never in it,
+ * and a card for today is never in it either.
  *
  * Bindings (Settings -> Variables and Secrets):
  *   KV namespace  PRAYER_KV            required: the day's times and the marks
@@ -304,6 +309,48 @@ async function postAnnouncement(c, token, id, text) {
   return 'posted';
 }
 
+/* ---------------- the night's sweep ---------------- */
+
+/* The room keeps today's cards and loses the ones for the days before it. A
+   card is only ever a document named <yyyy-mm-dd>-<prayer>; anything else in
+   the collection - the welcome card, a word from the owner - is counted and
+   left exactly where it is. The pause is not touched at all: a pause still
+   running when midnight passes keeps running, because the sweep writes
+   nothing but the cards. */
+const CARD_NAMES = PRAYERS.map((p) => p[0]);
+
+function cardDay(id) {
+  const s = String(id || '');
+  if (s.length < 12) return null;
+  const day = s.slice(0, 10);
+  if (day.charAt(4) !== '-' || day.charAt(7) !== '-') return null;
+  if (CARD_NAMES.indexOf(s.slice(11)) < 0) return null;
+  return day;
+}
+
+async function sweepCards(c, token, today, dry) {
+  const out = { swept: 0, kept: 0, ids: [] };
+  const url = 'https://firestore.googleapis.com/v1/projects/' + c.project +
+    '/databases/(default)/documents/announcements?pageSize=300&mask.fieldPaths=by';
+  const res = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
+  if (!res.ok) throw new Error('list_' + res.status);
+  const body = await res.json();
+  for (const d of body.documents || []) {
+    const id = String(d.name || '').split('/').pop();
+    const day = cardDay(id);
+    /* not a prayer card, or the card for the day that is starting: left */
+    if (!day || day >= today) { out.kept++; continue; }
+    if (dry) { out.swept++; out.ids.push(id); continue; }
+    const del = await fetch(docUrl(c, 'announcements/' + encodeURIComponent(id)), {
+      method: 'DELETE',
+      headers: { authorization: 'Bearer ' + token }
+    });
+    /* 404 is the sweep having already run: a card that is gone is done */
+    if (del.ok || del.status === 404) { out.swept++; out.ids.push(id); }
+  }
+  return out;
+}
+
 /* ---------------- the day's times ---------------- */
 
 async function timesFor(env, date) {
@@ -342,6 +389,28 @@ async function runOnce(env, opts) {
   if (cred.error) {
     summary.error = cred.error;
     return summary;
+  }
+
+  /* the night's sweep comes before the pause is looked at, because the cards
+     of the day that ended come off the room whether or not the pause is on.
+     One mark a day in KV keeps it to one sweep; without KV it falls back to
+     the first minutes after midnight, and a second run finds nothing to do. */
+  if (!dry) {
+    try {
+      const mark = 'swept:' + here.date;
+      const done = env.PRAYER_KV ? await env.PRAYER_KV.get(mark) : null;
+      const due = done ? false : (env.PRAYER_KV ? true : here.minutes < 6);
+      if (due) {
+        const sweep = await sweepCards(c, cred.token, here.date, false);
+        if (env.PRAYER_KV) {
+          await env.PRAYER_KV.put(mark, String(sweep.swept), { expirationTtl: 60 * 60 * 48 });
+        }
+        summary.did.push('swept:' + sweep.swept + ' kept:' + sweep.kept);
+      }
+    } catch (e) {
+      /* a failed sweep is not a failed pause: say it and carry on */
+      summary.did.push('sweep_failed:' + String((e && e.message) || e));
+    }
   }
 
   let shutters;

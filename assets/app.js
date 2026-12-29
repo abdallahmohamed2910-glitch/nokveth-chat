@@ -5123,7 +5123,11 @@
        life, and a card posted before the first message belongs in it - the
        card used to vanish the moment that first message arrived, and come
        back when the message was deleted. */
-    var floor = (messages && messages.length >= PAGE) ? (messages[0].createdAt || 0) : 0;
+    /* only when there is really history above it: a full page is not proof of
+       that, and treating it as proof hid a card sent before the room's own
+       first message - the pinned welcome card was in the room, drawn nowhere,
+       and "View" could never reach it */
+    var floor = (messages && messages.length >= PAGE && state.hasMore) ? (messages[0].createdAt || 0) : 0;
     var here = roomId || PUBLIC_ROOM;
     return list.filter(function (a) {
       if (!a || !a.id || !a.text) return false;
@@ -7928,44 +7932,87 @@
     }).catch(function () { return null; });
   }
 
-  function loadOlder() {
-    if (state.olderBusy || !state.hasMore || !state.messages.length) return;
+  /* One page further back, and the answer to whether there is more above it.
+     The button, the scroll and "View" all page through here, so the room is
+     never stuck at a boundary it does not know it is standing on. */
+  function olderPage() {
+    if (!state.messages.length) return Promise.resolve({ added: 0, more: false });
+    var before = state.messages[0].id;
+    return state.backend.loadMessages({ limit: PAGE, beforeId: before }).then(function (page) {
+      var list = page.messages || [];
+      var fresh = list.filter(function (m) { return !state.knownIds[m.id]; });
+      state.hasMore = !!page.hasMore;
+      fresh.forEach(function (m) { state.knownIds[m.id] = true; });
+      mergeMessages(list);
+      return renderMessages({ keepScroll: true }).then(function () {
+        return { added: fresh.length, more: state.hasMore };
+      });
+    });
+  }
+
+  function loadOlder(force) {
+    if (state.olderBusy || !state.messages.length) return Promise.resolve(false);
+    if (!state.hasMore) {
+      /* the flag can be wrong - a page that came back short, a stream that
+         painted before the first read - and a room stuck at a boundary nobody
+         can see is a room nobody can reach the start of. A probe costs one
+         query, only runs from the top of the room, and never twice in five
+         seconds, so a room that really has nothing above it is not asked
+         again and again. */
+      if (!force) return Promise.resolve(false);
+      if (Date.now() - (state.olderProbeAt || 0) < 5000) return Promise.resolve(false);
+      state.olderProbeAt = Date.now();
+    }
     state.olderBusy = true;
     $('#loadOlderBtn').textContent = T('بيحمّل…', 'Loading…');
-    state.backend.loadMessages({ limit: PAGE, beforeId: state.messages[0].id }).then(function (page) {
-      var older = (page.messages || []).filter(function (m) { return !state.knownIds[m.id]; });
-      state.hasMore = !!page.hasMore;
-      older.forEach(function (m) { state.knownIds[m.id] = true; });
-      mergeMessages(page.messages || []);
-      return renderMessages({ keepScroll: true });
-    }).then(function () {
+    return olderPage().then(function (res) {
       state.olderBusy = false;
       $('#loadOlderBtn').textContent = 'Load earlier messages';
       $('#loadOlder').hidden = !state.hasMore;
-    }).catch(function () {
+      return res.added > 0;
+    }, function () {
       state.olderBusy = false;
       $('#loadOlderBtn').textContent = 'Load earlier messages';
+      return false;
+    });
+  }
+
+  /* "View" has to reach the thing it names wherever it is - a message, a card,
+     an announcement - so it looks first and then walks the history back one
+     page at a time, and says it is not here only when the room has nothing
+     older to give. It used to re-read the newest page and give up, which never
+     reached anything older than what was already on screen. */
+  function jumpTo(selector, missing) {
+    var find = function () { return document.querySelector(selector); };
+    var land = function (el) {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.add('flash');
+      setTimeout(function () { el.classList.remove('flash'); }, 1800);
+    };
+    var here = find();
+    if (here) { land(here); return Promise.resolve(true); }
+    var steps = 0;
+    var walk = function () {
+      if (steps >= 12) return Promise.resolve(false);
+      steps += 1;
+      return olderPage().then(function (res) {
+        if (find()) return true;
+        if (!res.added || !res.more) return false;
+        return walk();
+      });
+    };
+    return walk().then(function (ok) {
+      var el = find();
+      if (el) { land(el); return true; }
+      if (missing) missing();
+      return false;
     });
   }
 
   function scrollToMessage(id) {
-    var el = document.querySelector('.msg[data-id="' + id + '"]');
-    if (!el) {
-      return state.backend.loadMessages({ limit: 200 }).then(function (page) {
-        mergeMessages(page.messages || []);
-        (page.messages || []).forEach(function (m) { state.knownIds[m.id] = true; });
-        return renderMessages({ keepScroll: true });
-      }).then(function () {
-        var found = document.querySelector('.msg[data-id="' + id + '"]');
-        if (!found) { toast(T('الرسالة دي أقدم في التاريخ.', 'That message is further back in the history.')); return; }
-        found.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        found.classList.add('flash');
-        setTimeout(function () { found.classList.remove('flash'); }, 1800);
-      });
-    }
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    el.classList.add('flash');
-    setTimeout(function () { el.classList.remove('flash'); }, 1800);
+    return jumpTo('.msg[data-id="' + id + '"]', function () {
+      toast(T('الرسالة دي أقدم في التاريخ.', 'That message is further back in the history.'));
+    });
   }
 
   /* ---------------- reply + reactions ---------------- */
@@ -11994,30 +12041,12 @@
       /* 245 - an announcement pin points at a card, not at a message: the card
          is in the rooms the announcement was sent to, and nowhere else */
       if (shownPin.kind === 'announcement') {
-        var annId = shownPin.messageId;
-        /* 250 - the card may be further back than the page that is loaded: a
-           pinned card never leaves the conversation, so "View" has to reach it
-           wherever it is. Look first, then load the older page the way a pinned
-           message does, and only say it is not here when it really is not. */
-        var jumpToCard = function () {
-          var card = document.querySelector('.ann-card[data-ann="' + annId + '"]');
-          if (!card) return false;
-          card.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          card.classList.add('flash');
-          setTimeout(function () { card.classList.remove('flash'); }, 1800);
-          return true;
-        };
-        if (jumpToCard()) return;
-        var notHere = function () {
+        /* 250 - a pinned card never leaves the conversation, so "View" walks
+           the history back until the card is drawn, and says it is not here
+           only when the room has nothing older to give. */
+        jumpTo('.ann-card[data-ann="' + shownPin.messageId + '"]', function () {
           toast(T('الإعلان ده مش في الروم اللي مفتوحة.', 'That announcement is not in this room.'));
-        };
-        state.backend.loadMessages({ limit: 200 }).then(function (page) {
-          mergeMessages(page.messages || []);
-          (page.messages || []).forEach(function (m) { state.knownIds[m.id] = true; });
-          return renderMessages({ keepScroll: true });
-        }).then(function () {
-          if (!jumpToCard()) notHere();
-        }).catch(notHere);
+        });
         return;
       }
       scrollToMessage(shownPin.messageId);
@@ -12259,7 +12288,9 @@
 
     $('#messages').addEventListener('scroll', function () {
       var el = $('#messages');
-      if (el.scrollTop < 90) loadOlder();
+      /* at the very top, ask even when the flag says there is nothing above:
+         the flag is a guess and the room is the truth */
+      if (el.scrollTop < 90) loadOlder(!state.hasMore);
       state.atBottom = isNearBottom();
       if (state.atBottom) hideJump();
     });
