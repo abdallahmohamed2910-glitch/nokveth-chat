@@ -12892,15 +12892,44 @@
       var updatePending = false;
       var reloading = false;
 
+      /* the composer has two shapes - the visible box the person types into
+         and the textarea behind it - and a reload is the one thing that closes
+         the keyboard under somebody's hands */
+      var lastTypedAt = 0;
+      var composerBoxes = function () {
+        return [$('#input'), document.querySelector('.nk-edit')].filter(Boolean);
+      };
+      var inComposer = function (el) {
+        if (!el) return false;
+        return composerBoxes().some(function (box) { return box === el || box.contains(el); });
+      };
+      /* anything being typed into, anywhere: the composer, the name fields,
+         the search box, the lock code */
+      var typingSomewhere = function () {
+        var el = document.activeElement;
+        if (!el) return false;
+        if (inComposer(el)) return true;
+        if (el.isContentEditable) return true;
+        var tag = String(el.tagName || '').toUpperCase();
+        return tag === 'INPUT' || tag === 'TEXTAREA';
+      };
+
       var safeToReload = function () {
+        /* it waits while anything is focused for typing, and for two seconds
+           after the last keystroke: a phone can drop focus for a moment
+           without the keyboard going anywhere, and reloading into that moment
+           is what made the keyboard open and shut on its own */
         try {
           if (state.upload) return false;
           if (document.body.classList.contains('in-call')) return false;
+          if (typingSomewhere()) return false;
+          if (Date.now() - lastTypedAt < 2000) return false;
           var box = $('#input');
-          if (box && document.activeElement === box) return false;
           if (box && (box.value || '').trim()) return false;
+          var edit = document.querySelector('.nk-edit');
+          if (edit && String(edit.textContent || '').trim()) return false;
           return true;
-        } catch (e) { return true; }
+        } catch (e) { return false; }
       };
 
       var applyUpdate = function () {
@@ -12918,9 +12947,13 @@
         applyUpdate();
       });
 
-      /* every natural pause is a chance to take the update */
-      ['visibilitychange', 'focusin', 'focusout', 'input', 'blur'].forEach(function (name) {
-        document.addEventListener(name, function () { setTimeout(applyUpdate, 0); }, true);
+      /* every natural pause is a chance to take the update, and a keystroke
+         is not one of them: it only moves the clock the wait is measured by */
+      ['visibilitychange', 'focusin', 'focusout', 'input', 'keydown', 'compositionstart', 'blur'].forEach(function (name) {
+        document.addEventListener(name, function () {
+          if (name === 'input' || name === 'keydown' || name === 'compositionstart') lastTypedAt = Date.now();
+          setTimeout(applyUpdate, 0);
+        }, true);
       });
       setInterval(applyUpdate, 4000);
 
