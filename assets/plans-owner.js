@@ -56,6 +56,7 @@
     /* Pro — 16 */
     { g: 'Messaging', gAr: 'الرسائل', k: 'private', en: 'Private chats between any two people', ar: 'مراسلة شخص لشخص', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'palette', en: 'Quick search over every message and person', ar: 'البحث السريع', free: 0, pro: 1, max: 1 },
+    { g: 'Messaging', gAr: 'الرسائل', k: 'smartSearch', en: 'Search by meaning: the model reads the room and picks', ar: 'البحث بالفهم: الموديل يقرا الروم ويختار', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'schedule', en: 'Scheduling a message', ar: 'جدولة إرسال الرسائل', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'whisper', en: 'Whispers', ar: 'الهمسات', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'burn', en: 'Burning messages', ar: 'الرسائل اللي تختفي', free: 0, pro: 1, max: 1 },
@@ -63,7 +64,7 @@
     { g: 'Messaging', gAr: 'الرسائل', k: 'summary', en: 'A summary of what was said in the room', ar: 'تلخيص الروم', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'emojiCustom', en: 'Your own emoji, the Nokveth set', ar: 'الإيموجي المخصصة', free: 0, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'cutout', en: 'Cutting a photo out of its background', ar: 'إزالة خلفية الصورة', free: 0, pro: 1, max: 1 },
-    { g: 'Rooms', gAr: 'الرومات', k: '', en: 'A shared music album', ar: 'ألبوم موسيقى مشترك', free: 0, pro: 1, max: 1 },
+    { g: 'Rooms', gAr: 'الرومات', k: '', en: 'A shared music album', ar: 'ألبوم موسيقى مشترك', free: 1, pro: 1, max: 1 },
     { g: 'Look and feel', gAr: 'الشكل', k: 'themes', en: 'Themes and colours for the site', ar: 'الثيمات وألوان الموقع', free: 0, pro: 1, max: 1 },
     { g: 'Look and feel', gAr: 'الشكل', k: 'profile', en: 'A picture and a colour for your profile', ar: 'صورة ولون البروفايل', free: 0, pro: 1, max: 1 },
     { g: 'Privacy and the app', gAr: 'الخصوصية والتطبيق', k: '', en: 'A backup of your data', ar: 'نسخة احتياطية من البيانات', free: 0, pro: 1, max: 1 },

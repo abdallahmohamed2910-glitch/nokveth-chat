@@ -92,7 +92,8 @@
        been read. */
     palette: false, schedule: false, summary: true, emojiCustom: true,
     cutout: true, emoji: true, gif: true, mentions: true, bigReaction: true,
-    polls: true, watch: true, themes: false, profile: false, games: false
+    polls: true, watch: true, themes: false, profile: false, games: false,
+    smartSearch: false
   };
   var PERM_NAMES = Object.keys(PERM_DEFAULTS);
 

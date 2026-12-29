@@ -10428,6 +10428,7 @@
     if (c === 'summary_empty') return T('الملخص رجع فاضي. جرب تاني.', 'The summary came back empty. Try again.');
     if (c === 'no_summary_endpoint') return T('السيرفر مش متظبط في التطبيق.', 'The server address is not set in the app.');
     if (c === 'summary_plan') return T('الملخص ده في خطة أعلى. افتح الترقية وشوف.', 'This one is in a higher plan. Open the upgrade screen to see.');
+    if (c === 'ask_plan') return T('البحث بالفهم في خطة Pro. البحث بالكلمات شغال مع كل الباقات.', 'Search by meaning comes with Pro. Search by words works on every plan.');
     if (c === 'room_read_failed' || c === 'permission-denied') return T('مش قادر أقرا الرسايل دلوقتي.', 'The room could not be read just now.');
     if (/expired|unauthenticated|401/.test(c)) return T('الجلسة انتهت. سجل دخول تاني.', 'Your session ended. Sign in again.');
     return T('الملخص ما جاش. جرب تاني.', 'The summary did not come back. Try again.');
@@ -11046,6 +11047,12 @@
   }
 
   function setSearchMode(mode) {
+    /* the smart look is the plans table's smartSearch row: the page says why,
+       and the server refuses the call itself */
+    if (mode === 'smart' && !planAllows('smartSearch', 'pro')) {
+      lockToast(planNeed('smartSearch', 'pro') || 'pro');
+      return;
+    }
     state.searchMode = mode === 'smart' ? 'smart' : 'words';
     paintSearchModes();
     var q = $('#searchInput');
@@ -11063,6 +11070,7 @@
       '<button type="button" class="search-mode" data-mode="words">' + T('بالكلمات', 'Keywords') + '</button>' +
       '<button type="button" class="search-mode" data-mode="smart">' + T('بالفهم', 'Smart') + '</button>';
     field.insertAdjacentElement('afterend', bar);
+    markPlanLock(bar.querySelector('[data-mode="smart"]'), 'smartSearch', 'pro');
     bar.addEventListener('click', function (ev) {
       var b = ev.target.closest('.search-mode');
       if (b) setSearchMode(b.getAttribute('data-mode'));

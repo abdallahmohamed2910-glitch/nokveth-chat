@@ -977,7 +977,7 @@ function providerFor(env) {
    in the server's own clock */
 const PROMO_END = 1798754400000;
 
-async function planAllowsSummary(env, token, uid) {
+async function planAllows(env, token, uid, key) {
   const c = cfgOf(env);
   if (uid === c.OWNER_UID) return true;
   try {
@@ -988,10 +988,15 @@ async function planAllowsSummary(env, token, uid) {
       : (acct && (acct.data.tier === 'pro' || acct.data.tier === 'max') ? acct.data.tier : 'free');
     const plans = await fsGet(env, 'settings/plans', token);
     const flags = plans && plans.data && plans.data.flags;
-    const row = flags && flags.summary;
+    const row = flags && flags[key || 'summary'];
     if (!row || typeof row !== 'object') return true;
     return !!row[tier];
   } catch (e) { return true; }
+}
+
+/* the two callers name their own row in the table */
+async function planAllowsSummary(env, token, uid) {
+  return planAllows(env, token, uid, 'summary');
 }
 
 /* the summary is kept in the reader's own inbox, written with his token, so
@@ -1212,7 +1217,7 @@ export default {
         /* V65 - smart search is the plans table's 'palette' row, and the page's
            own gate is not a gate: a request that never went through the button
            meets the same answer here. Same table, same reader as /summary. */
-        if (!(await planAllowsSummary(env, bearer(request), who.uid))) {
+        if (!(await planAllows(env, bearer(request), who.uid, 'smartSearch'))) {
           return json({ error: 'ask_plan' }, 403, cors);
         }
         const provider = providerFor(env);
