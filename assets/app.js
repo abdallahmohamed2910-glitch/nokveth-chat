@@ -7480,6 +7480,20 @@
      person to take the entry out and send it again, and they cannot do that to
      words that are gone - so the text is put back now and again once the
      composer's own clear has run. */
+  /* The composer's visible box is the contenteditable layer, not the invisible
+     textarea behind it (opacity 0). Focusing the hidden one is what a phone
+     reads as the field going away, and the keyboard goes with it - so the
+     caret goes back into the box the person was actually typing in, without a
+     scroll that would move the page under the keyboard. */
+  function focusComposer() {
+    var edit = document.querySelector('.nk-edit');
+    var box = $('#input');
+    var target = (edit && edit.getAttribute('contenteditable') === 'true') ? edit : box;
+    if (!target) return;
+    try { target.focus({ preventScroll: true }); }
+    catch (e) { try { target.focus(); } catch (e2) {} }
+  }
+
   function putBack(input, text) {
     if (!input) return;
     var restore = function () {
@@ -8631,7 +8645,7 @@
       putBack(input, text);
       /* a send that failed leaves the words in the box and the keyboard where
          the person left it */
-      try { input.focus({ preventScroll: true }); } catch (e) {}
+      focusComposer();
       notSent = true;
       if (localMsg) pendingDrop(localMsg);
       toast(esc(friendlyError(err) || T('مش قادر أبعت ده.', 'Could not send that. Try again.')));
@@ -8656,9 +8670,7 @@
       clearPendingMedia();
       scrollToBottom();
       if (window.NokvethSound) window.NokvethSound.send();
-      /* preventScroll: the caret comes back without the page jumping, and
-         without a scroll that a phone reads as "the field is gone" */
-      try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+      focusComposer();
     }).catch(function (err) {
       toast(esc(friendlyError(err) || T('مش قادر أبعت.', 'Could not send.')));
     }).then(function () {
