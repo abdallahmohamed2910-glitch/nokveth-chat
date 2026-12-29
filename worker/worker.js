@@ -1209,6 +1209,12 @@ export default {
 
       if (request.method === 'POST' && route === '/ask') {
         const who = await verifyIdToken(bearer(request), env);
+        /* V65 - smart search is the plans table's 'palette' row, and the page's
+           own gate is not a gate: a request that never went through the button
+           meets the same answer here. Same table, same reader as /summary. */
+        if (!(await planAllowsSummary(env, bearer(request), who.uid))) {
+          return json({ error: 'ask_plan' }, 403, cors);
+        }
         const provider = providerFor(env);
         if (!provider.key(env)) return json({ error: 'ask_key_missing' }, 503, cors);
         const body = await readJson(request);
