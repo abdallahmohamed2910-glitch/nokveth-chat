@@ -7985,6 +7985,13 @@
   function jumpTo(selector, missing) {
     var find = function () { return document.querySelector(selector); };
     var land = function (el) {
+      /* the room keeps following the newest message while atBottom is set, and
+         a jump that leaves it set is dragged back down by the next update the
+         moment the person is anywhere but the end. Standing at a pin is not
+         standing at the bottom, so the follow is turned off first. */
+      state.atBottom = false;
+      state.unread = 0;
+      hideJump();
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       el.classList.add('flash');
       setTimeout(function () { el.classList.remove('flash'); }, 1800);
