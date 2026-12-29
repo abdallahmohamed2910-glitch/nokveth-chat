@@ -304,7 +304,20 @@
     { id: 'red',   base: 'dark',  name: 'Red on black',  free: true },
     { id: 'black', base: 'dark',  name: 'Graphite',      free: false },
     { id: 'blue',  base: 'dark',  name: 'Midnight blue', free: false },
-    { id: 'white', base: 'light', name: 'White',         free: false }
+    { id: 'white', base: 'light', name: 'White',         free: false },
+    /* the collection below is additive: the four above keep their colours,
+       their order and their cards exactly as they were, and these sit after
+       them, every one of them part of Pro. */
+    { id: 'aurora',   base: 'dark',  name: 'Aurora',       ar: 'أورورا',        free: false },
+    { id: 'neon',     base: 'dark',  name: 'Neon Tokyo',   ar: 'نيون طوكيو',    free: false },
+    { id: 'glass',    base: 'dark',  name: 'Frosted glass', ar: 'زجاج مثلج',    free: false },
+    { id: 'ocean',    base: 'dark',  name: 'Deep ocean',   ar: 'محيط عميق',     free: false },
+    { id: 'sunset',   base: 'dark',  name: 'Sunset',       ar: 'غروب',          free: false },
+    { id: 'forest',   base: 'dark',  name: 'Forest night', ar: 'غابة بالليل',   free: false },
+    { id: 'sand',     base: 'dark',  name: 'Desert sand',  ar: 'صحراء',         free: false },
+    { id: 'carbon',   base: 'dark',  name: 'Carbon',       ar: 'كربون',         free: false },
+    { id: 'terminal', base: 'dark',  name: 'Terminal',     ar: 'تيرمنال',       free: false },
+    { id: 'paper',    base: 'light', name: 'Paper',        ar: 'ورقي',          free: false }
   ];
   function themeById(id) {
     for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return THEMES[i];
@@ -364,7 +377,7 @@
         return '<button type="button" class="theme-card' + (t.id === mine ? ' on' : '') + '" data-theme-id="' + t.id + '"' +
           ' aria-pressed="' + (t.id === mine) + '">' +
           '<span class="theme-swatch sw-' + t.id + '" aria-hidden="true"></span>' +
-          '<span class="theme-name">' + esc(window.NokvethI18n.t(t.name)) + '</span>' +
+          '<span class="theme-name">' + esc(t.ar ? T(t.ar, t.name) : window.NokvethI18n.t(t.name)) + '</span>' +
           (t.free ? '' : '<span class="theme-tag">Pro</span>') +
           '</button>';
       }).join('') +
