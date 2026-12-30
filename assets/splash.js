@@ -3,9 +3,9 @@
  * frame of the page: nothing is added by a script after the app has already
  * shown through. This file owns only the end of it.
  *
- * The cover leaves on one animation of three seconds, and the node is dropped
+ * The cover leaves on one animation of two seconds, and the node is dropped
  * the moment that animation ends - so the app is never covered a frame longer
- * than three seconds, and nothing flashes when the cover goes. A device that
+ * than two seconds, and nothing flashes when the cover goes. A device that
  * asks for reduced motion gets no movement at all: the mark and the name are
  * simply there, the cover fades out at the end, and the clock is the same. */
 !function () {
@@ -53,19 +53,19 @@
       if (paints && paints.length) t0 = paints[0].startTime;
     } catch (e) {}
     if (reduced) {
-      setTimeout(function () { if (el) el.className += ' nk-out'; }, left(2820));
-      setTimeout(drop, left(3000));
+      setTimeout(function () { if (el) el.className += ' nk-out'; }, left(1820));
+      setTimeout(drop, left(2000));
       return;
     }
     el.addEventListener('animationend', function (ev) {
       /* an animation that ends almost at once was not the three second one:
          a media query swapped it, and it must not take the cover with it */
-      if (ev.target !== el || ev.elapsedTime < 2.9) return;
+      if (ev.target !== el || ev.elapsedTime < 1.9) return;
       drop();
     });
     /* a background tab, an engine that never fires animationend, or a page
        that lost its animations: the cover still gives the page back */
-    setTimeout(drop, 3060);
+    setTimeout(drop, 2060);
   }
   if (el) {
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
