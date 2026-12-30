@@ -391,7 +391,7 @@
           (t.free ? '' : '<span class="theme-tag">Pro</span>') +
           '</button>';
       }).join('') +
-      '</div><p class="hint">Red comes with every plan. The other three are part of Pro.</p></div></div></div>';
+      '</div><p class="hint">' + T('الأحمر متاح في كل الباقات. الباقي في Pro.', 'Red comes with every plan. The rest are part of Pro.') + '</p></div></div></div>';
     var close = function () { root.innerHTML = ''; };
     var c = $('#thClose'); if (c) c.addEventListener('click', close);
     var scrim = $('#thScrim');
