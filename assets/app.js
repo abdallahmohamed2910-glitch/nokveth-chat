@@ -8782,20 +8782,46 @@
    * that opens one: one list, one order, and no open path can forget to say it
    * happened. A layer closed by its own X gives its entry back, so the history
    * never grows past the layers that are really open. */
-  var nkHist = { depth: 0, ignore: 0, settle: 0 };
+  var nkHist = { depth: 0, ignore: 0, settle: 0, list: [], snaps: [] };
+  function nkDrawerOpen() {
+    var sb = $('#sidebar');
+    return !!(sb && sb.classList.contains('open'));
+  }
   function nkLayers() {
+    /* bottom to top, the order the screen stacks them: the drawer sits under
+       the screens, the screens under the games board and the lightbox, and a
+       modal sits above everything. The last one is the one a back press takes
+       away, so the order is what makes the press feel right. */
     var list = [];
-    var mr = $('#modalRoot');
-    if (mr && !mr.hidden && mr.innerHTML) list.push('modal');
-    var lb = $('#lightbox');
-    if (lb && !lb.hidden) list.push('lightbox');
-    var gs = $('#gScrim');
-    if (gs && !gs.hidden && getComputedStyle(gs).display !== 'none') list.push('games');
+    if (nkDrawerOpen()) list.push('sidebar');
     if (state.room && state.room.open) list.push('room');
     if (state.dm && state.dm.open) list.push('dm');
-    var sb = $('#sidebar');
-    if (sb && sb.classList.contains('open')) list.push('sidebar');
+    var gs = $('#gScrim');
+    if (gs && !gs.hidden && getComputedStyle(gs).display !== 'none') list.push('games');
+    var lb = $('#lightbox');
+    if (lb && !lb.hidden) list.push('lightbox');
+    var mr = $('#modalRoot');
+    if (mr && !mr.hidden && mr.innerHTML) list.push('modal');
     return list;
+  }
+  /* the screen underneath a layer, as plain data: which of the three screens
+     (the drawer, a room, a private chat) was showing when the entry was made */
+  function nkSnapFrom(list) {
+    function has(k) { return list.indexOf(k) >= 0; }
+    var room = has('room') && state.room && state.room.open ? state.room.id : '';
+    var dm = has('dm') && state.dm && state.dm.open ? state.dm.uid : '';
+    var dmName = has('dm') && state.dm && state.dm.open ? state.dm.name : '';
+    return { sb: has('sidebar'), room: room, dm: dm, dmName: dmName };
+  }
+  function nkRestoreSnap(s) {
+    if (!s) return;
+    if (s.sb && !nkDrawerOpen()) {
+      var sb = $('#sidebar'), sc = $('#drawerScrim');
+      if (sb) sb.classList.add('open');
+      if (sc) sc.hidden = false;
+    }
+    if (s.room && (!state.room || !state.room.open) && roomById(s.room)) openRoom(s.room);
+    if (s.dm && (!state.dm || !state.dm.open) && s.dmName) openDM(s.dm, s.dmName);
   }
   function nkCloseTop() {
     var list = nkLayers();
@@ -8806,7 +8832,11 @@
       else if (top === 'lightbox') closeLightbox();
       else if (top === 'games') { var gc = $('#gClose'); if (gc) gc.click(); else return false; }
       else if (top === 'room') closeRoomView();
-      else if (top === 'dm') closeDM();
+      else if (top === 'dm') {
+        /* the System screen lives inside the private-chat panel: a back press
+           leaves the screen first, and the panel only on the press after it */
+        if (!(SYS && SYS.screen >= 0 && sysCloseScreen())) closeDM();
+      }
       else if (top === 'sidebar') {
         var sb = $('#sidebar'); if (sb) sb.classList.remove('open');
         var sc = $('#drawerScrim'); if (sc) sc.hidden = true;
@@ -8814,28 +8844,57 @@
     } catch (e) { return false; }
     return true;
   }
+  function nkPushEntry(snap) {
+    try {
+      history.pushState({ nokveth: nkHist.depth + 1 }, '');
+      nkHist.depth++;
+      nkHist.snaps.push(snap || null);
+      return true;
+    } catch (e) { return false; }
+  }
   function nkSyncHistory() {
     /* a layer closes with an animation, so for a moment after a back press the
        screen still shows it: counting then would push the entry back on and the
        next press would leave the page */
     if (Date.now() < nkHist.settle) return;
-    var n = nkLayers().length;
-    while (nkHist.depth < n) {
-      try { history.pushState({ nokveth: nkHist.depth + 1 }, ''); } catch (e) { break; }
-      nkHist.depth++;
+    var now = nkLayers();
+    var prev = nkHist.list || [];
+    if (now.join('|') === prev.join('|')) return;
+    var start = true, i;
+    for (i = 0; i < prev.length && i < now.length; i++) {
+      if (prev[i] !== now[i]) { start = false; break; }
     }
-    while (nkHist.depth > n) {
-      nkHist.depth--;
-      nkHist.ignore++;
-      try { history.back(); } catch (e) { nkHist.ignore--; break; }
+    if (start) {
+      if (now.length > prev.length) {
+        for (i = prev.length; i < now.length; i++) { if (!nkPushEntry(nkSnapFrom(prev))) break; }
+      } else {
+        for (i = now.length; i < prev.length; i++) {
+          nkHist.depth--;
+          nkHist.snaps.pop();
+          nkHist.ignore++;
+          try { history.back(); } catch (e) { nkHist.ignore--; nkHist.depth++; break; }
+        }
+      }
+    } else {
+      /* one screen made way for another - the drawer closes as a room opens -
+         so the count never changed and no entry was made. That was the bug: the
+         back press closed the room and left the person on the home screen, and
+         the next press left the site. A swap gets its own entry now, and the
+         entry remembers the screen it came from so back can put it back. */
+      nkPushEntry(nkSnapFrom(prev));
     }
+    nkHist.list = now;
   }
   window.addEventListener('popstate', function () {
     if (nkHist.ignore > 0) { nkHist.ignore--; nkHist.settle = Date.now() + 600; return; }
     if (nkHist.depth > 0) nkHist.depth--;
+    var snap = nkHist.snaps.length ? nkHist.snaps.pop() : null;
     nkHist.settle = Date.now() + 800;
     nkCloseTop();
+    try { nkRestoreSnap(snap); } catch (e) {}
+    nkHist.list = nkLayers();
   });
+  nkHist.list = nkLayers();
   setInterval(nkSyncHistory, 300);
 
   function openRecorder() {
