@@ -330,7 +330,7 @@ function cardDay(id) {
 
 async function sweepCards(c, token, today, dry) {
   const out = { swept: 0, kept: 0, ids: [] };
-  const url = 'https://firestore.googleapis.com/v1/projects/' + c.project +
+  const url = 'https://firestore.googleapis.com/v1/projects/' + c.FIREBASE_PROJECT_ID +
     '/databases/(default)/documents/announcements?pageSize=300&mask.fieldPaths=by';
   const res = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
   if (!res.ok) throw new Error('list_' + res.status);
