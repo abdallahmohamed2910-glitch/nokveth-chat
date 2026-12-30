@@ -1,4 +1,88 @@
-!function(){"use strict";if(!window.__nokvethSplashLoaded){window.__nokvethSplashLoaded=!0;var e="nokveth.splash.v2",t={ready:function(){},finish:function(){}};try{var n=!1;try{n="1"===localStorage.getItem(e)}catch(l){}if(n)return void(window.NokvethSplash=t);var o=!1;try{o="1"===localStorage.getItem("nokveth.seen")}catch(h){}if(!o)return void(window.NokvethSplash=t);var a=Date.now(),i=null,d=!1,r=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;function s(){if(!d){d=!0;try{localStorage.setItem(e,"1")}catch(e){}i&&(i.classList.add("out"),setTimeout(function(){i&&i.parentNode&&i.parentNode.removeChild(i),i=null},r?80:240))}}function c(){try{if(!document.body)return;document.body&&!i&&(e=document.querySelectorAll("#splash, .splash"),Array.prototype.forEach.call(e,function(e){e&&e.parentNode&&e.parentNode.removeChild(e)}),(i=document.createElement("div")).id="splash",i.className="splash"+(r?" still":""),i.setAttribute("aria-hidden","true"),i.innerHTML='<div class="sp-wrap"><svg class="sp-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path class="sp-n" d="M16 50V14l32 36V14" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="sp-name">Nokveth</div><div class="sp-line"><i></i></div></div>',document.body.appendChild(i)),setTimeout(s,Math.max(300,1200-(Date.now()-a)))}catch(e){try{s()}catch(e){}}var e}t={ready:function(){},finish:s},document.body?c():"loading"===document.readyState?document.addEventListener("DOMContentLoaded",c):c()}catch(u){t={ready:function(){},finish:function(){}}}window.NokvethSplash=t,document.addEventListener("submit",function(e){window.__nokvethWired||e.preventDefault()},!0)}}();
+/* ---------- the opening ----------
+ * The splash itself is markup in index.html, so it is painted with the first
+ * frame of the page: nothing is added by a script after the app has already
+ * shown through. This file owns only the end of it.
+ *
+ * The cover leaves on one animation of three seconds, and the node is dropped
+ * the moment that animation ends - so the app is never covered a frame longer
+ * than three seconds, and nothing flashes when the cover goes. A device that
+ * asks for reduced motion gets no movement at all: the mark and the name are
+ * simply there, the cover fades out at the end, and the clock is the same. */
+!function () {
+  "use strict";
+  if (window.__nokvethSplashLoaded) return;
+  window.__nokvethSplashLoaded = true;
+  var el = document.getElementById('nkSplash');
+  var done = false;
+  /* the clock starts where the markup is: the cover is on screen from the
+     first frame, so the three seconds are counted from here, not from the
+     moment a later callback happens to run */
+  var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+  function left(ms) {
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    return Math.max(0, Math.round(t0 + ms - now));
+  }
+  var reduced = false;
+  try { reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+  function drop() {
+    if (done) return;
+    done = true;
+    try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) {}
+    el = null;
+  }
+  /* the opening belongs to a cold start. A page that comes back from the back
+     forward cache, or a tab that was only in the background, is not a cold
+     start: the cover goes at once and the app is simply there. */
+  function dismissNow() {
+    if (done || !el) return;
+    try { el.className += ' nk-out'; } catch (e) {}
+    setTimeout(drop, 170);
+  }
+  window.addEventListener('pageshow', function (ev) {
+    if (ev && ev.persisted) dismissNow();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) dismissNow();
+  });
+  function start() {
+    if (!el) return;
+    /* the first frame the page painted is the moment the cover appeared, and
+       it is the only honest place to count three seconds from */
+    try {
+      var paints = window.performance && performance.getEntriesByType ? performance.getEntriesByType('paint') : null;
+      if (paints && paints.length) t0 = paints[0].startTime;
+    } catch (e) {}
+    if (reduced) {
+      setTimeout(function () { if (el) el.className += ' nk-out'; }, left(2820));
+      setTimeout(drop, left(3000));
+      return;
+    }
+    el.addEventListener('animationend', function (ev) {
+      /* an animation that ends almost at once was not the three second one:
+         a media query swapped it, and it must not take the cover with it */
+      if (ev.target !== el || ev.elapsedTime < 2.9) return;
+      drop();
+    });
+    /* a background tab, an engine that never fires animationend, or a page
+       that lost its animations: the cover still gives the page back */
+    setTimeout(drop, 3060);
+  }
+  if (el) {
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+      requestAnimationFrame(function () { requestAnimationFrame(start); });
+    } else {
+      document.addEventListener('DOMContentLoaded', function () {
+        requestAnimationFrame(function () { requestAnimationFrame(start); });
+      }, { once: true });
+    }
+  }
+  /* the app asks these two when it wires itself up. The opening no longer ends
+     on either of them: it ends on its own three seconds. */
+  window.NokvethSplash = { ready: function () {}, finish: function () {} };
+  document.addEventListener('submit', function (e) {
+    window.__nokvethWired || e.preventDefault();
+  }, true);
+}();
 /* ---------- a boot that never finishes has to say so ----------
  * The submit guard above cancels every form submit until the app has finished
  * wiring itself. When wiring never finishes, that guard turns the sign-in form

@@ -8,7 +8,7 @@
 <meta name="description" content="Nokveth Chat — one public room. Name and password, nothing else.">
 <meta name="color-scheme" content="dark light">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<link rel="icon" href="assets/favicon.svg?v=294" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.svg?v=295" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
@@ -16,19 +16,62 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nokveth">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="assets/app.css?v=294">
+<link rel="stylesheet" href="assets/app.css?v=295">
+<!-- ============ the opening ============
+     One screen, one motion, three seconds: the N draws itself, the name
+     settles under it, and the whole screen lifts away to show the app that
+     has been loading underneath the whole time. It is painted with the first
+     frame of the page (it is markup, not something a script adds later), so
+     nothing flashes and nothing jumps when it leaves. Every property that
+     moves is a transform or an opacity, so a mid-range phone holds sixty
+     frames; a device that asks for reduced motion gets the same three seconds
+     as a plain fade. -->
+<style>
+.nk-splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#08080a;contain:strict;will-change:transform;transform:translate3d(0,0,0);animation:nkSplashRun 3000ms cubic-bezier(.76,0,.24,1) forwards}
+.nk-splash.nk-out{opacity:0;transition:opacity 160ms linear}
+.nk-splash-in{display:flex;flex-direction:column;align-items:center;gap:18px;will-change:transform}
+.nk-splash-mark{width:96px;height:96px;display:block;color:#ff2b3d;transform:scale(.94);opacity:0;animation:nkMarkIn 520ms 100ms cubic-bezier(.2,.8,.2,1) forwards}
+.nk-splash-n{stroke-dasharray:121;stroke-dashoffset:121;animation:nkDraw 720ms 160ms cubic-bezier(.65,0,.35,1) forwards}
+.nk-splash-name{font:600 17px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.22em;text-transform:none;color:#f3f3f5;opacity:0;transform:translate3d(0,10px,0);animation:nkNameIn 460ms 620ms cubic-bezier(.2,.8,.2,1) forwards}
+.nk-splash-line{width:34px;height:2px;border-radius:2px;background:#ff2b3d;transform:scaleX(0);opacity:0;animation:nkLineIn 620ms 820ms cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes nkSplashRun{0%,83.33%{transform:translate3d(0,0,0)}100%{transform:translate3d(0,-100%,0)}}
+@keyframes nkMarkIn{0%{transform:scale(.94);opacity:0}60%{opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes nkDraw{to{stroke-dashoffset:0}}
+@keyframes nkNameIn{0%{opacity:0;transform:translate3d(0,10px,0)}100%{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes nkLineIn{0%{opacity:0;transform:scaleX(0)}100%{opacity:1;transform:scaleX(1)}}
+@media (prefers-reduced-motion: reduce){
+  /* no draw, no lift: the mark and the name are simply there, and the cover
+     fades at the end. The fade is a transition the script asks for, because a
+     keyframed fade on this element is dropped by the engine that asks for
+     reduced motion in the first place. */
+  .nk-splash{animation:none}
+  .nk-splash-mark{animation:none;opacity:1;transform:none}
+  .nk-splash-n{animation:none;stroke-dashoffset:0}
+  .nk-splash-name,.nk-splash-line{animation:none;opacity:1;transform:none}
+}
+</style>
 </head>
 <body class="rtl">
+<div id="nkSplash" class="nk-splash" aria-hidden="true">
+  <div class="nk-splash-in">
+    <svg class="nk-splash-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
+      <path class="nk-splash-n" d="M16 50V14l32 36V14" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="nk-splash-name">Nokveth</div>
+    <div class="nk-splash-line"></div>
+  </div>
+</div>
 
-<!-- the opening is one small file and it only runs for a device that has
-     opened the app before; a first visit paints the sign-in panel itself -->
-<script src="assets/splash.js?v=294"></script>
+
+<!-- the opening's timing lives here: three seconds from the first frame,
+     then the screen lifts away and the node is dropped -->
+<script src="assets/splash.js?v=295"></script>
 
 <!-- ============ Auth ============ -->
 <!-- the opening: one screen, one button, nothing to fill in -->
 <div id="heroScreen" class="hero-screen" hidden>
   <div class="hero-inner">
-    <span class="hero-mark"><img src="assets/favicon.svg?v=294" alt="" width="96" height="96"></span>
+    <span class="hero-mark"><img src="assets/favicon.svg?v=295" alt="" width="96" height="96"></span>
     <h1 class="hero-title">Nokveth Chat</h1>
     <p class="hero-line" data-i18n="hero.line">روم عام واحد. كل اللي يفتح الموقع بيشوف كل رسالة فيه.</p>
     <!-- the name sits where the button used to be: readable, not a whisper -->
@@ -39,7 +82,7 @@
 <div id="authScreen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="mark"><img src="assets/favicon.svg?v=294" alt="" width="34" height="34"></span>
+      <span class="mark"><img src="assets/favicon.svg?v=295" alt="" width="34" height="34"></span>
       <div>
         <h1>Nokveth Chat</h1>
         <p data-i18n="app.tagline">روم عام واحد. اسم وباسورد وبس.</p>
@@ -110,7 +153,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="brand">
-        <span class="mark"><img src="assets/favicon.svg?v=294" alt="" width="34" height="34"></span>
+        <span class="mark"><img src="assets/favicon.svg?v=295" alt="" width="34" height="34"></span>
         <div class="brand-text">
           <strong>Nokveth Chat</strong>
           <span class="room" data-i18n="side.publicRoom">Public room</span>
@@ -166,7 +209,7 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
       <div class="head-info">
-        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=294" alt="" width="26" height="26"></span>
+        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=295" alt="" width="26" height="26"></span>
         <div class="head-text">
           <h2 id="headTitle">Nokveth Chat</h2>
           <span class="head-sub-line"><span id="headSub" data-i18n="head.sub">Everyone sees everything</span><span id="headOnline" class="head-online" hidden></span></span>
@@ -520,18 +563,18 @@
 <input type="file" id="filePicker" hidden>
 
 <!-- the sign-in screen needs these nine and nothing else -->
-<script defer src="assets/guard.js?v=294"></script>
-<script defer src="assets/i18n-literals.js?v=294"></script>
-<script defer src="assets/i18n.js?v=294"></script>
-<script defer src="assets/config.js?v=294"></script>
-<script defer src="assets/firebase-backend.js?v=294"></script>
-<script defer src="assets/offline.js?v=294"></script>
-<script defer src="assets/lock.js?v=294"></script>
-<script defer src="assets/later.js?v=294"></script>
-<script defer src="assets/album.js?v=294"></script>
-<script defer src="assets/song.js?v=294"></script>
-<script defer src="assets/swipe-reply.js?v=294"></script>
-<script defer src="assets/app.js?v=294"></script>
+<script defer src="assets/guard.js?v=295"></script>
+<script defer src="assets/i18n-literals.js?v=295"></script>
+<script defer src="assets/i18n.js?v=295"></script>
+<script defer src="assets/config.js?v=295"></script>
+<script defer src="assets/firebase-backend.js?v=295"></script>
+<script defer src="assets/offline.js?v=295"></script>
+<script defer src="assets/lock.js?v=295"></script>
+<script defer src="assets/later.js?v=295"></script>
+<script defer src="assets/album.js?v=295"></script>
+<script defer src="assets/song.js?v=295"></script>
+<script defer src="assets/swipe-reply.js?v=295"></script>
+<script defer src="assets/app.js?v=295"></script>
 <!-- the room fetches the rest itself (assets/later.js): games, calls, the
      emoji picker and its sprite, the dashboard, the plans, the player, the
      gallery, the cutout, the composer, notifications -->
