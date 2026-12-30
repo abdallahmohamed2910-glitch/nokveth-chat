@@ -329,6 +329,53 @@
     { id: 'bold',     base: 'dark',  name: 'Bold',         ar: 'جريء',          free: false },
     { id: 'candy',    base: 'dark',  name: 'Candy',        ar: 'صارخ',          free: false }
   ];
+  /* Which themes are night and which are day is a fact about the colour, not
+     about the name. Each theme's own page background is read from the theme
+     itself and its relative luminance decides: a bright background is a day
+     theme, anything else is a night theme. Reading it from the colour means a
+     theme that changes its background changes its label with it. */
+  var THEME_TONES = null;
+  function themeTones() {
+    if (THEME_TONES) return THEME_TONES;
+    var root = document.documentElement;
+    var was = root.getAttribute('data-theme');
+    var map = {};
+    function parse(c) {
+      c = String(c || '').trim();
+      var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+      if (m) {
+        var h = m[1];
+        if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+      }
+      m = /^rgba?\(([^)]+)\)$/i.exec(c);
+      if (m) {
+        var p = m[1].split(',');
+        return [parseFloat(p[0]), parseFloat(p[1]), parseFloat(p[2])];
+      }
+      return null;
+    }
+    function lum(rgb) {
+      var a = [0, 0, 0];
+      for (var k = 0; k < 3; k++) {
+        var v = rgb[k] / 255;
+        a[k] = v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      }
+      return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+    }
+    for (var i = 0; i < THEMES.length; i++) {
+      var id = THEMES[i].id, l = -1;
+      try {
+        root.setAttribute('data-theme', id);
+        var rgb = parse(getComputedStyle(root).getPropertyValue('--bg'));
+        if (rgb) l = lum(rgb);
+      } catch (e) {}
+      map[id] = l >= 0.5 ? 'day' : 'night';
+    }
+    try { if (was) root.setAttribute('data-theme', was); else root.removeAttribute('data-theme'); } catch (e) {}
+    THEME_TONES = map;
+    return map;
+  }
   function themeById(id) {
     for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) return THEMES[i];
     return THEMES[0];
@@ -377,18 +424,25 @@
     if (!root) return;
     var mine = currentTheme();
     var pro = planAllows('themes', 'pro');
+    /* the cards are ordered by what the colours are, not by the order the
+       themes were written in: every night theme first, then every day theme */
+    var tones = themeTones();
+    var order = THEMES.slice().sort(function (a, b) {
+      return (tones[a.id] === 'day' ? 1 : 0) - (tones[b.id] === 'day' ? 1 : 0);
+    });
     root.innerHTML =
       '<div class="modal-scrim" id="thScrim"><div class="modal theme-modal">' +
       '<div class="modal-head"><h3>Site theme</h3>' +
       '<button class="icon-btn" id="thClose" aria-label="' + T('إغلاق', 'Close') + '">\u2715</button></div>' +
       '<div class="modal-body"><div class="theme-grid">' +
-      THEMES.map(function (t) {
+      order.map(function (t) {
         var locked = !t.free && !pro;
+        var day = tones[t.id] === 'day';
         return '<button type="button" class="theme-card' + (t.id === mine ? ' on' : '') + '" data-theme-id="' + t.id + '"' +
           ' aria-pressed="' + (t.id === mine) + '">' +
           '<span class="theme-swatch sw-' + t.id + '" aria-hidden="true"></span>' +
           '<span class="theme-name">' + esc(t.ar ? T(t.ar, t.name) : window.NokvethI18n.t(t.name)) + '</span>' +
-          (t.free ? '' : '<span class="theme-tag">Pro</span>') +
+          '<span class="theme-tag tone ' + (day ? 'day' : 'night') + '">' + (day ? T('نهاري', 'Day') : T('ليلي', 'Night')) + '</span>' +
           '</button>';
       }).join('') +
       '</div><p class="hint">' + T('الأحمر متاح في كل الباقات. الباقي في Pro.', 'Red comes with every plan. The rest are part of Pro.') + '</p></div></div></div>';

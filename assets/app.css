@@ -674,3 +674,10 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
 @keyframes nkTwinkle{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes nkSmokeDrift{from{transform:translate3d(-2%,-1%,0)}to{transform:translate3d(2%,1%,0)}}
 @media (prefers-reduced-motion: reduce){html[data-theme=sky]::after,html[data-theme=rain]::after,html[data-theme=stars]::after,html[data-theme=smoke]::after{animation:none!important}}
+
+/* the label on a theme card says what the theme is, not what it costs: night
+   for a dark background, day for a bright one. The plan is said once, in the
+   line under the grid, instead of on twenty-four cards. */
+.theme-tag.tone{text-transform:none;letter-spacing:0;font-size:11px;background:transparent;border:1px solid var(--line);color:var(--text-3)}
+.theme-tag.tone.night{background:rgba(255,255,255,.05);border-color:var(--line);color:var(--text-2)}
+.theme-tag.tone.day{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.26);color:var(--text)}
