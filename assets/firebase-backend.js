@@ -152,13 +152,18 @@
   }
 
   var OWNER_COLOUR = '#e11d2e';
+  /* Thirteen of these used to be too dark to read on the room's own
+     background (#08080a): a member who picked one had a name at 2.3-4.2:1,
+     under the 4.5 a line of 13px text needs. Measured on the live room; each
+     entry below is the same hue, lifted until it reads at 4.6:1 or better.
+     A colour already stored on an account is untouched. */
   var MEMBER_COLOURS = [
-    '#2563eb', '#0ea5e9', '#06b6d4', '#14b8a6', '#10b981', '#22c55e',
+    '#3b73ed', '#0ea5e9', '#06b6d4', '#14b8a6', '#10b981', '#22c55e',
     '#84cc16', '#eab308', '#f59e0b', '#f97316', '#a855f7', '#8b5cf6',
-    '#d946ef', '#78716c', '#64748b',
-    '#4f46e5', '#0284c7', '#0d9488', '#16a34a', '#65a30d', '#ca8a04',
-    '#c2410c', '#be185d', '#a21caf', '#7e22ce', '#0e7490', '#475569',
-    '#57534e', '#b45309', '#1e40af'
+    '#d946ef', '#827a75', '#6c7d95',
+    '#736cea', '#0284c7', '#0d9488', '#16a34a', '#65a30d', '#ca8a04',
+    '#d9490d', '#e42977', '#cc26dc', '#a256e3', '#1086a6', '#677b98',
+    '#817b74', '#c55b0a', '#5375e2'
   ];
   function colourKeyOf(colour) { return String(colour || '').replace('#', '').toLowerCase(); }
 

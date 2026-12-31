@@ -151,28 +151,30 @@ It answers in the chat, in the language he wrote in.
 
 ### Where it runs
 
-On a hosted Worker, not on his PC: an OpenAI-compatible gateway that pools
-several free providers, at
+On two hosted Workers, not on his PC: the push Worker
+(`https://nokveth-push.abdallah-mohamed2910.workers.dev`) holds the gateway key
+as a secret and answers `/ai`; behind it sits an OpenAI-compatible gateway that
+pools several free providers, at
 `https://shinigami-gateway.abdallah-mohamed2910.workers.dev/v1`. The page calls
-it straight from the browser, so it works on his phone too. The Worker only
-answers the origin `https://nokveth.podu.dev`.
+the push Worker, so it works on his phone too, and the gateway only answers the
+origin `https://nokveth.podu.dev`.
 
-`assets/config.js` holds where to look and the key:
+`assets/config.js` holds where to look and nothing secret:
 
 ```js
 ai: {
   endpoint: "https://shinigami-gateway.abdallah-mohamed2910.workers.dev/v1",
   model: "auto",
-  key: "sk-nkv-..."
+  proxy: "https://nokveth-push.abdallah-mohamed2910.workers.dev"
 }
 ```
 
-That key is a gateway key, not an account secret, and this repository is
-public: it is readable by anyone who opens the page. What it buys a stranger is
-the gateway's own quota, nothing else - it opens no account and no data. If it
-is ever abused, rotate it in the Worker and paste the new one here; nothing else
-changes. Never put an account password, a Firebase service account or a
-Cloudinary API secret in this file.
+No key goes in this file and this repository is public, so none ever should.
+`/ai` takes a request only from a signed-in account with a valid Firebase ID
+token, and it reaches the gateway through its service binding, so the key never
+leaves the Worker. Rotate it with `wrangler secret put AI_GATEWAY_KEY` on the
+push Worker; nothing in the page changes. Never put an account password, a
+Firebase service account or a Cloudinary API secret in this file either.
 
 ### What it can do
 
