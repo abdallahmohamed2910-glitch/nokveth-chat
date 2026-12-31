@@ -450,7 +450,10 @@
       if (!raw) { say(T('أي أمر؟', 'Which command?')); return null; }
       var f = b.fold ? b.fold(raw).s : raw.toLowerCase();
       if (f.indexOf('اعلن') === 0 || f.indexOf('اعلان') === 0) {
-        var body = str((args && args.text) || raw.replace(/^(اعلن|اعلان)\s*/, ''), 1000);
+        /* the words can arrive in args.text, or after the command word itself;
+           anything else is an announcement with nothing in it, and the card
+           says so rather than publishing an empty one */
+        var body = str((args && (args.text || args.body || args.message)) || raw.replace(/^\s*(اعلن|اعلان)\s*/, ''), 1000);
         return CONFIRM.announce.card({ text: body });
       }
       var key = CMD_ALIASES[f] || CMD_ALIASES[String(f).split(' ')[0]];
