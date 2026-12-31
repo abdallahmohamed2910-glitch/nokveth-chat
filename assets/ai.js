@@ -372,6 +372,49 @@
     return T('بعد ' + Math.round(h / 24) + ' يوم', 'in ' + Math.round(h / 24) + ' days');
   }
 
+  /* The model is asked for an English key, and it answers with one most of the
+     time - but it also answers in Arabic, or with the word it likes better.
+     Every one of those lands on the same read instead of on a refusal. */
+  var READ_KEYS = {
+    now: ['now', 'time', 'date', 'الساعه', 'الوقت', 'التاريخ', 'الساعة'],
+    counts: ['counts', 'numbers', 'stats', 'الارقام', 'الأرقام', 'احصائيات', 'إحصائيات', 'عدد'],
+    plans: ['plans', 'plan', 'prices', 'price', 'الخطط', 'خطه', 'خطة', 'الاسعار', 'الأسعار', 'سعر'],
+    scheduled: ['scheduled', 'schedule', 'next', 'المجدول', 'المجدوله', 'المجدولة', 'الجاي', 'القادم'],
+    rooms: ['rooms', 'room', 'list', 'الرومات', 'رومات', 'الروم'],
+    online: ['online', 'online_now', 'اونلاين', 'أونلاين', 'الموجودين'],
+    members: ['members', 'accounts', 'الاعضاء', 'الأعضاء', 'الحسابات', 'المستخدمين'],
+    prayer: ['prayer', 'prayers', 'الصلاه', 'الصلاة', 'الصلوات'],
+    lock: ['lock', 'القفل', 'قفل'],
+    texts: ['texts', 'greeting', 'النصوص', 'الرسايل', 'النص'],
+    blocked: ['blocked', 'words', 'القايمه', 'القائمة', 'الممنوعه', 'الممنوعة'],
+    announcements: ['announcements', 'announcement', 'الاعلانات', 'الإعلانات', 'اعلانات'],
+    theme: ['theme', 'themes', 'الثيم', 'الثيمات']
+  };
+
+  function readKey(raw) {
+    var w = String(raw || '').trim().toLowerCase();
+    if (!w) return '';
+    var b = bridge();
+    var folded = b && b.fold ? b.fold(w).s : w;
+    var hit = '';
+    Object.keys(READ_KEYS).forEach(function (key) {
+      if (hit) return;
+      READ_KEYS[key].forEach(function (alias) {
+        if (hit) return;
+        var a = b && b.fold ? b.fold(alias).s : alias;
+        if (w === alias || folded === a) hit = key;
+      });
+    });
+    if (!hit) {
+      /* last resort: the key is a word inside what it sent */
+      Object.keys(READ_KEYS).forEach(function (key) {
+        if (hit) return;
+        if (w.indexOf(key) !== -1) hit = key;
+      });
+    }
+    return hit || w;
+  }
+
   /* ---------------- actions: OPEN ---------------- */
 
   function str(v, max) {
@@ -516,7 +559,7 @@
     /* a read answers with a line of fact and hands it back to the model for
        one more turn, so "كام واحد" gets a real number, not a guess */
     read: function (args) {
-      var what = str(args && args.what, 40).toLowerCase();
+      var what = readKey(str(args && (args.what || args.key || args.name), 60));
       var b = bridge();
       if (!b) return null;
       if (what === 'counts' || what === 'numbers') {
@@ -615,8 +658,8 @@
         return Promise.resolve(T('الثيم الحالي: ' + ti.name + '. المتاح: ' + ti.list.map(function (t) { return t.id; }).join('، ') + '.',
           'Current theme: ' + ti.name + '.'));
       }
-      say(T('القراءة دي مش متاحة. المتاح: counts، blocked، texts، prayer، lock، members.',
-        'That read is not available. Available: counts, blocked, texts, prayer, lock, members.'));
+      say(T('القراءة دي مش متاحة. المتاح: now، counts، plans، scheduled، rooms، online، members، prayer، lock، texts، blocked، announcements، theme.',
+        'That read is not available. Available: now, counts, plans, scheduled, rooms, online, members, prayer, lock, texts, blocked, announcements, theme.'));
       return null;
     }
   };
@@ -1147,7 +1190,11 @@
       return callGateway(msgs).then(function (reply) {
         var out = parseReply(reply);
         (out.remember || []).forEach(rememberFact);
-        if (out.say) { say(out.say); said = out.say; }
+        /* a read is one answer, not a "one second" line and then the answer:
+           the first turn of a read keeps its words back and only the turn that
+           has the facts speaks */
+        var isRead = !!(out.action && out.action.name === 'read');
+        if (out.say && !isRead) { say(out.say); said = out.say; }
         else if (reply) { said = said || String(reply).slice(0, 400); }
         if (!out.action) return null;
         var acted = propose(out.action);
