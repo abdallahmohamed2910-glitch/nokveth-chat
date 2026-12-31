@@ -752,7 +752,11 @@
 
     AI.busy = true;
     var slot = thinkStart();
-    var firstUser = text || T('[صورة]', '[an image]');
+    /* the site's own emoji are private-use characters that stand for a
+       picture, and a model reads nothing in them: they are dropped from what
+       is sent, and the words around them are what it answers */
+    var words = String(text || '').replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim();
+    var firstUser = words || (image ? T('[صورة]', '[an image]') : T('[إيموجي]', '[emoji]'));
     var said = '';
 
     Promise.all([loadMemory(), liveSnapshot()]).then(function () {
@@ -760,7 +764,7 @@
     }).then(function () {
       AI.busy = false;
       dropAt(slot);
-      persist(firstUser, said);
+      persist(text || firstUser, said);
     }).catch(function (err) {
       AI.busy = false;
       dropAt(slot);
@@ -895,40 +899,6 @@
       '<button type="button" class="ai-chip-x" data-ai-act="img-clear" aria-label="' + esc(T('شيل', 'Remove')) + '">×</button>';
   }
 
-  /* ---------------- static emoji ---------------- */
-
-  /* The site's own emoji are pictures with codes, and a picture of an emoji is
-     not an emoji to a model. This chat therefore carries plain Unicode ones:
-     the model reads them, and they survive being copied out of the page. */
-  var EMOJI = ('😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 😍 😘 😎 🤔 😕 😢 😭 😡 😱 😴 🤗 🤝 👍 👎 👏 🙏 ' +
-    '💪 ✌️ 🤞 👌 🫶 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ✨ 🔥 ⭐ 🌟 💯 ✅ ❌ ⚠️ ❓ ❗ ➕ ➖ ' +
-    '🎉 🎊 🎁 🎂 ☕ 🍵 🍽️ 🌙 ☀️ 🌧️ 🌹 🌸 🌿 🕊️ 📌 📎 🔗 📷 🎤 🎧 🎵 🎬 📱 💻 ' +
-    '🕌 📖 ✍️ 🧠 👀 🙌 👋 🤲 🫡 😌 😔 😞 🥲 😤 🤨 🫤 😬 😇 🤩 🥳 😋 🤤 🥺 😮').split(' ');
-
-  function emojiPanel() {
-    var panel = document.getElementById('aiEmoji');
-    if (!panel) return;
-    if (!panel.hidden) { panel.hidden = true; return; }
-    if (!panel.innerHTML) {
-      panel.innerHTML = EMOJI.map(function (e) {
-        return '<button type="button" class="ai-emoji" data-ai-act="emoji" data-e="' + esc(e) + '">' + esc(e) + '</button>';
-      }).join('');
-    }
-    panel.hidden = false;
-  }
-
-  function insertAtCaret(text) {
-    var input = document.getElementById('sysInput');
-    if (!input) return;
-    var start = input.selectionStart == null ? input.value.length : input.selectionStart;
-    var end = input.selectionEnd == null ? input.value.length : input.selectionEnd;
-    input.value = input.value.slice(0, start) + text + input.value.slice(end);
-    var at = start + text.length;
-    try { input.setSelectionRange(at, at); } catch (e) {}
-    input.focus();
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-
   /* ---------------- the wiring ---------------- */
 
   function onAct(ev) {
@@ -962,12 +932,6 @@
       return;
     }
     if (act === 'img-clear') { ev.preventDefault(); clearChip(); return; }
-    if (act === 'emoji') {
-      ev.preventDefault();
-      insertAtCaret(el.getAttribute('data-e') || '');
-      return;
-    }
-    if (act === 'emoji-toggle') { ev.preventDefault(); emojiPanel(); return; }
     if (act === 'forget') {
       ev.preventDefault();
       AI.hist = [];
@@ -1013,13 +977,6 @@
       });
     }
 
-    document.addEventListener('click', function (ev) {
-      var panel = document.getElementById('aiEmoji');
-      if (panel && !panel.hidden) {
-        var inside = (ev.target && ev.target.closest) ? ev.target.closest('#aiEmoji, [data-ai-act="emoji-toggle"]') : null;
-        if (!inside) panel.hidden = true;
-      }
-    }, true);
   }
 
   /* the app rebuilds the System chat every time it opens; the buttons live in
