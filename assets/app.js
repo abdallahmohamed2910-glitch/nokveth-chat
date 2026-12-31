@@ -15003,6 +15003,94 @@
       if (!state.backend || !state.backend.ownerRemoveAccount) return Promise.reject(new Error('not available'));
       return Promise.resolve(state.backend.ownerRemoveAccount(uid, name));
     },
+    /* ---- live reads ----
+       Every one of these reads the same state the matching screen reads, so
+       the assistant answers with the app's own numbers instead of sending him
+       to open a screen. Nothing here writes. */
+    nowInfo: function () {
+      var d = new Date();
+      function fmt(o) { try { return new Intl.DateTimeFormat('ar-EG', o).format(d); } catch (e) { return ''; } }
+      return {
+        time: fmt({ hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }),
+        date: fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Cairo' }),
+        tz: 'Africa/Cairo'
+      };
+    },
+    plansInfo: function () {
+      return Promise.resolve(sysPlansLoad()).then(function () {
+        var prices = (SYS.plans && SYS.plans.prices) || {};
+        var hidden = (SYS.plans && SYS.plans.hidden) || {};
+        return {
+          rows: sysPlanRows().map(function (r) {
+            return { id: r.id, ar: r.ar || r.en || r.k, en: r.en || r.ar || r.k, free: r.free, pro: r.pro, max: r.max };
+          }),
+          prices: { free: prices.free, pro: prices.pro, max: prices.max, per: prices.perAr || prices.perEn || '' },
+          hidden: { free: !!hidden.free, pro: !!hidden.pro, max: !!hidden.max }
+        };
+      });
+    },
+    planPatch: function (op) {
+      op = op || {};
+      return Promise.resolve(sysPlansLoad()).then(function () {
+        var rows = sysPlanRows();
+        var prices = JSON.parse(JSON.stringify((SYS.plans && SYS.plans.prices) || {}));
+        var hidden = JSON.parse(JSON.stringify((SYS.plans && SYS.plans.hidden) || {}));
+        var tiers = ['free', 'pro', 'max'];
+        if (op.op === 'cell') {
+          rows.forEach(function (r) { if (r.id === op.row && tiers.indexOf(op.tier) >= 0) r[op.tier] = !!op.on; });
+        } else if (op.op === 'price') {
+          if (tiers.indexOf(op.tier) >= 0) prices[op.tier] = String(op.value == null ? '' : op.value);
+        } else if (op.op === 'hide') {
+          if (tiers.indexOf(op.tier) >= 0) hidden[op.tier] = !!op.on;
+        } else if (op.op === 'add') {
+          var label = String(op.ar || op.en || '').trim().slice(0, 60);
+          if (!label) return Promise.reject(new Error('no label'));
+          rows.push({
+            id: 'r' + (rows.length + 1) + 'x' + Math.random().toString(36).slice(2, 6),
+            k: '', g: 'custom', gAr: 'مخصص', en: label, ar: label,
+            free: !!op.free, pro: !!op.pro, max: !!op.max
+          });
+        } else if (op.op === 'remove') {
+          rows = rows.filter(function (r) { return r.id !== op.row; });
+        }
+        return sysPlansSave({ rows: rows, prices: prices, hidden: hidden, showOnUpgrade: !!(SYS.plans && SYS.plans.showOnUpgrade) });
+      });
+    },
+    scheduled: function () {
+      if (!state.backend || !state.backend.listScheduledAll) return Promise.resolve([]);
+      return Promise.resolve(state.backend.listScheduledAll()).catch(function () { return []; });
+    },
+    onlineNames: function () {
+      return (state.online || []).map(function (o) { return (o && o.name) || ''; }).filter(Boolean);
+    },
+    themeInfo: function () {
+      var cur = normaliseTheme(document.documentElement.getAttribute('data-theme'));
+      return {
+        current: cur.id, name: cur.name,
+        list: THEMES.map(function (t) { return { id: t.id, name: t.name, free: !!t.free }; })
+      };
+    },
+    setTheme: function (id) { return pickTheme(String(id || '')); },
+    sendRoomMessage: function (roomId, text) {
+      if (!state.backend || !state.backend.sendRoomMessage) return Promise.reject(new Error('not available'));
+      return Promise.resolve(state.backend.sendRoomMessage(roomId || PUBLIC_ROOM, {
+        text: String(text || ''), media: null, replyTo: null
+      }));
+    },
+    createRoom: function (name) {
+      if (!state.backend || !state.backend.createRoom) return Promise.reject(new Error('not available'));
+      return Promise.resolve(state.backend.createRoom(String(name || '')));
+    },
+    roomsInfo: function () {
+      return (state.rooms || []).map(function (r) {
+        return {
+          id: r.id, name: r.name,
+          owner: r.ownerName || r.owner || '',
+          members: (r.members || []).length,
+          at: r.at || r.lastAt || r.lastMessageAt || null
+        };
+      });
+    },
     /* removing what the assistant can see, so a delete is always about a
        named thing: the list it reads, the search it uses, and the two deletes
        the app already has */

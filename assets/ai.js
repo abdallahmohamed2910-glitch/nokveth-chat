@@ -342,6 +342,36 @@
     return { say: text, action: null, remember: [] };
   }
 
+  /* ---------------- when things happen ---------------- */
+
+  function whenMs(v) {
+    if (v == null) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v === 'object' && typeof v.toMillis === 'function') { try { return v.toMillis(); } catch (e) { return 0; } }
+    if (typeof v === 'object' && typeof v.seconds === 'number') return v.seconds * 1000;
+    var t = Date.parse(String(v));
+    return isNaN(t) ? 0 : t;
+  }
+
+  function whenText(v) {
+    var ms = whenMs(v);
+    if (!ms) return '';
+    try {
+      return new Intl.DateTimeFormat('ar-EG', {
+        day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo'
+      }).format(new Date(ms));
+    } catch (e) { return new Date(ms).toISOString().slice(0, 16); }
+  }
+
+  function leftText(ms) {
+    if (ms == null || ms <= 0) return T('فات ميعادها', 'its time has passed');
+    var m = Math.round(ms / 60000);
+    if (m < 60) return T('بعد ' + m + ' دقيقة', 'in ' + m + ' minutes');
+    var h = Math.round(m / 60);
+    if (h < 24) return T('بعد ' + h + ' ساعة', 'in ' + h + ' hours');
+    return T('بعد ' + Math.round(h / 24) + ' يوم', 'in ' + Math.round(h / 24) + ' days');
+  }
+
   /* ---------------- actions: OPEN ---------------- */
 
   function str(v, max) {
@@ -366,6 +396,22 @@
       if (got && want && (got.indexOf(want) === 0 || want.indexOf(got) === 0)) { hit = a; hits += 1; }
     });
     return hits === 1 ? hit : null;
+  }
+
+  /* a plan row by its id or by its own words, folded the way the site folds */
+  function findPlanRow(rows, want, b) {
+    var w = str(want, 60);
+    if (!w) return null;
+    var hit = null, hits = 0;
+    (rows || []).forEach(function (r) {
+      if (r.id === w) { hit = r; hits = 1; return; }
+      var a = b.fold ? b.fold(String(r.ar || '')).s : String(r.ar || '').toLowerCase();
+      var e = b.fold ? b.fold(String(r.en || '')).s : String(r.en || '').toLowerCase();
+      var q = b.fold ? b.fold(w).s : w.toLowerCase();
+      if (!q) return;
+      if ((a && (a === q || a.indexOf(q) !== -1)) || (e && (e === q || e.indexOf(q) !== -1))) { hit = r; hits += 1; }
+    });
+    return hits === 1 ? hit : (hits > 1 ? null : null);
   }
 
   function findRoom(name) {
@@ -508,6 +554,67 @@
         return Promise.resolve(names.length ? T('الأعضاء (' + names.length + '): ' + names.join('، '), 'Members (' + names.length + '): ' + names.join(', '))
           : T('مفيش أعضاء.', 'No members.'));
       }
+      if (what === 'now' || what === 'time' || what === 'date') {
+        var n = b.nowInfo ? b.nowInfo() : null;
+        if (!n) return null;
+        return Promise.resolve(T('دلوقتي ' + n.time + '، ' + n.date + ' (توقيت القاهرة).',
+          'It is ' + n.time + ', ' + n.date + ' (Cairo time).'));
+      }
+      if (what === 'plans' || what === 'plan') {
+        if (!b.plansInfo) return null;
+        return b.plansInfo().then(function (p) {
+          var parts = [];
+          ['free', 'pro', 'max'].forEach(function (tier) {
+            var v = p.prices && p.prices[tier];
+            parts.push(tier + ' ' + (v === '' || v == null ? 'بدون سعر' : v));
+          });
+          var on = (p.rows || []).filter(function (r) { return r.pro; }).slice(0, 6)
+            .map(function (r) { return r.ar || r.en; }).join('، ');
+          return T('الخطط: ' + parts.join('، ') + ' ' + ((p.prices && p.prices.per) || '') +
+            '. الجدول فيه ' + (p.rows || []).length + ' ميزة، وPro مفعّل فيها: ' + (on || 'مفيش') + '.',
+            'Plans: ' + parts.join(', ') + '. ' + (p.rows || []).length + ' features; Pro has: ' + (on || 'none') + '.');
+        });
+      }
+      if (what === 'scheduled' || what === 'next') {
+        if (!b.scheduled) return null;
+        return b.scheduled().then(function (rows) {
+          rows = (rows || []).filter(function (r) { return r && r.at; });
+          if (!rows.length) return T('مفيش رسايل مجدولة.', 'Nothing is scheduled.');
+          rows.sort(function (x, y) { return whenMs(x.at) - whenMs(y.at); });
+          var now = Date.now();
+          return T('فيه ' + rows.length + ' مجدولة. أقربها: «' + String(rows[0].text || '').slice(0, 60) +
+            '» ' + leftText(whenMs(rows[0].at) - now) + '.', rows.length + ' scheduled; the nearest is in ' + leftText(whenMs(rows[0].at) - now) + '.');
+        });
+      }
+      if (what === 'rooms' || what === 'room') {
+        if (!b.roomsInfo) return null;
+        var rs = b.roomsInfo() || [];
+        if (!rs.length) return Promise.resolve(T('مفيش رومات غير الروم العام.', 'There are no rooms but the public one.'));
+        return Promise.resolve(T('الرومات (' + rs.length + '): ' + rs.map(function (r) {
+          return r.name + ' (' + r.members + ' عضو' + (r.at ? '، آخر نشاط ' + whenText(r.at) : '') + ')';
+        }).join(' | '), 'Rooms: ' + rs.map(function (r) { return r.name + ' (' + r.members + ')'; }).join(', ')));
+      }
+      if (what === 'online') {
+        var on = b.onlineNames ? b.onlineNames() : [];
+        return Promise.resolve(on.length ? T('أونلاين دلوقتي: ' + on.join('، ') + '.', 'Online now: ' + on.join(', ') + '.')
+          : T('مفيش حد أونلاين غيرك.', 'Nobody else is online.'));
+      }
+      if (what === 'announcements' || what === 'announcement') {
+        if (!b.announcements) return null;
+        return b.announcements().then(function (list) {
+          list = list || [];
+          if (!list.length) return T('مفيش إعلانات.', 'There are no announcements.');
+          return T('آخر ' + Math.min(list.length, 5) + ' إعلان: ' + list.slice(0, 5).map(function (a, i) {
+            return (i + 1) + ') «' + String(a.text || '').slice(0, 50) + '» ' + whenText(a.at);
+          }).join(' | '), 'Announcements: ' + list.length);
+        });
+      }
+      if (what === 'theme') {
+        var ti = b.themeInfo ? b.themeInfo() : null;
+        if (!ti) return null;
+        return Promise.resolve(T('الثيم الحالي: ' + ti.name + '. المتاح: ' + ti.list.map(function (t) { return t.id; }).join('، ') + '.',
+          'Current theme: ' + ti.name + '.'));
+      }
       say(T('القراءة دي مش متاحة. المتاح: counts، blocked، texts، prayer، lock، members.',
         'That read is not available. Available: counts, blocked, texts, prayer, lock, members.'));
       return null;
@@ -537,6 +644,159 @@
   }
 
   var CONFIRM = {
+    /* a message into a room, as him, named with the room and the words */
+    send_room_message: {
+      card: function (args) {
+        var b = bridge();
+        var want = str(args && (args.room || args.roomName), 60);
+        var text = str(args && args.text, 2000);
+        if (!text) { say(T('اكتب الرسالة الأول.', 'Write the message first.')); return false; }
+        var hit = null;
+        (b.rooms() || []).forEach(function (r) {
+          var a = b.fold ? b.fold(String(r.name || '')).s : String(r.name || '').toLowerCase();
+          var w = b.fold ? b.fold(want || 'general').s : String(want || 'general').toLowerCase();
+          if (a && a === w) hit = r;
+        });
+        if (!hit && want && !/^(general|العام|الروم العام)$/i.test(want)) {
+          say(T('مفيش روم بالاسم ده.', 'No room has that name.'));
+          return false;
+        }
+        var id = hit ? hit.id : 'general';
+        var name = hit ? hit.name : T('الروم العام', 'the public room');
+        confirmCard(T('رسالة في ' + name, 'A message in ' + name), text,
+          T('هتتنشر باسمك انت في الروم ده.', 'It goes in as you, in that room.'),
+          { name: 'send_room_message', args: { id: id, room: name, text: text } });
+        return true;
+      },
+      run: function (args) {
+        return bridge().sendRoomMessage(str(args.id, 80), str(args.text, 2000)).then(function () {
+          card({ label: T('اتبعتت', 'Sent'), text: str(args.room, 60) + ' — ' + str(args.text, 120) });
+        });
+      }
+    },
+    create_room: {
+      card: function (args) {
+        var name = str(args && args.name, 32);
+        if (name.length < 2) { say(T('اسم الروم حرفين على الأقل.', 'A room name needs at least two letters.')); return false; }
+        confirmCard(T('روم جديد', 'A new room'), name,
+          T('هيتعمل روم بالاسم ده وانت صاحبه، وتقدر تضيف الناس بعد كده.', 'The room is created with you as its owner; you can add people after.'),
+          { name: 'create_room', args: { name: name } });
+        return true;
+      },
+      run: function (args) {
+        return bridge().createRoom(str(args.name, 32)).then(function () {
+          card({ label: T('اتعمل', 'Created'), text: str(args.name, 32) });
+        });
+      }
+    },
+    set_theme: {
+      card: function (args) {
+        var b = bridge();
+        var info = b.themeInfo ? b.themeInfo() : null;
+        if (!info) { say(T('الثيم مش متاح دلوقتي.', 'Themes are not available just now.')); return false; }
+        var want = str(args && (args.theme || args.id || args.name), 40);
+        var hit = null;
+        (info.list || []).forEach(function (t) {
+          var a = b.fold ? b.fold(t.name).s : String(t.name).toLowerCase();
+          var w = b.fold ? b.fold(want).s : want.toLowerCase();
+          if (t.id === want || (a && a === w)) hit = t;
+        });
+        if (!hit) {
+          say(T('مفيش ثيم بالاسم ده. المتاح: ' + (info.list || []).map(function (t) { return t.id; }).join('، ') + '.',
+            'No theme by that name. Available: ' + (info.list || []).map(function (t) { return t.id; }).join(', ') + '.'));
+          return false;
+        }
+        confirmCard(T('تغيير الثيم', 'Change the theme'), hit.name,
+          T('الثيم بيتغير على الجهاز ده، والحالي ' + info.name + '.', 'The theme changes on this device; it is ' + info.name + ' now.'),
+          { name: 'set_theme', args: { id: hit.id, name: hit.name } });
+        return true;
+      },
+      run: function (args) {
+        bridge().setTheme(str(args.id, 40));
+        card({ label: T('اتغيّر', 'Changed'), text: str(args.name, 40) });
+        return null;
+      }
+    },
+    /* the plans table: one cell, one price, one new feature, one removed */
+    plan_cell: {
+      card: function (args) {
+        var b = bridge();
+        if (!b.plansInfo) return false;
+        return b.plansInfo().then(function (p) {
+          var row = findPlanRow(p.rows || [], args && (args.row || args.feature), b);
+          var tier = str(args && args.tier, 8).toLowerCase();
+          if (!row) { say(T('مفيش ميزة بالاسم ده في جدول الخطط.', 'No feature by that name in the plans table.')); return false; }
+          if (['free', 'pro', 'max'].indexOf(tier) < 0) { say(T('الخطة free أو pro أو max.', 'The plan is free, pro or max.')); return false; }
+          var on = (args && args.on !== undefined) ? args.on === true : !row[tier];
+          confirmCard(T('تعديل ميزة في الخطط', 'Edit a plan feature'),
+            (row.ar || row.en) + ' — ' + tier + ': ' + (on ? T('مفعّلة', 'on') : T('مقفولة', 'off')),
+            T('الجدول بيتحفظ على طول لكل الأعضاء.', 'The table is saved at once for every member.'),
+            { name: 'plan_cell', args: { row: row.id, tier: tier, on: on, label: row.ar || row.en } });
+          return true;
+        });
+      },
+      run: function (args) {
+        return bridge().planPatch({ op: 'cell', row: str(args.row, 40), tier: str(args.tier, 8), on: args.on === true })
+          .then(function () { card({ label: T('اتحفظ', 'Saved'), text: str(args.label, 60) + ' — ' + str(args.tier, 8) + ': ' + (args.on ? 'on' : 'off') }); });
+      }
+    },
+    plan_price: {
+      card: function (args) {
+        var b = bridge();
+        if (!b.plansInfo) return false;
+        return b.plansInfo().then(function (p) {
+          var tier = str(args && args.tier, 8).toLowerCase();
+          if (['free', 'pro', 'max'].indexOf(tier) < 0) { say(T('الخطة free أو pro أو max.', 'The plan is free, pro or max.')); return false; }
+          var value = str(args && (args.value != null ? args.value : args.price), 12);
+          var before = (p.prices && p.prices[tier] != null) ? String(p.prices[tier]) : '';
+          confirmCard(T('سعر ' + tier, 'The price of ' + tier), (value || T('بدون سعر', 'no price')),
+            T('كان ' + (before || 'بدون سعر') + '، وهيبقى ' + (value || 'بدون سعر') + ' ' + ((p.prices && p.prices.per) || '') + '.',
+              'It was ' + (before || 'none') + ' and becomes ' + (value || 'none') + '.'),
+            { name: 'plan_price', args: { tier: tier, value: value } });
+          return true;
+        });
+      },
+      run: function (args) {
+        return bridge().planPatch({ op: 'price', tier: str(args.tier, 8), value: str(args.value, 12) })
+          .then(function () { card({ label: T('اتحفظ', 'Saved'), text: str(args.tier, 8) + ' = ' + (str(args.value, 12) || '—') }); });
+      }
+    },
+    plan_add: {
+      card: function (args) {
+        var label = str(args && (args.label || args.feature || args.name), 60);
+        if (!label) { say(T('اسم الميزة الجديدة إيه؟', 'What is the new feature called?')); return false; }
+        var tiers = ['free', 'pro', 'max'].filter(function (t) { return args && args[t] === true; });
+        if (!tiers.length) tiers = ['pro'];
+        confirmCard(T('ميزة جديدة في الخطط', 'A new plan feature'), label,
+          T('هتتضاف للجدول ومفعّلة في: ' + tiers.join('، ') + '.', 'It is added to the table, on for: ' + tiers.join(', ') + '.'),
+          { name: 'plan_add', args: { label: label, free: tiers.indexOf('free') >= 0, pro: tiers.indexOf('pro') >= 0, max: tiers.indexOf('max') >= 0 } });
+        return true;
+      },
+      run: function (args) {
+        return bridge().planPatch({
+          op: 'add', ar: str(args.label, 60), en: str(args.label, 60),
+          free: args.free === true, pro: args.pro === true, max: args.max === true
+        }).then(function () { card({ label: T('اتضافت', 'Added'), text: str(args.label, 60) }); });
+      }
+    },
+    plan_remove: {
+      card: function (args) {
+        var b = bridge();
+        if (!b.plansInfo) return false;
+        return b.plansInfo().then(function (p) {
+          var row = findPlanRow(p.rows || [], args && (args.row || args.feature || args.label), b);
+          if (!row) { say(T('مفيش ميزة بالاسم ده في الجدول.', 'No feature by that name in the table.')); return false; }
+          confirmCard(T('شيل ميزة من الخطط', 'Remove a plan feature'), row.ar || row.en,
+            T('الصف ده هيتشال من الجدول خالص.', 'The row goes out of the table.'),
+            { name: 'plan_remove', args: { row: row.id, label: row.ar || row.en } }, 'danger');
+          return true;
+        });
+      },
+      run: function (args) {
+        return bridge().planPatch({ op: 'remove', row: str(args.row, 40) })
+          .then(function () { card({ label: T('اتشالت', 'Removed'), text: str(args.label, 60) }); });
+      }
+    },
     /* removing an announcement: he has to see which one, in its own words,
        before it goes. The id is what is deleted, never a guess. */
     delete_announcement: {
