@@ -47,3 +47,12 @@
    where image-set or AVIF is unknown, the line above it still stands. */
 .nkemo.nk-spr{background-image:url(emoji-sprite.webp)!important;background-image:image-set(url(emoji-sprite.avif) type("image/avif"),url(emoji-sprite.webp) type("image/webp"))!important}
 .emoji-cell i{background-image:url(emoji-sprite.webp);background-image:image-set(url(emoji-sprite.avif) type("image/avif"),url(emoji-sprite.webp) type("image/webp"))}
+/* the pill's controls are 32px circles by design, and they live here, after
+   app.css, so the 44px rule there never reached them. The picture stays 32;
+   the box a thumb can land on is 44. */
+@media (pointer:coarse){
+  .nk-pill .attach-btn,.nk-pill .emoji-btn,.nk-pill .sticker-btn,.nk-pill .mic-btn,
+  .composer.nk-pilled .mic-btn{position:relative}
+  .nk-pill .attach-btn::after,.nk-pill .emoji-btn::after,.nk-pill .sticker-btn::after,
+  .nk-pill .mic-btn::after,.composer.nk-pilled .mic-btn::after{content:"";position:absolute;inset:-6px;border-radius:50%}
+}

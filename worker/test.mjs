@@ -373,6 +373,12 @@ console.log('room summary: the plan table');
 /* the same table the page reads. The owner moved the recap to Pro, and one
    Free account tries it anyway: the client gate is what a person sees, this
    one is what a direct call meets. */
+/* V64 — the opening week puts every account on the top plan until its own
+   instant, so these two assertions have to run with the clock past it.
+   Without this the suite reports two failures on a correct Worker for the
+   whole promo week (it did on 2026-12-31). */
+const realNow = Date.now;
+Date.now = () => 1798754400000 + 1000;
 fs['settings/plans'] = { flags: { summary: { free: false, pro: true, max: true } } };
 fs['accounts/u7'] = { tier: 'free' };
 const t7 = await idToken('u7');
@@ -388,6 +394,7 @@ ok('the same account on Pro gets it', r.status === 200, r.status);
 r = await call('POST', '/summary', { since: windowStart }, await idToken('PFs2SwBkwGOUlOq1bmOnMzRZH8G2'));
 ok('the owner is never locked out of his own feature', r.status === 200, r.status);
 
+Date.now = realNow;
 fs['settings/plans'] = { flags: { chat: { free: true, pro: true, max: true } } };
 fs['accounts/u7'] = { tier: 'free' };
 r = await call('POST', '/summary', { since: windowStart }, t7);
