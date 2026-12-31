@@ -264,41 +264,20 @@
   }
 
   /* a song's picture comes from YouTube's own thumbnail host: free, no key.
-     If no size answers, the id does not point at a video that exists, so the
-     card says that instead of leaving a broken picture or a song that will
-     not play. */
-  function wireThumbs() {
-    try {
-      var root = document.querySelector('#sysTalk') || document;
-      var imgs = root.querySelectorAll('img[data-thumb]');
-      for (var i = 0; i < imgs.length; i++) {
-        (function (img) {
-          if (img.getAttribute('data-wired')) return;
-          img.setAttribute('data-wired', '1');
-          var sizes = ['hqdefault', 'mqdefault', 'default'];
-          var step = 0;
-          /* YouTube answers a missing thumbnail with a 120x90 placeholder and a
-             success, not an error, so the picture has to be measured and not
-             just listened to */
-          var check = function () {
-            if (img.naturalWidth > 120) return;
-            step++;
-            if (step < sizes.length) {
-              img.src = 'https://i.ytimg.com/vi/' + img.getAttribute('data-thumb') + '/' + sizes[step] + '.jpg';
-              return;
-            }
-            var box = img.parentNode;
-            if (box) {
-              box.innerHTML = '<div class="sys-note" dir="auto">' +
-                T('اللينك ده مش شغال على يوتيوب. ابعتلي لينك تاني وأنا أضيفه.',
-                  'That link does not answer on YouTube. Send me another one and I will add it.') + '</div>';
-            }
-          };
-          img.addEventListener('error', check);
-          img.addEventListener('load', check);
-        })(imgs[i]);
-      }
-    } catch (e) {}
+     The picture is checked before the card is drawn, because a missing
+     thumbnail answers with a 120x90 placeholder and a success, not an error. */
+  function thumbIsReal(id) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function (ok) { if (!done) { done = true; resolve(ok); } };
+      try {
+        var im = new Image();
+        im.onload = function () { finish(im.naturalWidth > 120); };
+        im.onerror = function () { finish(false); };
+        im.src = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+        setTimeout(function () { finish(false); }, 4000);
+      } catch (e) { finish(false); }
+    });
   }
 
   function pushRaw(html) {
@@ -1523,22 +1502,25 @@
             return false;
           }
           var given = str(args && args.title, 90);
-          return songTitle(id).then(function (real) {
+          return Promise.all([songTitle(id), thumbIsReal(id)]).then(function (both) {
+            var real = both[0], realPicture = both[1];
             var title = (given || real || id).slice(0, 90);
             var thumb = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
             card({
               label: T('أغنية في ' + hit.name, 'A song in ' + hit.name),
               text: title,
-              body: '<div class="sys-note" dir="auto"><img data-thumb="' + id + '" src="' + thumb + '" alt="" ' +
-                'style="max-width:100%;max-height:200px;border-radius:10px;display:block;margin:4px auto"></div>',
-              note: T('هتنزل آخر قايمة الأغاني في الألبوم ده، والناس هتشوفها على طول.', 'It goes to the end of that album, and everyone sees it at once.'),
+              body: realPicture
+                ? '<div class="sys-note" dir="auto"><img src="' + thumb + '" alt="" ' +
+                  'style="max-width:100%;max-height:200px;border-radius:10px;display:block;margin:4px auto"></div>'
+                : '',
+              note: realPicture
+                ? T('هتنزل آخر قايمة الأغاني في الألبوم ده، والناس هتشوفها على طول.', 'It goes to the end of that album, and everyone sees it at once.')
+                : T('اللينك ده مش شغال على يوتيوب. ابعتلي لينك تاني وأنا أضيفه.', 'That link does not answer on YouTube. Send me another one and I will add it.'),
               buttons: [
                 { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'primary', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'add_song', args: { albumId: hit.id, album: hit.name, videoId: id, title: title } }) } },
                 { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
               ]
             });
-            /* the picture loads after the card is on the page */
-            setTimeout(wireThumbs, 0);
             return true;
           });
         }).catch(function () {
