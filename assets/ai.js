@@ -807,6 +807,35 @@
   }
 
   var CONFIRM = {
+    /* a picture into a room: it names the picture first, and the card shows
+       the address so he can see what is about to land in his room */
+    send_picture: {
+      card: function (args) {
+        var b = bridge();
+        var url = str(args && (args.url || args.link), 500);
+        if (!/^https:\/\//i.test(url)) { say(T('محتاج رابط صورة يبدأ بـ https.', 'I need an image address that starts with https.')); return false; }
+        var want = str(args && (args.room || args.roomName), 60);
+        var hit = null;
+        (b.rooms() || []).forEach(function (r) {
+          var a = b.fold ? b.fold(String(r.name || '')).s : String(r.name || '').toLowerCase();
+          var w = b.fold ? b.fold(want || 'general').s : String(want || 'general').toLowerCase();
+          if (a && a === w) hit = r;
+        });
+        var name = hit ? hit.name : T('الروم العام', 'the public room');
+        confirmCard(T('صورة في ' + name, 'A picture in ' + name), url,
+          T('هتنزل كصورة في الشات، مش كرابط.', 'It lands as a picture in the chat, not as a link.'),
+          { name: 'send_picture', args: { id: hit ? hit.id : 'general', room: name, url: url, name: str(args && args.name, 60), caption: str(args && args.caption, 200) } });
+        return true;
+      },
+      run: function (args) {
+        return bridge().sendPicture(str(args.id, 80), str(args.url, 500), str(args.name, 60), str(args.caption, 200))
+          .then(function () {
+            card({ label: T('نزلت', 'Posted'), text: str(args.room, 60) });
+          }, function (err) {
+            card({ label: T('مش قادر', 'Could not'), text: (err && err.message) || 'error', warn: true });
+          });
+      }
+    },
     /* a message into a room, as him, named with the room and the words */
     send_room_message: {
       card: function (args) {

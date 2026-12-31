@@ -15071,6 +15071,18 @@
       };
     },
     setTheme: function (id) { return pickTheme(String(id || '')); },
+    /* a picture in a room: the same message a photo from the phone makes, with
+       the media object the bubble already knows how to draw */
+    sendPicture: function (roomId, url, name, caption) {
+      if (!state.backend || !state.backend.sendRoomMessage) return Promise.reject(new Error('not available'));
+      var u = String(url || '').trim();
+      if (!/^https:\/\//i.test(u)) return Promise.reject(new Error('picture_url'));
+      return Promise.resolve(state.backend.sendRoomMessage(roomId || PUBLIC_ROOM, {
+        text: String(caption || ''),
+        media: { kind: 'image', url: u, name: String(name || 'صورة'), type: 'image/jpeg', size: 0 },
+        replyTo: null
+      }));
+    },
     sendRoomMessage: function (roomId, text) {
       if (!state.backend || !state.backend.sendRoomMessage) return Promise.reject(new Error('not available'));
       return Promise.resolve(state.backend.sendRoomMessage(roomId || PUBLIC_ROOM, {
