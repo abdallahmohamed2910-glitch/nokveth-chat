@@ -548,6 +548,9 @@ const SIGN_WINDOW = 10 * 60 * 1000;
 const SIGN_DAY_LIMIT = 150;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SIGN_NEW_LIMIT = 5;
+/* a call asks for a credential once per session; sixty a day is a ceiling,
+   not a limit anybody real meets */
+const TURN_DAY_LIMIT = 60;
 const NEW_ACCOUNT_MS = 60 * 60 * 1000;
 
 /* one generic fixed-window counter, so a new ceiling is one call and not one
@@ -1053,6 +1056,9 @@ export default {
     const cors = corsFor(request, env);
     const url = new URL(request.url);
     const route = url.pathname.replace(/\/+$/, '') || '/';
+    /* every route below reads config and secrets through c; without this
+       line /ai and /turn threw "c is not defined" before they could answer */
+    const c = cfgOf(env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     try {
@@ -1097,7 +1103,16 @@ export default {
       /* short-lived TURN credentials: metered's API mints them here, so no
          static credential is ever published in the page. Without the secret
          the client is told plainly and falls back to STUN. */
+      /* V66 - a TURN credential is minted for a caller, so the caller has to
+         be one of ours. Without this line the route hands a relay credential
+         to anybody on the internet: the key stays on the server, but the door
+         it opens is the owner's metered quota, and the same hole the static
+         credential had comes back through it. */
       if (request.method === 'GET' && route === '/turn') {
+        const who = await verifyIdToken(bearer(request), env);
+        if (!(await underBucket(env, 'turn', who.uid, TURN_DAY_LIMIT, DAY_MS))) {
+          return json({ error: 'too_many', iceServers: [] }, 429, cors);
+        }
         const key = env.METERED_API_KEY;
         const domain = String(c.METERED_DOMAIN || 'global.relay.metered.ca');
         if (!key) return json({ error: 'turn_missing', iceServers: [] }, 200, cors);
