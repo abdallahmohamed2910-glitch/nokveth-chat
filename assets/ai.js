@@ -909,8 +909,15 @@
             'No theme by that name. Available: ' + (info.list || []).map(function (t) { return t.id; }).join(', ') + '.'));
           return false;
         }
+        /* the live theme comes back as an id, not a label: name it properly */
+        var curName = info.name || '';
+        if (!curName) {
+          var cid = info.id || info.current || '';
+          (info.list || []).forEach(function (t) { if (t.id === cid) curName = t.name; });
+          curName = curName || cid || '\u2014';
+        }
         confirmCard(T('تغيير الثيم', 'Change the theme'), hit.name,
-          T('الثيم بيتغير على الجهاز ده، والحالي ' + info.name + '.', 'The theme changes on this device; it is ' + info.name + ' now.'),
+          T('الثيم بيتغير على الجهاز ده، والحالي ' + curName + '.', 'The theme changes on this device; it is ' + curName + ' now.'),
           { name: 'set_theme', args: { id: hit.id, name: hit.name } });
         return true;
       },
