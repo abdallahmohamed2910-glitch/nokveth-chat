@@ -15029,8 +15029,23 @@
     albums: function () {
       var b = state.backend;
       if (!b || !b.albumsOnce) return Promise.resolve([]);
-      return b.albumsOnce('').then(function (list) {
-        return Promise.all((list || []).slice(0, 12).map(function (a) {
+      /* one query per room he can read. Reading the whole collection at once
+         is refused by the rules (an album is gated by its room), and the
+         refusal was swallowed, so the assistant kept saying the site had no
+         albums while the room had one. */
+      var keys = ['general'];
+      (state.rooms || []).forEach(function (r) { if (r && r.id && keys.indexOf(r.id) < 0) keys.push(r.id); });
+      var seen = {};
+      return Promise.all(keys.map(function (k) {
+        return b.albumsOnce(k).catch(function () { return []; });
+      })).then(function (lists) {
+        var list = [];
+        lists.forEach(function (l) {
+          (l || []).forEach(function (a) {
+            if (a && a.id && !seen[a.id]) { seen[a.id] = 1; list.push(a); }
+          });
+        });
+        return Promise.all(list.slice(0, 12).map(function (a) {
           return b.albumItemsOnce(a.id).then(function (items) {
             items = items || [];
             return {
