@@ -1067,6 +1067,46 @@ export default {
         return json({ ok: true, service: 'nokveth-push' }, 200, cors);
       }
 
+      /* the assistant's door: the gateway key lives here as a Worker secret and
+         never in the page. Only a signed-in visitor gets through, and only the
+         site's own origin may call it, so the key cannot be borrowed by a
+         stranger who reads the source. */
+      if (request.method === 'POST' && (route === '/ai' || route === '/ai/chat/completions')) {
+        if (!env.AI_GATEWAY_KEY) return json({ error: 'ai_key_missing' }, 501, cors);
+        const who = await verifyIdToken(bearer(request), env);
+        const body = await request.text();
+        const target = String(c.AI_GATEWAY_URL || 'https://shinigami-gateway.abdallah-mohamed2910.workers.dev/v1/chat/completions');
+        const up = await fetch(target, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.AI_GATEWAY_KEY },
+          body
+        });
+        const out = new Headers(cors);
+        out.set('content-type', up.headers.get('content-type') || 'application/json');
+        /* the search's own findings travel to the page: the video it picked,
+           and any picture it found, so the chat can add the song without
+           guessing and draw the picture without a second call */
+        out.set('access-control-expose-headers', 'X-YouTube-Id, X-YouTube-Url, X-YouTube-Title, X-Image-Url, X-Image-Page, X-Video-Url, X-Video-Page');
+        ['x-youtube-id', 'x-youtube-url', 'x-youtube-title', 'x-image-url', 'x-image-page', 'x-video-url', 'x-video-page'].forEach((h) => {
+          const v = up.headers.get(h);
+          if (v) out.set(h, v);
+        });
+        return new Response(await up.text(), { status: up.status, headers: out });
+      }
+
+      /* short-lived TURN credentials: metered's API mints them here, so no
+         static credential is ever published in the page. Without the secret
+         the client is told plainly and falls back to STUN. */
+      if (request.method === 'GET' && route === '/turn') {
+        const key = env.METERED_API_KEY;
+        const domain = String(c.METERED_DOMAIN || 'global.relay.metered.ca');
+        if (!key) return json({ error: 'turn_missing', iceServers: [] }, 200, cors);
+        const r = await fetch('https://' + domain + '/api/v1/turn/credentials?apiKey=' + encodeURIComponent(key));
+        if (!r.ok) return json({ error: 'turn_failed', iceServers: [] }, 200, cors);
+        const list = await r.json().catch(() => []);
+        return json({ iceServers: Array.isArray(list) ? list : [] }, 200, Object.assign({ 'cache-control': 'no-store' }, cors));
+      }
+
       if (request.method === 'POST' && route === '/sub') {
         const who = await verifyIdToken(bearer(request), env);
         const body = await readJson(request);

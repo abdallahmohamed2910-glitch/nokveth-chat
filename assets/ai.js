@@ -80,6 +80,17 @@
 
   function gatewayKey() { return storedKey() || String(cfg().key || ''); }
 
+  /* The assistant's own door on the push Worker: when it is configured, the
+     page never holds the gateway key. The Worker keeps it as a secret, checks
+     the signed-in account, and forwards the turn. Until it is configured the
+     page talks to the gateway itself, which is why the key is still there. */
+  function proxyUrl() { return String(cfg().proxy || '').replace(/\/+$/, ''); }
+  function idToken() {
+    try {
+      return (typeof window.NOK_ID_TOKEN === 'function') ? Promise.resolve(window.NOK_ID_TOKEN()) : Promise.resolve('');
+    } catch (e) { return Promise.resolve(''); }
+  }
+
   function loadHist() {
     if (AI.hist) return AI.hist;
     try {
@@ -306,19 +317,34 @@
   }
 
   function callGateway(msgs) {
-    var key = gatewayKey();
-    var headers = { 'Content-Type': 'application/json' };
-    if (key) headers.Authorization = 'Bearer ' + key;
+    var proxy = proxyUrl();
     var ctrl = null;
     var timer = null;
     try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
     if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, TIMEOUT_MS);
-    return fetch(endpoint() + '/chat/completions', {
-      method: 'POST',
-      headers: headers,
-      body: JSON.stringify({ model: modelName(), messages: msgs, stream: false, temperature: 0.4 }),
-      signal: ctrl ? ctrl.signal : undefined
-    }).then(function (res) {
+    var turn = JSON.stringify({ model: modelName(), messages: msgs, stream: false, temperature: 0.4 });
+    var call = proxy
+      ? idToken().then(function (t) {
+          if (!t) throw new Error(T('لازم تكون داخل بحسابك عشان الشات يشتغل.', 'You have to be signed in for the chat to work.'));
+          return fetch(proxy + '/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
+            body: turn,
+            signal: ctrl ? ctrl.signal : undefined
+          });
+        })
+      : Promise.resolve(fetch(endpoint() + '/chat/completions', {
+          method: 'POST',
+          headers: (function () {
+            var h = { 'Content-Type': 'application/json' };
+            var key = gatewayKey();
+            if (key) h.Authorization = 'Bearer ' + key;
+            return h;
+          })(),
+          body: turn,
+          signal: ctrl ? ctrl.signal : undefined
+        }));
+    return call.then(function (res) {
       if (timer) clearTimeout(timer);
       return res.text().then(function (body) {
         var data = null;
