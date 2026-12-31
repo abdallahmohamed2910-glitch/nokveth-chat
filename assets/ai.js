@@ -263,6 +263,38 @@
     if (b && b.card) b.card(o);
   }
 
+  /* a song's picture comes from YouTube's own thumbnail host: free, no key.
+     If no size answers, the id does not point at a video that exists, so the
+     card says that instead of leaving a broken picture or a song that will
+     not play. */
+  function wireThumbs() {
+    try {
+      var root = document.querySelector('#sysTalk') || document;
+      var imgs = root.querySelectorAll('img[data-thumb]');
+      for (var i = 0; i < imgs.length; i++) {
+        (function (img) {
+          if (img.getAttribute('data-wired')) return;
+          img.setAttribute('data-wired', '1');
+          var sizes = ['hqdefault', 'mqdefault', 'default'];
+          var step = 0;
+          img.addEventListener('error', function () {
+            step++;
+            if (step < sizes.length) {
+              img.src = 'https://i.ytimg.com/vi/' + img.getAttribute('data-thumb') + '/' + sizes[step] + '.jpg';
+              return;
+            }
+            var box = img.parentNode;
+            if (box) {
+              box.innerHTML = '<div class="sys-note" dir="auto">' +
+                T('اللينك ده مش شغال على يوتيوب. ابعتلي لينك تاني وأنا أضيفه.',
+                  'That link does not answer on YouTube. Send me another one and I will add it.') + '</div>';
+            }
+          });
+        })(imgs[i]);
+      }
+    } catch (e) {}
+  }
+
   function pushRaw(html) {
     var b = bridge();
     return b && b.pushRaw ? b.pushRaw(html) : -1;
@@ -1491,7 +1523,7 @@
             card({
               label: T('أغنية في ' + hit.name, 'A song in ' + hit.name),
               text: title,
-              body: '<div class="sys-note" dir="auto"><img src="' + thumb + '" alt="" ' +
+              body: '<div class="sys-note" dir="auto"><img data-thumb="' + id + '" src="' + thumb + '" alt="" ' +
                 'style="max-width:100%;max-height:200px;border-radius:10px;display:block;margin:4px auto"></div>',
               note: T('هتنزل آخر قايمة الأغاني في الألبوم ده، والناس هتشوفها على طول.', 'It goes to the end of that album, and everyone sees it at once.'),
               buttons: [
@@ -1499,6 +1531,8 @@
                 { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
               ]
             });
+            /* the picture loads after the card is on the page */
+            setTimeout(wireThumbs, 0);
             return true;
           });
         }).catch(function () {
