@@ -280,6 +280,22 @@
     });
   }
 
+  /* when the id the model brought does not answer, the assistant searches
+     once itself and takes the gateway's own verified id from the header:
+     the model's guess is never the last word on what gets added. */
+  function searchSongId(query) {
+    var q = String(query || '').trim();
+    if (!q) return Promise.resolve('');
+    var before = AI.found && AI.found.at;
+    return callGateway([{ role: 'user', content: 'ابحث على يوتيوب عن: ' + q + ' — واكتب لينك الفيديو في ردك.' }])
+      .then(function () {
+        var f = AI.found;
+        if (f && f.videoId && f.at !== before) return f.videoId;
+        return '';
+      })
+      .catch(function () { return ''; });
+  }
+
   function pushRaw(html) {
     var b = bridge();
     return b && b.pushRaw ? b.pushRaw(html) : -1;
@@ -1503,9 +1519,20 @@
           }
           var given = str(args && args.title, 90);
           return Promise.all([songTitle(id), thumbIsReal(id)]).then(function (both) {
-            var real = both[0], realPicture = both[1];
-            var title = (given || real || id).slice(0, 90);
-            var thumb = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+            var real = both[0], okPicture = both[1];
+            if (okPicture) return { id: id, title: (given || real || id).slice(0, 90), picture: true };
+            /* the model's id does not answer on YouTube: search once, here */
+            return searchSongId(given || LAST_ASK).then(function (found) {
+              if (!found || found === id) return { id: id, title: (given || real || id).slice(0, 90), picture: false };
+              return Promise.all([songTitle(found), thumbIsReal(found)]).then(function (again) {
+                return { id: found, title: (given || again[0] || found).slice(0, 90), picture: again[1] };
+              });
+            });
+          }).then(function (pick) {
+            var finalId = pick.id;
+            var title = pick.title;
+            var realPicture = pick.picture;
+            var thumb = 'https://i.ytimg.com/vi/' + finalId + '/hqdefault.jpg';
             card({
               label: T('أغنية في ' + hit.name, 'A song in ' + hit.name),
               text: title,
@@ -1517,7 +1544,7 @@
                 ? T('هتنزل آخر قايمة الأغاني في الألبوم ده، والناس هتشوفها على طول.', 'It goes to the end of that album, and everyone sees it at once.')
                 : T('اللينك ده مش شغال على يوتيوب. ابعتلي لينك تاني وأنا أضيفه.', 'That link does not answer on YouTube. Send me another one and I will add it.'),
               buttons: [
-                { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'primary', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'add_song', args: { albumId: hit.id, album: hit.name, videoId: id, title: title } }) } },
+                { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'primary', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'add_song', args: { albumId: hit.id, album: hit.name, videoId: finalId, title: title } }) } },
                 { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
               ]
             });
