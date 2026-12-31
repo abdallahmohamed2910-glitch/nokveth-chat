@@ -41,3 +41,9 @@
    meant for Latin capitals: in Arabic it pulls the joined letters apart and clips
    the first word at the edge. Spacing off, wrapping on, and the line is whole. */
 .vs-modal .field label{letter-spacing:normal;text-transform:none;white-space:normal;overflow:visible;line-height:1.6}
+/* the sprite is 2.9 MB of WebP and it is fetched as soon as one custom emoji
+   is on screen. The same tiles in AVIF are 1.6 MB. Each span carries its
+   background-image as an inline style, so the first rule has to win over it;
+   where image-set or AVIF is unknown, the line above it still stands. */
+.nkemo.nk-spr{background-image:url(emoji-sprite.webp)!important;background-image:image-set(url(emoji-sprite.avif) type("image/avif"),url(emoji-sprite.webp) type("image/webp"))!important}
+.emoji-cell i{background-image:url(emoji-sprite.webp);background-image:image-set(url(emoji-sprite.avif) type("image/avif"),url(emoji-sprite.webp) type("image/webp"))}

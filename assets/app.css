@@ -703,3 +703,13 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
 @keyframes aiDot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:.9;transform:translateY(-2px)}}
 .ai-img{display:block;max-width:230px;max-height:230px;border-radius:10px;margin:2px 0}
 @media (prefers-reduced-motion: reduce){.ai-dot{animation:none}}
+/* tap targets: a thumb needs 44px. These controls sat at 26-32 and the
+   composer's two most used buttons were the smallest on the page. The
+   pictures keep their size; the boxes a finger can land on grow. */
+@media (pointer:coarse){
+  .composer .attach-btn,.composer .icon-btn,.composer .sticker-btn,.composer .mic-btn,
+  .composer .burn-btn,.composer .whisper-btn,.composer .send-btn,
+  #songTransport,#songMute{min-width:44px;min-height:44px}
+  #pinJump{position:relative}
+  .dm-del::after,.ann-pin::after,#pinJump::after{content:"";position:absolute;inset:-9px;border-radius:14px}
+}
