@@ -277,7 +277,11 @@
           img.setAttribute('data-wired', '1');
           var sizes = ['hqdefault', 'mqdefault', 'default'];
           var step = 0;
-          img.addEventListener('error', function () {
+          /* YouTube answers a missing thumbnail with a 120x90 placeholder and a
+             success, not an error, so the picture has to be measured and not
+             just listened to */
+          var check = function () {
+            if (img.naturalWidth > 120) return;
             step++;
             if (step < sizes.length) {
               img.src = 'https://i.ytimg.com/vi/' + img.getAttribute('data-thumb') + '/' + sizes[step] + '.jpg';
@@ -289,7 +293,9 @@
                 T('اللينك ده مش شغال على يوتيوب. ابعتلي لينك تاني وأنا أضيفه.',
                   'That link does not answer on YouTube. Send me another one and I will add it.') + '</div>';
             }
-          });
+          };
+          img.addEventListener('error', check);
+          img.addEventListener('load', check);
         })(imgs[i]);
       }
     } catch (e) {}
