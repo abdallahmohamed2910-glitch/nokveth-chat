@@ -573,6 +573,7 @@
     texts: ['texts', 'greeting', 'النصوص', 'الرسايل', 'النص'],
     blocked: ['blocked', 'words', 'القايمه', 'القائمة', 'الممنوعه', 'الممنوعة'],
     announcements: ['announcements', 'announcement', 'الاعلانات', 'الإعلانات', 'اعلانات'],
+    albums: ['albums', 'album', 'songs', 'song', 'playlist', 'الألبوم', 'الالبوم', 'ألبوم', 'البوم', 'الأغاني', 'الاغاني', 'أغاني', 'اغاني', 'الأغنية', 'الاغنية'],
     theme: ['theme', 'themes', 'الثيم', 'الثيمات']
   };
 
