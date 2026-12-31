@@ -76,6 +76,7 @@ const ctx = {
   fetch: (url, opts) => {
     calls.fetch = (calls.fetch || 0) + 1;
     calls.lastBody = JSON.parse(opts.body);
+    calls.lastHeaders = opts.headers || {};
     const content = typeof nextReply === 'function' ? nextReply() : nextReply;
     return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ choices: [{ message: { content } }] })) });
   },
@@ -176,10 +177,14 @@ function wait(ms) { return new Promise((r) => setTimeout(r, ms || 30)); }
   AI.ask('افتح الروم العام'); await wait();
   check('fenced json parsed', calls.openRoom.length === 1 && calls.openRoom[0] === 'general', JSON.stringify(calls.openRoom));
 
-  // 9. no key -> the key card, no request
+  // 9. no prompt for a key: the hosted gateway's key comes from config.js
   reset(); delete store.nokv_ai_key;
+  ctx.window.NOKVETH_CONFIG = { ai: { endpoint: 'https://gw.example/v1', model: 'auto', key: 'sk-cfg' } };
+  nextReply = 'تمام 👌';
   AI.ask('إيه ده'); await wait();
-  check('missing key shows the key card and sends nothing', !calls.fetch && calls.card.length === 1 && String(calls.card[0].label).indexOf('مفتاح') >= 0);
+  check('the configured key is sent without asking him', calls.fetch === 1 && (calls.lastHeaders.Authorization === 'Bearer sk-cfg'), JSON.stringify(calls.lastHeaders));
+  check('no key card is drawn', !calls.card.some((c) => String(c.label).indexOf('مفتاح') >= 0));
+  ctx.window.NOKVETH_CONFIG = { ai: { endpoint: 'http://127.0.0.1:8791/v1', model: 'auto', key: '' } };
   store.nokv_ai_key = 'sk-test';
 
   // 10. memory: a fresh page loads the document, facts reach the prompt, and a

@@ -151,22 +151,28 @@ It answers in the chat, in the language he wrote in.
 
 ### Where it runs
 
-It runs on the owner's own PC, not on the site: an OpenAI-compatible gateway
-(the one that pools several free providers) listening on `http://127.0.0.1:8791/v1`.
-The page calls it directly from the browser, so **the assistant only answers on
-the machine where that gateway is running** - on his phone, with the gateway
-off, the chat says so plainly instead of pretending.
+On a hosted Worker, not on his PC: an OpenAI-compatible gateway that pools
+several free providers, at
+`https://shinigami-gateway.abdallah-mohamed2910.workers.dev/v1`. The page calls
+it straight from the browser, so it works on his phone too. The Worker only
+answers the origin `https://nokveth.podu.dev`.
 
-`assets/config.js` holds where to look:
+`assets/config.js` holds where to look and the key:
 
 ```js
-ai: { endpoint: "http://127.0.0.1:8791/v1", model: "auto", key: "" }
+ai: {
+  endpoint: "https://shinigami-gateway.abdallah-mohamed2910.workers.dev/v1",
+  model: "auto",
+  key: "sk-nkv-..."
+}
 ```
 
-`key` stays empty on purpose. The gateway's key is a secret, this repository is
-public, and a key in `config.js` is a key given away. The first time he asks the
-assistant something, the chat asks for it once and keeps it in that browser's
-storage only. It is never written to Firestore and never leaves the device.
+That key is a gateway key, not an account secret, and this repository is
+public: it is readable by anyone who opens the page. What it buys a stranger is
+the gateway's own quota, nothing else - it opens no account and no data. If it
+is ever abused, rotate it in the Worker and paste the new one here; nothing else
+changes. Never put an account password, a Firebase service account or a
+Cloudinary API secret in this file.
 
 ### What it can do
 
@@ -227,13 +233,13 @@ of an emoji is not an emoji to a model.
 
 ### Security notes for whoever keeps this
 
-- The gateway must send `Access-Control-Allow-Origin` for this origin. It ships
-  with `*`, which lets any page he visits use his free quotas; narrowing it to
-  `https://nokveth.podu.dev` is the fix.
-- Chrome treats a request from a public page to `127.0.0.1` as a private-network
-  request: if it asks about the local network, the answer has to be yes.
+- The Worker answers CORS for `https://nokveth.podu.dev` only. A second origin
+  needs a line there, not here.
 - An action name the assistant was not given is refused here, arguments are
   type-checked and capped here, and its words are inserted as text, never HTML.
+- The assistant answers for the owner only: the screen is owner-only, every
+  action runs in his session, and `ask()` checks the session before it does
+  anything.
 
 ## Free tier limits, in one place
 

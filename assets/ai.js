@@ -69,15 +69,16 @@
 
   function modelName() { return String(cfg().model || 'auto'); }
 
+  /* the gateway is a hosted Worker now, so its address and its key live in
+     config.js with the rest of the configuration. The key is a gateway key,
+     not an account secret: the Worker only answers this site's origin, and it
+     can be rotated in one line here. A device-local override stays available
+     for a local copy, but nothing asks him for it. */
   function storedKey() {
     try { return String(localStorage.getItem(LS_KEY) || ''); } catch (e) { return ''; }
   }
 
   function gatewayKey() { return storedKey() || String(cfg().key || ''); }
-
-  function saveKey(v) {
-    try { localStorage.setItem(LS_KEY, String(v || '')); } catch (e) {}
-  }
 
   function loadHist() {
     if (AI.hist) return AI.hist;
@@ -288,8 +289,8 @@
       }
       if (err && err.status) throw err;
       if (err && err.message && err.message.indexOf('fetch') < 0 && err.status !== 0 && err.aiShown) throw err;
-      throw new Error(T('مش قادر أوصل للجيت واي على ' + endpoint() + '. اتأكد إنه شغال، وإن الصفحة مسموح لها تكلم 127.0.0.1.',
-        'Could not reach the gateway at ' + endpoint() + '. Make sure it is running and that this page may talk to 127.0.0.1.'));
+      throw new Error(T('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.',
+        'Could not reach the server. Check the connection and try again.'));
     });
   }
 
@@ -739,7 +740,6 @@
     AI.pending = null;
     clearChip();
     if (!text && !image) return;
-    if (!gatewayKey()) { keyCard(); return; }
 
     /* the picture stays in the log as a small copy, so a reload still shows
        what was sent; the model gets the larger one below */
@@ -762,7 +762,6 @@
       AI.busy = false;
       dropAt(slot);
       say(err && err.message ? err.message : T('حصلت مشكلة. جرّب تاني.', 'Something went wrong. Try again.'));
-      if (err && (err.status === 401 || err.status === 403)) keyCard();
     });
 
     function step(msgs, depth) {
@@ -793,20 +792,7 @@
     }
   }
 
-  /* ---------------- the key, once per device ---------------- */
-
-  function keyCard() {
-    card({
-      label: T('مفتاح الجيت واي', 'The gateway key'),
-      text: T('الـAI بيشتغل على الجيت واي اللي على جهازك (127.0.0.1:8791). محتاج المفتاح مرة واحدة، وهيتحفظ في المتصفح ده بس — مش في الموقع ومش في الريبو.',
-        'The AI runs on the gateway on your PC (127.0.0.1:8791). It needs the key once; it stays in this browser only, never on the site and never in the repo.'),
-      body: '<div class="ai-key"><input id="aiKeyBox" type="password" autocomplete="off" spellcheck="false" placeholder="sk-shini-…">' +
-        '<button type="button" class="sys-btn primary" data-ai-act="key-save">' + esc(T('احفظ', 'Save')) + '</button>' +
-        '<button type="button" class="sys-btn" data-ai-act="key-test">' + esc(T('اختبر الاتصال', 'Test the connection')) + '</button></div>' +
-        '<div class="sys-note">' + esc(T('هتلاقيه في config.env جوه فولدر الجيت واي، السطر اللي بعد GATEWAY_API_KEY=.',
-          'You will find it in config.env inside the gateway folder, the line after GATEWAY_API_KEY=.')) + '</div>'
-    });
-  }
+  /* ---------------- the connection ---------------- */
 
   function testConnection() {
     var key = gatewayKey();
@@ -965,18 +951,7 @@
       return;
     }
     if (act === 'no') { ev.preventDefault(); return; }
-    if (act === 'key-save') {
-      ev.preventDefault();
-      var box = document.getElementById('aiKeyBox');
-      var v = box ? String(box.value || '').trim() : '';
-      if (!v) { say(T('المفتاح فاضي.', 'The key is empty.')); return; }
-      saveKey(v);
-      if (box) box.value = '';
-      card({ label: T('اتحفظ', 'Saved'), text: T('المفتاح اتحفظ في المتصفح ده. اكتب اللي عايزه.', 'The key is saved in this browser. Type what you want.') });
-      return;
-    }
     if (act === 'key-test') { ev.preventDefault(); testConnection(); return; }
-    if (act === 'key-open') { ev.preventDefault(); keyCard(); return; }
     if (act === 'img-pick') {
       ev.preventDefault();
       var picker = document.getElementById('aiImgInput');
@@ -1056,7 +1031,6 @@
 
   window.NokvethAI = {
     ask: ask,
-    keyCard: keyCard,
     test: testConnection,
     forget: function () { AI.hist = []; try { localStorage.removeItem(LS_HIST); } catch (e) {} },
     hasKey: function () { return !!gatewayKey(); },
