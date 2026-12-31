@@ -141,6 +141,78 @@ one account can ever hold that name, and nobody can rename themselves into it.
 | Admin | owner only: delete any message, blocked words, blocked devices |
 | Theme | dark (red on black) / light (red on white), follows the device until you toggle |
 
+---
+
+## The assistant in the System chat
+
+The System chat is the owner's own screen. A message that is one of its
+commands runs that command; **anything else is a sentence to the assistant**.
+It answers in the chat, in the language he wrote in.
+
+### Where it runs
+
+It runs on the owner's own PC, not on the site: an OpenAI-compatible gateway
+(the one that pools several free providers) listening on `http://127.0.0.1:8791/v1`.
+The page calls it directly from the browser, so **the assistant only answers on
+the machine where that gateway is running** - on his phone, with the gateway
+off, the chat says so plainly instead of pretending.
+
+`assets/config.js` holds where to look:
+
+```js
+ai: { endpoint: "http://127.0.0.1:8791/v1", model: "auto", key: "" }
+```
+
+`key` stays empty on purpose. The gateway's key is a secret, this repository is
+public, and a key in `config.js` is a key given away. The first time he asks the
+assistant something, the chat asks for it once and keeps it in that browser's
+storage only. It is never written to Firestore and never leaves the device.
+
+### What it can do
+
+It can **run every command the System chat has** - the list below - by asking
+for it in words («افتحلي الأرقام»، «اعلن للناس…»). A command run by the
+assistant goes through the same handler the composer uses, so the result is the
+same screen or the same write.
+
+| | |
+|---|---|
+| الأوامر · القايمة · الرسايل · الأعضاء · الخطط · الصلاة · قفل الموقع · المحادثات · الرومات · الأرقام · الأغنية · ملخص · التسجيلات · باك اب | run at once: they open a screen or read something |
+| اعلن … | asks first: a card with the exact words, and a button |
+
+Beyond the commands it can open his private chat with a member, open a room,
+send a private message from his account, change a plan, remove an account,
+change the three site texts, the blocked words, the prayer pause and the site
+lock. Everything that changes what other people see is drawn as a card naming
+exactly what will happen; he presses the button. The model cannot press it.
+
+### What it cannot do
+
+It cannot delete or edit a message, block a device, change a password, change
+the rules, publish code, start or stop the song, or move one member's
+permissions one by one. It cannot touch any account but his own: the screen it
+lives in is owner-only, and every action runs in his own session, so the
+Firestore rules apply to it exactly as they apply to him. It never reads other
+people's private messages, so it cannot summarise them.
+
+### Pictures and emoji
+
+An image he attaches is shrunk in the page, sent to the gateway with the
+question, and **not uploaded anywhere**: no Cloudinary, no third-party host. A
+small copy stays in the chat log so a reload still shows it. Emoji in this chat
+are plain Unicode: the site's own emoji are pictures with codes, and a picture
+of an emoji is not an emoji to a model.
+
+### Security notes for whoever keeps this
+
+- The gateway must send `Access-Control-Allow-Origin` for this origin. It ships
+  with `*`, which lets any page he visits use his free quotas; narrowing it to
+  `https://nokveth.podu.dev` is the fix.
+- Chrome treats a request from a public page to `127.0.0.1` as a private-network
+  request: if it asks about the local network, the answer has to be yes.
+- An action name the assistant was not given is refused here, arguments are
+  type-checked and capped here, and its words are inserted as text, never HTML.
+
 ## Free tier limits, in one place
 
 **Firestore (messages)** — 50,000 reads/day · 20,000 writes/day · 20,000 deletes/day ·
@@ -193,6 +265,8 @@ firestore.rules             paste into Firebase console → Rules
 assets/config.js            ← the one block you fill in
 assets/firebase-backend.js  Firestore + Cloudinary, size and type checks before upload
 assets/app.js               UI controller (messages, composer, calls wiring, admin)
+assets/ai.js                the assistant in the System chat (actions, images, static emoji)
+assets/ai-knowledge.js      everything the assistant knows about this site
 assets/app.css              themes and layout
 assets/i18n.js              every interface word, Arabic first
 assets/i18n-literals.js     the Arabic for text the code writes at runtime

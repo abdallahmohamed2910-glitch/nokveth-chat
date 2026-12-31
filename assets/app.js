@@ -5698,6 +5698,7 @@
     else if (c.view === 'commands') body = sysCommandsBody();
     else if (c.view === 'burn' && c.data) body = sysBurnBody(c.data);
     else if (c.view === 'rec' && c.data) body = sysRecBody(c.data);
+    else if (c.view === 'aiimage' && c.data && c.data.url) body = '<img class="ai-img" alt="" src="' + esc(c.data.url) + '">';
     else if (c.note) body = '<div class="sys-note">' + esc(c.note) + '</div>';
     var acts = (c.buttons || []).map(function (b) { return sysBtn(b.label, b.act, b.data, b.tone); }).join('');
     return sysCardHtml(c.label, c.text, body, acts, c.warn);
@@ -7313,6 +7314,10 @@
     if (sysHas(f, 'ملخص') || sysHas(f, 'ملخصات')) { sysSummary(); return; }
     if (sysHas(f, 'التسجيلات') || sysHas(f, 'تسجيلات')) { sysRecordingsScreen(); return; }
     if (sysHas(f, 'باك اب') || sysHas(f, 'باكاب') || sysHas(f, 'نسخه احتياطيه')) { sysBackup(); return; }
+    /* anything that is not a command is a sentence to the assistant: it knows
+       the site, and it answers here, in this chat. A command keeps its own
+       path above, so nothing that already worked changes. */
+    if (window.NokvethAI && window.NokvethAI.ask) { window.NokvethAI.ask(text); return; }
     sysPush(sysSay(T('مش فاهم الأمر ده. اكتب «الأوامر» وهتلاقي القايمة كلها.',
       'That is not a command I know. Type «الأوامر» for the whole list.')));
   }
@@ -7503,7 +7508,7 @@
       SYS.hello = true;
       sysPush(sysCard({
         label: 'System',
-        text: T('اكتب أمر هنا. «الأوامر» بتوريك كل اللي أقدر أعمله.', 'Type a command here. «الأوامر» lists everything I can do.'),
+        text: T('اكتب أمر هنا، أو كلّم الـAI في أي حاجة عن الموقع. «الأوامر» بتوريك كل اللي أقدر أعمله.', 'Type a command, or talk to the AI about anything on the site. «الأوامر» lists everything I can do.'),
         acts: sysBtn(T('الأوامر', 'Commands'), 'cmds')
       }));
     }
@@ -14897,6 +14902,114 @@
       openScheduleDialog({ input: $('#dmInput') });
     });
   }
+
+  /* ---------------- the assistant's door into the app --------------
+   * The AI in the System chat is given this, and only this: the reads the
+   * owner can do by hand, the screens he can open by hand, and the few writes
+   * that app.js already has. It never holds a backend of its own, so nothing
+   * it says can reach further than the person reading it could reach by hand.
+   * Everything that changes what other people see is drawn by assets/ai.js as
+   * a card with a button, and a button is pressed by a human.
+   */
+  window.NokvethSys = {
+    t: T,
+    me: function () { return state.me; },
+    fold: sysFold,
+    say: function (text) { sysPush(sysSay(text)); },
+    card: function (o) { sysPush(sysCard(o)); },
+    pushRaw: function (html) {
+      SYS.log.push({ html: html, node: null });
+      sysPaint();
+      return SYS.log.length - 1;
+    },
+    dropAt: function (i) {
+      if (i < 0 || i >= SYS.log.length) return;
+      SYS.log.splice(i, 1);
+      if (SYS.screen > i) SYS.screen -= 1;
+      sysPaint();
+    },
+    handle: function (text) { sysHandle(text); },
+    accounts: function () {
+      return (state.accounts || []).map(function (a) { return { uid: a.uid, name: a.name }; });
+    },
+    rooms: function () {
+      return (state.rooms || []).map(function (r) { return { id: r.id, name: r.name }; });
+    },
+    openDM: function (uid, name) { openDM(uid, name); },
+    openRoom: function (id) { openRoom(id); },
+    announce: function (text) { sysAnnounce(text); },
+    summary: function () { sysSummary(); },
+    backup: function () { sysBackup(); },
+    screens: {
+      commands: sysCmdList,
+      list: sysListScreen,
+      texts: sysTextsScreen,
+      members: sysMembersScreen,
+      plans: sysPlansScreen,
+      prayer: sysPrayerScreen,
+      lock: sysLockScreen,
+      chats: sysChatsScreen,
+      rooms: sysRoomsScreen,
+      numbers: sysNumbers,
+      song: function () {
+        if (window.NokvethSong && window.NokvethSong.sysCommand) window.NokvethSong.sysCommand();
+        else sysPush(sysSay(T('الصفحة مش محمّلة بالكامل.', 'The page is not fully loaded.')));
+      },
+      recordings: sysRecordingsScreen,
+      backup: sysBackup,
+      summary: sysSummary
+    },
+    counts: function () {
+      var accounts = (state.accounts || []).length;
+      var online = (state.online || []).length;
+      var job = state.backend && state.backend.roomNumbers
+        ? state.backend.roomNumbers() : Promise.resolve({ total: null });
+      return Promise.resolve(job).then(function (n) {
+        return { accounts: accounts, online: online, messages: (n && n.total != null) ? n.total : null };
+      });
+    },
+    texts: function () {
+      var b = state.backend || {};
+      function read(fn) {
+        if (!fn) return Promise.resolve('');
+        return Promise.resolve(fn.call(b)).catch(function () { return ''; });
+      }
+      return Promise.all([read(b.getGreeting), read(b.getWarning), read(b.getOwnerChat)])
+        .then(function (v) { return { greeting: v[0] || '', warning: v[1] || '', ownerChat: v[2] || '' }; });
+    },
+    setText: function (which, text) {
+      var map = { greeting: 'setGreeting', warning: 'setWarning', ownerChat: 'setOwnerChat' };
+      var fn = state.backend && state.backend[map[which]];
+      if (!fn) return Promise.reject(new Error('unknown text'));
+      return Promise.resolve(fn.call(state.backend, String(text || '')));
+    },
+    adminWords: function () {
+      return sysAdmin().then(function (a) { return (a.blockedWords || []).slice(); });
+    },
+    saveWords: function (list) { return sysSaveWords(list); },
+    prayer: function () { return sysPrayerDraftNow(); },
+    prayerSave: function (d) { SYS.prayerDraft = d; sysPrayerSave(); },
+    lock: function () { return sysLockDraftNow(); },
+    lockSave: function (d) { SYS.lockDraft = d; sysLockSave(); },
+    setTier: function (uid, tier) {
+      if (!state.backend || !state.backend.setTier) return Promise.reject(new Error('not available'));
+      return Promise.resolve(state.backend.setTier(uid, tier));
+    },
+    removeMember: function (uid, name) {
+      if (!state.backend || !state.backend.ownerRemoveAccount) return Promise.reject(new Error('not available'));
+      return Promise.resolve(state.backend.ownerRemoveAccount(uid, name));
+    },
+    /* a private message from his own account, down the same door every other
+       private message takes: the conversation is ensured first, then the send */
+    sendDM: function (uid, text) {
+      var b = state.backend;
+      if (!b || !b.ensureConversation || !b.sendDirect) return Promise.reject(new Error('No private chat.'));
+      var who = (state.accounts || []).filter(function (a) { return a && a.uid === uid; })[0];
+      return b.ensureConversation(uid, who ? who.name : '').then(function (convId) {
+        return b.sendDirect(convId, uid, { text: String(text || ''), media: null });
+      });
+    }
+  };
 
   /* the dashboard opens a room the owner is not a member of: the rules let
      him read it, and the view stays read-only because he has no room perms */

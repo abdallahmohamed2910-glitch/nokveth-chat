@@ -1,0 +1,975 @@
+/* Nokveth Chat — the assistant in the System chat.
+ *
+ * What this file is
+ * ----------------
+ * The owner's System chat is a control surface: a message that is one of the
+ * site's commands runs that command. Anything else is a sentence to the
+ * assistant, and this file is the assistant. It runs on the local gateway the
+ * owner already runs on his own PC (an OpenAI-compatible endpoint), it knows
+ * the site from assets/ai-knowledge.js, and it can act inside the site - but
+ * only ever as him, in his own session, and only through the short list of
+ * actions below.
+ *
+ * The permission design, in one place
+ * -----------------------------------
+ * 1. This module never touches Firestore itself. Every action goes through
+ *    window.NokvethSys, the bridge app.js exposes, so the AI can do exactly
+ *    what the owner's own session can do through the app - never more.
+ * 2. The screen that hosts it is owner-only already (app.js refuses to open
+ *    the System chat for any other account), so there is no path here for
+ *    another person's account.
+ * 3. Two classes of action. OPEN actions only move his own screen or read
+ *    what he can already read, so they run at once. CONFIRM actions change
+ *    something other people can see or that cannot be undone, so the site
+ *    draws a card naming exactly what will happen and he presses the button.
+ *    The model cannot press it, and it is told it cannot.
+ * 4. Nothing the model says is trusted as data: an action name that is not in
+ *    the allowlist is refused, arguments are type-checked and length-capped
+ *    here, and the text it writes is inserted as text, never as HTML.
+ * 5. The gateway key is never in this repository and never in Firestore. It
+ *    is typed once on this device and kept in this browser's storage.
+ */
+(function () {
+  'use strict';
+
+  var LS_KEY = 'nokv_ai_key';
+  var LS_HIST = 'nokv_ai_hist';
+  var MAX_HIST = 14;          /* messages kept and replayed to the model */
+  var MAX_TEXT = 2000;        /* one typed line, capped before it is sent */
+  var TIMEOUT_MS = 140000;    /* the gateway itself waits 120s on a provider */
+  var IMG_MAX = 1024;         /* what the model is shown */
+  var THUMB_MAX = 360;        /* what the log keeps, so a reload still shows it */
+
+  var AI = { busy: false, pending: null, hist: null, lastImage: null };
+
+  /* ---------------- small helpers ---------------- */
+
+  function bridge() { return window.NokvethSys || null; }
+
+  function T(ar, en) {
+    var b = bridge();
+    return b && b.t ? b.t(ar, en) : ar;
+  }
+
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function cfg() {
+    var c = window.NOKVETH_CONFIG || {};
+    return c.ai || {};
+  }
+
+  function endpoint() {
+    var e = String(cfg().endpoint || 'http://127.0.0.1:8791/v1');
+    return e.replace(/\/+$/, '');
+  }
+
+  function modelName() { return String(cfg().model || 'auto'); }
+
+  function storedKey() {
+    try { return String(localStorage.getItem(LS_KEY) || ''); } catch (e) { return ''; }
+  }
+
+  function gatewayKey() { return storedKey() || String(cfg().key || ''); }
+
+  function saveKey(v) {
+    try { localStorage.setItem(LS_KEY, String(v || '')); } catch (e) {}
+  }
+
+  function loadHist() {
+    if (AI.hist) return AI.hist;
+    try {
+      var raw = localStorage.getItem(LS_HIST);
+      var arr = raw ? JSON.parse(raw) : [];
+      AI.hist = Array.isArray(arr) ? arr.filter(function (m) {
+        return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string';
+      }) : [];
+    } catch (e) { AI.hist = []; }
+    return AI.hist;
+  }
+
+  function saveHist() {
+    var h = loadHist().slice(-MAX_HIST);
+    AI.hist = h;
+    try { localStorage.setItem(LS_HIST, JSON.stringify(h)); } catch (e) {}
+  }
+
+  function knowledge() {
+    var k = window.NOKVETH_AI_KNOWLEDGE;
+    return (k && typeof k.system === 'string') ? k.system : '';
+  }
+
+  /* ---------------- the chat surface ---------------- */
+
+  /* a bubble the site says, through the same painter every other card uses */
+  function say(text) {
+    var b = bridge();
+    if (b && b.say) b.say(String(text == null ? '' : text));
+  }
+
+  function card(o) {
+    var b = bridge();
+    if (b && b.card) b.card(o);
+  }
+
+  function pushRaw(html) {
+    var b = bridge();
+    return b && b.pushRaw ? b.pushRaw(html) : -1;
+  }
+
+  function dropAt(i) {
+    var b = bridge();
+    if (b && b.dropAt) b.dropAt(i);
+  }
+
+  /* the thinking bubble is a real node with no stored data: it is taken out
+     of the log when the answer lands, so a reload never sees it */
+  function thinkStart() {
+    return pushRaw('<article class="msg sys-say ai-think"><div class="msg-body">' +
+      '<div class="bubble"><span class="ai-dot"></span><span class="ai-dot"></span><span class="ai-dot"></span></div>' +
+      '</div></article>');
+  }
+
+  /* ---------------- the gateway ---------------- */
+
+  function buildMessages(userText, imageDataUrl) {
+    var msgs = [{ role: 'system', content: knowledge() }];
+    loadHist().forEach(function (m) { msgs.push({ role: m.role, content: m.content }); });
+    if (imageDataUrl) {
+      msgs.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: userText || T('إيه ده؟', 'What is this?') },
+          { type: 'image_url', image_url: { url: imageDataUrl } }
+        ]
+      });
+    } else {
+      msgs.push({ role: 'user', content: userText });
+    }
+    return msgs;
+  }
+
+  function callGateway(msgs) {
+    var key = gatewayKey();
+    var headers = { 'Content-Type': 'application/json' };
+    if (key) headers.Authorization = 'Bearer ' + key;
+    var ctrl = null;
+    var timer = null;
+    try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
+    if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, TIMEOUT_MS);
+    return fetch(endpoint() + '/chat/completions', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ model: modelName(), messages: msgs, stream: false, temperature: 0.4 }),
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      if (timer) clearTimeout(timer);
+      return res.text().then(function (body) {
+        var data = null;
+        try { data = JSON.parse(body); } catch (e) { data = null; }
+        if (!res.ok) {
+          var err = new Error(gatewayError(res.status, data, body));
+          err.status = res.status;
+          throw err;
+        }
+        if (!data) throw new Error(T('الجيت واي رد بحاجة مش مفهومة.', 'The gateway answered with something that is not JSON.'));
+        var ch = data.choices && data.choices[0];
+        var msg = ch && (ch.message || ch.delta);
+        var content = msg && msg.content;
+        if (Array.isArray(content)) {
+          content = content.map(function (p) { return (p && (p.text || p.content)) || ''; }).join('');
+        }
+        if (!content || !String(content).trim()) {
+          throw new Error(T('الجيت واي رد فاضي. جرّب تاني.', 'The gateway answered with nothing. Try again.'));
+        }
+        return String(content);
+      });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      if (err && err.name === 'AbortError') {
+        throw new Error(T('الجيت واي خد وقت أطول من ' + Math.round(TIMEOUT_MS / 1000) + ' ثانية. جرّب تاني.',
+          'The gateway took longer than ' + Math.round(TIMEOUT_MS / 1000) + ' seconds. Try again.'));
+      }
+      if (err && err.status) throw err;
+      if (err && err.message && err.message.indexOf('fetch') < 0 && err.status !== 0 && err.aiShown) throw err;
+      throw new Error(T('مش قادر أوصل للجيت واي على ' + endpoint() + '. اتأكد إنه شغال، وإن الصفحة مسموح لها تكلم 127.0.0.1.',
+        'Could not reach the gateway at ' + endpoint() + '. Make sure it is running and that this page may talk to 127.0.0.1.'));
+    });
+  }
+
+  function gatewayError(status, data, body) {
+    var m = (data && (data.error && (data.error.message || data.error.type))) || '';
+    if (status === 401 || status === 403) {
+      return T('مفتاح الجيت واي مرفوض. اكتبه تاني من زرار «المفتاح».', 'The gateway key was refused. Enter it again with the «key» button.');
+    }
+    if (status === 429) {
+      return T('الجيت واي مشغول دلوقتي: كل المزوّدين في استراحة بعد أخطاء. جرّب بعد دقيقة.',
+        'The gateway is busy: every provider is cooling down after errors. Try again in a minute.');
+    }
+    if (status === 503) {
+      return T('الجيت واي مفيهوش مزوّد متظبط. افتح config.env وحط مفتاح واحد على الأقل.',
+        'The gateway has no provider configured. Open config.env and paste at least one key.');
+    }
+    return T('الجيت واي رفض الطلب (' + status + '). ' + m, 'The gateway refused the request (' + status + '). ' + m);
+  }
+
+  /* ---------------- the reply ---------------- */
+
+  /* A reply is either prose or one JSON object with say + action. Everything
+     is read defensively: a model that wraps its JSON in a fence, or puts a
+     sentence before it, still lands on the same two fields. */
+  function parseReply(raw) {
+    var text = String(raw || '').trim();
+    var obj = null;
+    var fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fence) { try { obj = JSON.parse(fence[1].trim()); } catch (e) { obj = null; } }
+    if (!obj && text.charAt(0) === '{') {
+      try { obj = JSON.parse(text); } catch (e) { obj = null; }
+      if (!obj) {
+        var a = text.indexOf('{'), b = text.lastIndexOf('}');
+        if (a >= 0 && b > a) { try { obj = JSON.parse(text.slice(a, b + 1)); } catch (e2) { obj = null; } }
+      }
+    }
+    if (obj && typeof obj === 'object' && !Array.isArray(obj) &&
+        (obj.action !== undefined || obj.say !== undefined)) {
+      var action = obj.action;
+      if (!action || typeof action !== 'object' || !action.name) action = null;
+      var out = String(obj.say || '').trim();
+      if (!out && !action) out = text;
+      return { say: out, action: action };
+    }
+    return { say: text, action: null };
+  }
+
+  /* ---------------- actions: OPEN ---------------- */
+
+  function str(v, max) {
+    var s = String(v == null ? '' : v).trim();
+    return s.slice(0, max || 200);
+  }
+
+  function findAccount(name) {
+    var b = bridge();
+    if (!b || !b.accounts) return null;
+    var want = b.fold ? b.fold(str(name)).s : str(name).toLowerCase();
+    if (!want) return null;
+    var hit = null, hits = 0;
+    (b.accounts() || []).forEach(function (a) {
+      var got = b.fold ? b.fold(String(a.name || '')).s : String(a.name || '').toLowerCase();
+      if (!got) return;
+      if (got === want) { hit = a; hits += 1; }
+    });
+    if (hit) return hit;
+    (b.accounts() || []).forEach(function (a) {
+      var got = b.fold ? b.fold(String(a.name || '')).s : String(a.name || '').toLowerCase();
+      if (got && want && (got.indexOf(want) === 0 || want.indexOf(got) === 0)) { hit = a; hits += 1; }
+    });
+    return hits === 1 ? hit : null;
+  }
+
+  function findRoom(name) {
+    var b = bridge();
+    if (!b || !b.rooms) return null;
+    var want = b.fold ? b.fold(str(name)).s : str(name).toLowerCase();
+    if (!want) return null;
+    var hit = null, hits = 0;
+    (b.rooms() || []).forEach(function (r) {
+      var got = b.fold ? b.fold(String(r.name || '')).s : String(r.name || '').toLowerCase();
+      if (got === want) { hit = r; hits += 1; }
+      else if (got && want && (got.indexOf(want) === 0)) { hit = r; hits += 1; }
+    });
+    return hits === 1 ? hit : null;
+  }
+
+  var SCREENS = ['commands', 'list', 'texts', 'members', 'plans', 'prayer', 'lock',
+    'chats', 'rooms', 'numbers', 'song', 'recordings', 'backup', 'summary'];
+
+  /* Every command the System chat has, folded the way the site folds Arabic,
+     mapped to the handler the composer's own dispatcher calls. Running one
+     from here therefore lands on the same screen or the same write as typing
+     it - there is no second implementation to drift. «اعلن» is the only one
+     that publishes, so it goes through the confirm card instead. */
+  var CMD_ALIASES = {
+    'الاوامر': 'commands', 'اوامر': 'commands',
+    'القايمه': 'list',
+    'الرسايل': 'texts',
+    'الاعضاء': 'members',
+    'الخطط': 'plans',
+    'الصلاه': 'prayer',
+    'قفل الموقع': 'lock',
+    'المحادثات': 'chats',
+    'الرومات': 'rooms',
+    'الارقام': 'numbers', 'ارقام': 'numbers',
+    'الاغنيه': 'song', 'اغنيه': 'song', 'الموسيقي': 'song',
+    'ملخص': 'summary', 'ملخصات': 'summary',
+    'التسجيلات': 'recordings', 'تسجيلات': 'recordings',
+    'باك اب': 'backup', 'باكاب': 'backup', 'نسخه احتياطيه': 'backup'
+  };
+
+  var OPEN = {
+    open_dm: function (args) {
+      var who = findAccount(args && args.name);
+      if (!who) {
+        say(T('مفيش حساب واحد بالاسم ده. اكتبه زي ما هو في الأعضاء.', 'No single account has that name. Write it as it is in الأعضاء.'));
+        return null;
+      }
+      bridge().openDM(who.uid, who.name);
+      return null;
+    },
+    open_room: function (args) {
+      var room = findRoom(args && args.name);
+      if (!room) {
+        say(T('مفيش روم واحد بالاسم ده. شوف الرومات.', 'No single room has that name. Check الرومات.'));
+        return null;
+      }
+      bridge().openRoom(room.id);
+      return null;
+    },
+    open_screen: function (args) {
+      var which = str(args && args.screen, 40).toLowerCase();
+      if (SCREENS.indexOf(which) < 0) {
+        say(T('الشاشة دي مش موجودة. المتاح: ' + SCREENS.join('، '), 'That screen does not exist. Available: ' + SCREENS.join(', ')));
+        return null;
+      }
+      var fn = bridge().screens && bridge().screens[which];
+      if (!fn) { say(T('الشاشة دي مش جاهزة دلوقتي.', 'That screen is not ready just now.')); return null; }
+      fn();
+      return null;
+    },
+    /* a command asked for in his own words is run, not explained */
+    run_command: function (args) {
+      var b = bridge();
+      if (!b) return null;
+      var raw = str(args && (args.command || args.text), 120);
+      if (!raw) { say(T('أي أمر؟', 'Which command?')); return null; }
+      var f = b.fold ? b.fold(raw).s : raw.toLowerCase();
+      if (f.indexOf('اعلن') === 0 || f.indexOf('اعلان') === 0) {
+        var body = str((args && args.text) || raw.replace(/^(اعلن|اعلان)\s*/, ''), 1000);
+        return CONFIRM.announce.card({ text: body });
+      }
+      var key = CMD_ALIASES[f] || CMD_ALIASES[String(f).split(' ')[0]];
+      if (!key) {
+        say(T('ده مش من أوامر الشات. المتاح: ' + Object.keys(CMD_ALIASES).join('، '),
+          'That is not one of the chat commands. Available: ' + Object.keys(CMD_ALIASES).join(', ')));
+        return null;
+      }
+      var fn = b.screens && b.screens[key];
+      if (!fn) { say(T('الأمر ده مش جاهز دلوقتي.', 'That command is not ready just now.')); return null; }
+      fn();
+      return null;
+    },
+    /* a read answers with a line of fact and hands it back to the model for
+       one more turn, so "كام واحد" gets a real number, not a guess */
+    read: function (args) {
+      var what = str(args && args.what, 40).toLowerCase();
+      var b = bridge();
+      if (!b) return null;
+      if (what === 'counts' || what === 'numbers') {
+        return b.counts().then(function (c) {
+          return T('الحسابات ' + c.accounts + '، أونلاين ' + c.online + '، رسايل الروم ' + c.messages + '.',
+            c.accounts + ' accounts, ' + c.online + ' online, ' + c.messages + ' room messages.');
+        });
+      }
+      if (what === 'blocked') {
+        return b.adminWords().then(function (words) {
+          if (!words.length) return T('القايمة فاضية.', 'The list is empty.');
+          return T('القايمة فيها ' + words.length + ': ' + words.join('، '), 'The list has ' + words.length + ': ' + words.join(', '));
+        });
+      }
+      if (what === 'texts') {
+        return b.texts().then(function (x) {
+          return T('رسالة أول حساب: ' + (x.greeting || '(فاضية)') + ' | رسالة الرفض: ' + (x.warning || '(فاضية)') + ' | كارت أول مرة: ' + (x.ownerChat || '(فاضية)'),
+            'First sign-up: ' + (x.greeting || '(empty)') + ' | Refusal: ' + (x.warning || '(empty)') + ' | First-time card: ' + (x.ownerChat || '(empty)'));
+        });
+      }
+      if (what === 'prayer') {
+        var p = b.prayer();
+        var on = p.prayers || {};
+        var list = Object.keys(on).filter(function (k) { return on[k] !== false; }).join('، ');
+        return Promise.resolve(T('الصلاة ' + (p.on ? 'شغالة' : 'مقفولة') + '، ' + p.minutes + ' دقيقة، على: ' + (list || 'مفيش') + '. الرسالة: ' + (p.text || '(فاضية)'),
+          'Prayer is ' + (p.on ? 'on' : 'off') + ', ' + p.minutes + ' minutes, on: ' + (list || 'none') + '. Message: ' + (p.text || '(empty)')));
+      }
+      if (what === 'lock') {
+        var l = b.lock();
+        return Promise.resolve(T('القفل ' + (l.on ? 'شغال' : 'مقفول') + '، من ' + l.from + ' لـ ' + l.to + '.',
+          'The lock is ' + (l.on ? 'on' : 'off') + ', from ' + l.from + ' to ' + l.to + '.'));
+      }
+      if (what === 'members') {
+        var names = (b.accounts() || []).map(function (a) { return a.name; });
+        return Promise.resolve(names.length ? T('الأعضاء (' + names.length + '): ' + names.join('، '), 'Members (' + names.length + '): ' + names.join(', '))
+          : T('مفيش أعضاء.', 'No members.'));
+      }
+      say(T('القراءة دي مش متاحة. المتاح: counts، blocked، texts، prayer، lock، members.',
+        'That read is not available. Available: counts, blocked, texts, prayer, lock, members.'));
+      return null;
+    }
+  };
+
+  /* ---------------- actions: CONFIRM ---------------- */
+
+  function confirmCard(label, text, note, payload, tone) {
+    card({
+      label: label,
+      text: text,
+      note: note,
+      buttons: [
+        { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'primary', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify(payload) } },
+        { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
+      ]
+    });
+  }
+
+  function words(args) {
+    var b = bridge();
+    return b.adminWords().then(function (list) {
+      var add = String((args && args.word) || '').trim();
+      return { list: list, add: add };
+    });
+  }
+
+  var CONFIRM = {
+    send_dm: {
+      card: function (args) {
+        var who = findAccount(args && args.name);
+        var text = str(args && args.text, 2000);
+        if (!who) { say(T('مفيش حساب واحد بالاسم ده. اكتبه زي ما هو في الأعضاء.', 'No single account has that name. Write it as it is in الأعضاء.')); return false; }
+        if (!text) { say(T('اكتب الرسالة.', 'Write the message.')); return false; }
+        confirmCard(T('رسالة لـ ' + who.name, 'A message to ' + who.name), text,
+          T('هتتبعت من حسابك انت، في محادتكم الخاصة.', 'It is sent from your own account, in your private chat.'),
+          { name: 'send_dm', args: { uid: who.uid, name: who.name, text: text } });
+        return true;
+      },
+      run: function (args) {
+        return bridge().sendDM(str(args.uid, 80), str(args.text, 2000)).then(function () {
+          card({ label: T('اتبعتت', 'Sent'), text: T('لـ ', 'To ') + str(args.name, 80) });
+        });
+      }
+    },
+    announce: {
+      card: function (args) {
+        var text = str(args && args.text, 1000);
+        if (!text) { say(T('اكتب الإعلان الأول.', 'Write the announcement first.')); return false; }
+        confirmCard(T('إعلان لكل الرومات', 'An announcement to every room'), text,
+          T('هينزل كارت في كل روم موجود دلوقتي، ومش رسالة من حسابك.', 'It goes in as a card in every room that exists now, not as a message from your account.'),
+          { name: 'announce', args: { text: text } });
+        return true;
+      },
+      run: function (args) { bridge().announce(str(args.text, 1000)); return null; }
+    },
+    blocked_add: {
+      card: function (args) {
+        var w = str(args && args.word, 80);
+        if (!w) { say(T('اكتب الكلمة أو الرمز.', 'Write the word or symbol.')); return false; }
+        confirmCard(T('تضيف للقايمة', 'Add to the list'), w,
+          T('الكلمة دي هتترفض في الروم بعد كده.', 'That word will be refused in the room from then on.'),
+          { name: 'blocked_add', args: { word: w } });
+        return true;
+      },
+      run: function (args) {
+        var w = str(args.word, 80);
+        return words({ word: w }).then(function (x) {
+          var list = x.list.slice();
+          var exists = list.some(function (v) { return String(v).trim() === w; });
+          if (exists) { say(T('«' + w + '» موجودة خلاص.', '“' + w + '” is already there.')); return null; }
+          list.push(w);
+          return bridge().saveWords(list).then(function () {
+            card({ label: T('اتضاف', 'Added'), text: w, note: T('القايمة بقت ' + list.length + ' سطر.', 'The list is ' + list.length + ' entries now.') });
+          });
+        });
+      }
+    },
+    blocked_remove: {
+      card: function (args) {
+        var w = str(args && args.word, 80);
+        if (!w) { say(T('اكتب الكلمة اللي تشيلها.', 'Write the word to remove.')); return false; }
+        confirmCard(T('تشيل من القايمة', 'Remove from the list'), w,
+          T('الكلمة دي هتعدي في الروم تاني.', 'That word will pass in the room again.'),
+          { name: 'blocked_remove', args: { word: w } });
+        return true;
+      },
+      run: function (args) {
+        var w = str(args.word, 80);
+        return words({}).then(function (x) {
+          var b = bridge();
+          var target = b.fold ? b.fold(w).s : w.toLowerCase();
+          var list = x.list.filter(function (v) {
+            var got = b.fold ? b.fold(String(v)).s : String(v).toLowerCase();
+            return got !== target;
+          });
+          if (list.length === x.list.length) { say(T('«' + w + '» مش في القايمة.', '“' + w + '” is not in the list.')); return null; }
+          return bridge().saveWords(list).then(function () {
+            card({ label: T('اتشالت', 'Removed'), text: w, note: T('القايمة بقت ' + list.length + ' سطر.', 'The list is ' + list.length + ' entries now.') });
+          });
+        });
+      }
+    },
+    set_text: {
+      card: function (args) {
+        var which = str(args && args.which, 20);
+        var names = { greeting: T('رسالة أول حساب', 'First sign-up message'), warning: T('رسالة الرفض', 'Refusal message'), ownerChat: T('كارت أول مرة', 'First-time card') };
+        if (!names[which]) { say(T('النص لازم يكون greeting أو warning أو ownerChat.', 'The text must be greeting, warning or ownerChat.')); return false; }
+        var text = str(args && args.text, 600);
+        if (!text) { say(T('اكتب النص.', 'Write the text.')); return false; }
+        confirmCard(T('تغيير ' + names[which], 'Change: ' + names[which]), text,
+          T('ده اللي هيتكتب مكان النص الحالي.', 'This replaces the current text.'),
+          { name: 'set_text', args: { which: which, text: text } });
+        return true;
+      },
+      run: function (args) {
+        var which = str(args.which, 20), text = str(args.text, 600);
+        return bridge().setText(which, text).then(function () {
+          card({ label: T('اتحفظ', 'Saved'), text: text });
+        });
+      }
+    },
+    prayer: {
+      card: function (args) {
+        var cur = bridge().prayer();
+        var on = args && args.on !== undefined ? args.on === true : cur.on;
+        var text = args && args.text !== undefined ? str(args.text, 400) : cur.text;
+        var mins = args && args.minutes !== undefined ? Math.max(1, Math.min(180, parseInt(args.minutes, 10) || cur.minutes)) : cur.minutes;
+        confirmCard(T('وقفة الصلاة', 'The prayer pause'), on ? T('تشغيل، ' + mins + ' دقيقة', 'On, ' + mins + ' minutes') : T('قفل', 'Off'),
+          text || T('من غير رسالة.', 'With no message.'),
+          { name: 'prayer', args: { on: on, text: text, minutes: mins } });
+        return true;
+      },
+      run: function (args) {
+        var cur = bridge().prayer();
+        var d = {
+          on: args.on === true,
+          text: args.text !== undefined ? str(args.text, 400) : cur.text,
+          minutes: Math.max(1, Math.min(180, parseInt(args.minutes, 10) || cur.minutes)),
+          prayers: cur.prayers
+        };
+        bridge().prayerSave(d);
+        return null;
+      }
+    },
+    lock: {
+      card: function (args) {
+        var cur = bridge().lock();
+        var on = args && args.on !== undefined ? args.on === true : cur.on;
+        var from = args && args.from ? str(args.from, 5) : cur.from;
+        var to = args && args.to ? str(args.to, 5) : cur.to;
+        if (!/^\d{1,2}:\d{2}$/.test(from) || !/^\d{1,2}:\d{2}$/.test(to)) {
+          say(T('الوقت لازم يكون زي 22:00.', 'A time has to look like 22:00.'));
+          return false;
+        }
+        confirmCard(T('قفل الموقع', 'The site lock'), on ? T('من ' + from + ' لـ ' + to, from + ' to ' + to) : T('قفل', 'Off'),
+          T('نافذة على السيرفر: الموقع بيفتح لوحده في الميعاد.', 'A window on the server: the site opens by itself at the time.'),
+          { name: 'lock', args: { on: on, from: from, to: to } });
+        return true;
+      },
+      run: function (args) {
+        var cur = bridge().lock();
+        bridge().lockSave({
+          on: args.on === true,
+          from: str(args.from, 5) || cur.from,
+          to: str(args.to, 5) || cur.to,
+          closeText: cur.closeText,
+          openText: cur.openText
+        });
+        return null;
+      }
+    },
+    member_tier: {
+      card: function (args) {
+        var who = findAccount(args && args.name);
+        var tier = str(args && args.tier, 8).toLowerCase();
+        if (!who) { say(T('مفيش حساب واحد بالاسم ده.', 'No single account has that name.')); return false; }
+        if (['free', 'pro', 'max'].indexOf(tier) < 0) { say(T('الخطة لازم تكون free أو pro أو max.', 'The plan has to be free, pro or max.')); return false; }
+        confirmCard(T('تغيير خطة ' + who.name, 'Plan for ' + who.name), tier,
+          T('الحساب ده هيمشي على الخطة دي من دلوقتي.', 'That account follows this plan from now on.'),
+          { name: 'member_tier', args: { uid: who.uid, name: who.name, tier: tier } });
+        return true;
+      },
+      run: function (args) {
+        return bridge().setTier(str(args.uid, 80), str(args.tier, 8)).then(function () {
+          card({ label: T('اتغيّرت', 'Changed'), text: str(args.name, 80) + ' → ' + str(args.tier, 8) });
+        });
+      }
+    },
+    remove_member: {
+      card: function (args) {
+        var who = findAccount(args && args.name);
+        if (!who) { say(T('مفيش حساب واحد بالاسم ده.', 'No single account has that name.')); return false; }
+        confirmCard(T('شيل حساب', 'Remove an account'), who.name,
+          T('الحساب هيتشال من الموقع. ده مش بيترجع بالزرار.', 'The account is removed from the site. There is no undo button.'),
+          { name: 'remove_member', args: { uid: who.uid, name: who.name } }, 'danger');
+        return true;
+      },
+      run: function (args) {
+        return bridge().removeMember(str(args.uid, 80), str(args.name, 80)).then(function () {
+          card({ label: T('اتشال', 'Removed'), text: str(args.name, 80) });
+        });
+      }
+    }
+  };
+
+  function propose(action) {
+    var name = str(action && action.name, 40);
+    var spec = CONFIRM[name];
+    if (!spec) {
+      var open = OPEN[name];
+      if (open) return { kind: 'open', result: open(action.args || {}) };
+      return { kind: 'refused', result: null };
+    }
+    var args = (action.args && typeof action.args === 'object') ? action.args : {};
+    var shown = spec.card(args);
+    return { kind: shown ? 'confirm' : 'nothing', result: null };
+  }
+
+  /* ---------------- one turn ---------------- */
+
+  function ask(raw) {
+    var b = bridge();
+    if (!b) return;
+    if (AI.busy) {
+      say(T('لسه برد على اللي قبله. استنى ثانية.', 'Still answering the last one. One second.'));
+      return;
+    }
+    var text = str(raw, MAX_TEXT);
+    var image = AI.pending;
+    AI.pending = null;
+    clearChip();
+    if (!text && !image) return;
+    if (!gatewayKey()) { keyCard(); return; }
+
+    /* the picture stays in the log as a small copy, so a reload still shows
+       what was sent; the model gets the larger one below */
+    if (image && image.thumb) {
+      card({ label: T('صورة', 'Picture'), text: image.name || '', view: 'aiimage', data: { url: image.thumb } });
+    }
+
+    AI.busy = true;
+    var slot = thinkStart();
+    var firstUser = text || T('[صورة]', '[an image]');
+
+    step(buildMessages(firstUser, image && image.dataUrl), 0).then(function () {
+      AI.busy = false;
+      dropAt(slot);
+    }).catch(function (err) {
+      AI.busy = false;
+      dropAt(slot);
+      say(err && err.message ? err.message : T('حصلت مشكلة. جرّب تاني.', 'Something went wrong. Try again.'));
+      if (err && (err.status === 401 || err.status === 403)) keyCard();
+    });
+
+    function step(msgs, depth) {
+      return callGateway(msgs).then(function (reply) {
+        var out = parseReply(reply);
+        if (out.say) say(out.say);
+        if (!out.action) {
+          remember(firstUser, out.say || reply, depth);
+          return null;
+        }
+        var acted = propose(out.action);
+        if (acted.kind === 'refused') {
+          say(T('الأمر ده مش من اللي أقدر أعمله. الأوامر المتاحة في الشيت، والباقي شاشات.', 'That is not one of the things I can do. The rest are screens.'));
+          remember(firstUser, out.say || reply, depth);
+          return null;
+        }
+        if (acted.kind === 'open' && acted.result && typeof acted.result.then === 'function') {
+          if (depth >= 1) return null;
+          return acted.result.then(function (fact) {
+            if (!fact) return null;
+            var next = msgs.concat([
+              { role: 'assistant', content: reply },
+              { role: 'user', content: T('نتيجة القراءة من الموقع: ', 'The site read: ') + fact + T(' — قولها له في سطر.', ' — tell him in one line.') }
+            ]);
+            return step(next, depth + 1);
+          });
+        }
+        remember(firstUser, out.say || reply, depth);
+        return null;
+      });
+    }
+
+    function remember(userText, answer, depth) {
+      if (depth > 0) return;
+      var h = loadHist();
+      h.push({ role: 'user', content: String(userText || '').slice(0, MAX_TEXT) });
+      h.push({ role: 'assistant', content: String(answer || '').slice(0, 4000) });
+      AI.hist = h.slice(-MAX_HIST);
+      saveHist();
+    }
+  }
+
+  /* ---------------- the key, once per device ---------------- */
+
+  function keyCard() {
+    card({
+      label: T('مفتاح الجيت واي', 'The gateway key'),
+      text: T('الـAI بيشتغل على الجيت واي اللي على جهازك (127.0.0.1:8791). محتاج المفتاح مرة واحدة، وهيتحفظ في المتصفح ده بس — مش في الموقع ومش في الريبو.',
+        'The AI runs on the gateway on your PC (127.0.0.1:8791). It needs the key once; it stays in this browser only, never on the site and never in the repo.'),
+      body: '<div class="ai-key"><input id="aiKeyBox" type="password" autocomplete="off" spellcheck="false" placeholder="sk-shini-…">' +
+        '<button type="button" class="sys-btn primary" data-ai-act="key-save">' + esc(T('احفظ', 'Save')) + '</button>' +
+        '<button type="button" class="sys-btn" data-ai-act="key-test">' + esc(T('اختبر الاتصال', 'Test the connection')) + '</button></div>' +
+        '<div class="sys-note">' + esc(T('هتلاقيه في config.env جوه فولدر الجيت واي، السطر اللي بعد GATEWAY_API_KEY=.',
+          'You will find it in config.env inside the gateway folder, the line after GATEWAY_API_KEY=.')) + '</div>'
+    });
+  }
+
+  function testConnection() {
+    var key = gatewayKey();
+    var headers = {};
+    if (key) headers.Authorization = 'Bearer ' + key;
+    fetch(endpoint() + '/health', { headers: headers }).then(function (res) {
+      return res.text().then(function (body) {
+        var d = null;
+        try { d = JSON.parse(body); } catch (e) {}
+        if (!res.ok) {
+          card({ label: T('مش شغال', 'Not working'), text: gatewayError(res.status, d, body), warn: true });
+          return;
+        }
+        var provs = (d && d.configured_providers) || [];
+        card({
+          label: T('شغال', 'Working'),
+          text: T('الجيت واي ' + ((d && d.version) || '') + ' على ' + endpoint(), 'Gateway ' + ((d && d.version) || '') + ' at ' + endpoint()),
+          note: provs.length ? T('المزوّدين المتظبطين: ' + provs.join('، '), 'Configured providers: ' + provs.join(', '))
+            : T('مفيش مزوّد متظبط في config.env.', 'No provider is configured in config.env.')
+        });
+      });
+    }).catch(function () {
+      card({
+        label: T('مش قادر أوصل', 'Cannot reach it'),
+        text: T('مفيش رد من ' + endpoint() + '. شغّل الجيت واي (Start.cmd) ولو المتصفح سأل عن الشبكة المحلية اسمح له.',
+          'No answer from ' + endpoint() + '. Start the gateway (Start.cmd), and if the browser asks about the local network, allow it.'),
+        warn: true
+      });
+    });
+  }
+
+  /* ---------------- images ---------------- */
+
+  function shrink(file, max, quality, cb) {
+    var url = null;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        var scale = Math.min(1, max / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+        var c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        var out = c.toDataURL('image/jpeg', quality);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(out, cw, ch);
+      } catch (e) {
+        try { URL.revokeObjectURL(url); } catch (e2) {}
+        cb(null);
+      }
+    };
+    img.onerror = function () {
+      try { URL.revokeObjectURL(url); } catch (e) {}
+      cb(null);
+    };
+    img.src = url;
+  }
+
+  function takeImage(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '')) {
+      say(T('ده مش ملف صورة.', 'That is not an image.'));
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      say(T('الصورة كبيرة. خليها أقل من 12 ميجا.', 'That image is too big. Keep it under 12 MB.'));
+      return;
+    }
+    shrink(file, IMG_MAX, 0.82, function (big, w, h) {
+      if (!big) { say(T('مقدرتش أقرا الصورة دي.', 'I could not read that image.')); return; }
+      shrink(file, THUMB_MAX, 0.6, function (thumb) {
+        AI.pending = { dataUrl: big, thumb: thumb || null, w: w, h: h, name: file.name || 'image' };
+        drawChip();
+      });
+    });
+  }
+
+  function clearChip() {
+    AI.pending = null;
+    var chip = document.getElementById('aiChip');
+    if (chip) { chip.innerHTML = ''; chip.hidden = true; }
+  }
+
+  function drawChip() {
+    var chip = document.getElementById('aiChip');
+    if (!chip) return;
+    var p = AI.pending;
+    if (!p) { chip.hidden = true; chip.innerHTML = ''; return; }
+    chip.hidden = false;
+    chip.innerHTML = '<span class="ai-chip-thumb"><img alt="" src="' + esc(p.thumb || p.dataUrl) + '"></span>' +
+      '<span class="ai-chip-name">' + esc(p.name) + '</span>' +
+      '<button type="button" class="ai-chip-x" data-ai-act="img-clear" aria-label="' + esc(T('شيل', 'Remove')) + '">×</button>';
+  }
+
+  /* ---------------- static emoji ---------------- */
+
+  /* The site's own emoji are pictures with codes, and a picture of an emoji is
+     not an emoji to a model. This chat therefore carries plain Unicode ones:
+     the model reads them, and they survive being copied out of the page. */
+  var EMOJI = ('😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 😍 😘 😎 🤔 😕 😢 😭 😡 😱 😴 🤗 🤝 👍 👎 👏 🙏 ' +
+    '💪 ✌️ 🤞 👌 🫶 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ✨ 🔥 ⭐ 🌟 💯 ✅ ❌ ⚠️ ❓ ❗ ➕ ➖ ' +
+    '🎉 🎊 🎁 🎂 ☕ 🍵 🍽️ 🌙 ☀️ 🌧️ 🌹 🌸 🌿 🕊️ 📌 📎 🔗 📷 🎤 🎧 🎵 🎬 📱 💻 ' +
+    '🕌 📖 ✍️ 🧠 👀 🙌 👋 🤲 🫡 😌 😔 😞 🥲 😤 🤨 🫤 😬 😇 🤩 🥳 😋 🤤 🥺 😮').split(' ');
+
+  function emojiPanel() {
+    var panel = document.getElementById('aiEmoji');
+    if (!panel) return;
+    if (!panel.hidden) { panel.hidden = true; return; }
+    if (!panel.innerHTML) {
+      panel.innerHTML = EMOJI.map(function (e) {
+        return '<button type="button" class="ai-emoji" data-ai-act="emoji" data-e="' + esc(e) + '">' + esc(e) + '</button>';
+      }).join('');
+    }
+    panel.hidden = false;
+  }
+
+  function insertAtCaret(text) {
+    var input = document.getElementById('sysInput');
+    if (!input) return;
+    var start = input.selectionStart == null ? input.value.length : input.selectionStart;
+    var end = input.selectionEnd == null ? input.value.length : input.selectionEnd;
+    input.value = input.value.slice(0, start) + text + input.value.slice(end);
+    var at = start + text.length;
+    try { input.setSelectionRange(at, at); } catch (e) {}
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  /* ---------------- the wiring ---------------- */
+
+  function onAct(ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-ai-act]') : null;
+    if (!el) return;
+    var act = el.getAttribute('data-ai-act') || '';
+    if (act === 'yes') {
+      var payload = el.getAttribute('data-ai-payload') || '';
+      ev.preventDefault();
+      var parsed = null;
+      try { parsed = JSON.parse(payload); } catch (e) { parsed = null; }
+      if (!parsed || !parsed.name) return;
+      var spec = CONFIRM[parsed.name];
+      if (!spec) return;
+      el.disabled = true;
+      el.textContent = T('بنفّذ…', 'Doing it…');
+      var res = spec.run(parsed.args || {});
+      if (res && typeof res.then === 'function') {
+        res.catch(function (err) {
+          card({ label: T('مش قادر', 'Could not'), text: (err && err.message) || T('حاول تاني.', 'Try again.'), warn: true });
+        });
+      }
+      return;
+    }
+    if (act === 'no') { ev.preventDefault(); return; }
+    if (act === 'key-save') {
+      ev.preventDefault();
+      var box = document.getElementById('aiKeyBox');
+      var v = box ? String(box.value || '').trim() : '';
+      if (!v) { say(T('المفتاح فاضي.', 'The key is empty.')); return; }
+      saveKey(v);
+      if (box) box.value = '';
+      card({ label: T('اتحفظ', 'Saved'), text: T('المفتاح اتحفظ في المتصفح ده. اكتب اللي عايزه.', 'The key is saved in this browser. Type what you want.') });
+      return;
+    }
+    if (act === 'key-test') { ev.preventDefault(); testConnection(); return; }
+    if (act === 'key-open') { ev.preventDefault(); keyCard(); return; }
+    if (act === 'img-pick') {
+      ev.preventDefault();
+      var picker = document.getElementById('aiImgInput');
+      if (picker) picker.click();
+      return;
+    }
+    if (act === 'img-clear') { ev.preventDefault(); clearChip(); return; }
+    if (act === 'emoji') {
+      ev.preventDefault();
+      insertAtCaret(el.getAttribute('data-e') || '');
+      return;
+    }
+    if (act === 'emoji-toggle') { ev.preventDefault(); emojiPanel(); return; }
+    if (act === 'forget') {
+      ev.preventDefault();
+      AI.hist = [];
+      try { localStorage.removeItem(LS_HIST); } catch (e) {}
+      card({ label: T('اتمسحت', 'Cleared'), text: T('ذاكرة المحادثة اتمسحت.', 'The conversation memory is cleared.') });
+      return;
+    }
+  }
+
+  function wire() {
+    var form = document.getElementById('sysComposer');
+    var input = document.getElementById('sysInput');
+    if (!form || !input || form.__nkAiWired) return;
+    form.__nkAiWired = 1;
+
+    /* an image on its own has no text to submit, and the composer refuses an
+       empty send before the app ever sees it - so that one case is handled
+       here, before the app's own submit runs */
+    form.addEventListener('submit', function (ev) {
+      var text = String(input.value || '').trim();
+      if (text || !AI.pending) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      ask('');
+    }, true);
+
+    input.addEventListener('paste', function (ev) {
+      var items = (ev.clipboardData && ev.clipboardData.items) || [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i] && items[i].kind === 'file' && /^image\//.test(items[i].type || '')) {
+          var f = items[i].getAsFile();
+          if (f) { ev.preventDefault(); takeImage(f); return; }
+        }
+      }
+    });
+
+    var picker = document.getElementById('aiImgInput');
+    if (picker) {
+      picker.addEventListener('change', function () {
+        var f = picker.files && picker.files[0];
+        picker.value = '';
+        if (f) takeImage(f);
+      });
+    }
+
+    document.addEventListener('click', function (ev) {
+      var panel = document.getElementById('aiEmoji');
+      if (panel && !panel.hidden) {
+        var inside = (ev.target && ev.target.closest) ? ev.target.closest('#aiEmoji, [data-ai-act="emoji-toggle"]') : null;
+        if (!inside) panel.hidden = true;
+      }
+    }, true);
+  }
+
+  /* the app rebuilds the System chat every time it opens; the buttons live in
+     the markup, so only the handlers are wired, and only once */
+  function boot() {
+    document.addEventListener('click', onAct);
+    wire();
+    var obs = new MutationObserver(function () { wire(); });
+    var view = document.getElementById('dmView');
+    if (view && window.MutationObserver) obs.observe(view, { childList: true, subtree: true });
+  }
+
+  window.NokvethAI = {
+    ask: ask,
+    keyCard: keyCard,
+    test: testConnection,
+    forget: function () { AI.hist = []; try { localStorage.removeItem(LS_HIST); } catch (e) {} },
+    hasKey: function () { return !!gatewayKey(); },
+    endpoint: endpoint,
+    /* used by the composer's own buttons in index.html */
+    pickImage: function () { var p = document.getElementById('aiImgInput'); if (p) p.click(); }
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
