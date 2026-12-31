@@ -433,11 +433,35 @@
         var a = text.indexOf('{'), b = text.lastIndexOf('}');
         if (a >= 0 && b > a) { try { obj = JSON.parse(text.slice(a, b + 1)); } catch (e2) { obj = null; } }
       }
+      /* a model that closes one brace too many used to be read as prose, so the
+         whole object landed in the chat as text and the action never ran (seen
+         live on add_song: "...}}" plus a third }). Drop trailing braces until
+         it parses; nothing else about the reply changes. */
+      if (!obj) {
+        var trimmed = text;
+        for (var k = 0; k < 4 && !obj; k++) {
+          if (trimmed.slice(-1) !== '}') break;
+          trimmed = trimmed.slice(0, -1).trim();
+          if (trimmed.slice(-1) !== '}') break;
+          try { obj = JSON.parse(trimmed); } catch (e3) { obj = null; }
+        }
+      }
     }
     if (obj && typeof obj === 'object' && !Array.isArray(obj) &&
         (obj.action !== undefined || obj.say !== undefined)) {
       var action = obj.action;
       if (!action || typeof action !== 'object' || !action.name) action = null;
+      /* some models put the arguments beside the name instead of under args;
+         a card that reads nothing is a card that does nothing, so they are
+         moved where every action looks for them */
+      if (action && (!action.args || typeof action.args !== 'object')) {
+        var inline = {};
+        Object.keys(action).forEach(function (key) {
+          if (key === 'name' || key === 'args') return;
+          inline[key] = action[key];
+        });
+        if (Object.keys(inline).length) action.args = inline;
+      }
       var out = String(obj.say || '').trim();
       if (!out && !action) out = text;
       var rem = obj.remember;
