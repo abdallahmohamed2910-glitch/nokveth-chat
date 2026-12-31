@@ -379,7 +379,7 @@
     now: ['now', 'time', 'date', 'الساعه', 'الوقت', 'التاريخ', 'الساعة'],
     counts: ['counts', 'numbers', 'stats', 'الارقام', 'الأرقام', 'احصائيات', 'إحصائيات', 'عدد'],
     plans: ['plans', 'plan', 'prices', 'price', 'الخطط', 'خطه', 'خطة', 'الاسعار', 'الأسعار', 'سعر'],
-    scheduled: ['scheduled', 'schedule', 'next', 'المجدول', 'المجدوله', 'المجدولة', 'الجاي', 'القادم'],
+    scheduled: ['scheduled', 'schedule', 'next', 'المجدول', 'مجدول', 'مجدوله', 'مجدولة', 'الجاي', 'القادم', 'مواعيد', 'فاضل'],
     rooms: ['rooms', 'room', 'list', 'الرومات', 'رومات', 'الروم'],
     online: ['online', 'online_now', 'اونلاين', 'أونلاين', 'الموجودين'],
     members: ['members', 'accounts', 'الاعضاء', 'الأعضاء', 'الحسابات', 'المستخدمين'],
@@ -406,11 +406,18 @@
       });
     });
     if (!hit) {
-      /* last resort: the key is a word inside what it sent */
+      /* the model often sends the whole question instead of a key
+         («الرومات اللي عندي»، «آخر إعلاناتي»): the longest word it does carry
+         wins, English or Arabic, so a phrase still lands on its read */
+      var best = '', bestLen = 0;
       Object.keys(READ_KEYS).forEach(function (key) {
-        if (hit) return;
-        if (w.indexOf(key) !== -1) hit = key;
+        READ_KEYS[key].forEach(function (alias) {
+          var a = b && b.fold ? b.fold(alias).s : String(alias).toLowerCase();
+          if (!a) return;
+          if (folded.indexOf(a) !== -1 && a.length > bestLen) { best = key; bestLen = a.length; }
+        });
       });
+      hit = best;
     }
     return hit || w;
   }
