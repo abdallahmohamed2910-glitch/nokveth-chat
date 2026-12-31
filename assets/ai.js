@@ -1045,6 +1045,20 @@
               return false;
             }
           }
+          if (!hit && want) {
+            /* the model hands back the sentence he typed, not the title:
+               «الإعلان اللي فيه اختبار الحذف». Score the real titles on the
+               words that carry meaning and take the one clear winner. */
+            var stop = { '\u0627\u0644\u0625\u0639\u0644\u0627\u0646':1, '\u0627\u0644\u0627\u0639\u0644\u0627\u0646':1, '\u0625\u0639\u0644\u0627\u0646':1, '\u0627\u0639\u0644\u0627\u0646':1, '\u0627\u0644\u0644\u064a':1, '\u0641\u064a\u0647':1, '\u0627\u0645\u0633\u062d':1, '\u0627\u062d\u0630\u0641':1, '\u0634\u064a\u0644':1, '\u0628\u062a\u0627\u0639':1, '\u0645\u0646':1, '\u0641\u064a':1 };
+            var toks = String(want).replace(/[^\u0621-\u064A0-9a-zA-Z\s]/g, ' ').split(/\s+/)
+              .filter(function (w) { return w && w.length > 2 && !stop[w]; });
+            var scored = list.map(function (a) {
+              var t = String(a.text || ''), s = 0;
+              toks.forEach(function (w) { if (t.indexOf(w) !== -1) s += w.length; });
+              return { a: a, s: s };
+            }).filter(function (x) { return x.s > 0; }).sort(function (x, y) { return y.s - x.s; });
+            if (scored.length && (!scored[1] || scored[1].s < scored[0].s)) hit = scored[0].a;
+          }
           if (!hit && want) hit = bestMatch(list, want, function (a) { return a.text; }, b);
           if (!hit) {
             say(T('مفيش إعلان بالكلام ده. اللي عندك دلوقتي: ' +
