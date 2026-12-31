@@ -4224,6 +4224,31 @@
      older than the history anybody keeps on screen. */
   var ANNOUNCEMENTS_KEPT = 30;
 
+  /* one read of the announcements, newest first, for the assistant: it has to
+     name the one it is about to remove before anything is removed */
+  FirebaseBackend.prototype.listAnnouncements = function (limit) {
+    var fs = this._fs;
+    var n = Math.min(Number(limit) || 30, ANNOUNCEMENTS_KEPT);
+    return fs.getDocs(fs.query(fs.collection(this.db, 'announcements'),
+      fs.orderBy('at', 'desc'), fs.limit(n))).then(function (snap) {
+      return snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return { id: d.id, text: String(v.text || ''), at: Number(v.at) || 0,
+          rooms: Array.isArray(v.rooms) ? v.rooms : null };
+      });
+    }).catch(function () { return []; });
+  };
+
+  /* removing an announcement is the owner's alone, and the rules say the same */
+  FirebaseBackend.prototype.deleteAnnouncement = function (id) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner can remove an announcement.'));
+    }
+    if (!id) return Promise.reject(new Error('No announcement was given.'));
+    return fs.deleteDoc(fs.doc(this.db, 'announcements', String(id)));
+  };
+
   FirebaseBackend.prototype.onAnnouncements = function (cb) {
     var fs = this._fs;
     var unsub = fs.onSnapshot(fs.query(fs.collection(this.db, 'announcements'),

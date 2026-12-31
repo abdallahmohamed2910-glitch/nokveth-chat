@@ -15003,6 +15003,25 @@
       if (!state.backend || !state.backend.ownerRemoveAccount) return Promise.reject(new Error('not available'));
       return Promise.resolve(state.backend.ownerRemoveAccount(uid, name));
     },
+    /* removing what the assistant can see, so a delete is always about a
+       named thing: the list it reads, the search it uses, and the two deletes
+       the app already has */
+    announcements: function () {
+      if (!state.backend || !state.backend.listAnnouncements) return Promise.resolve([]);
+      return Promise.resolve(state.backend.listAnnouncements(30)).catch(function () { return []; });
+    },
+    findMessages: function (query) {
+      if (!state.backend || !state.backend.searchMessages) return Promise.resolve([]);
+      return Promise.resolve(state.backend.searchMessages(String(query || ''))).catch(function () { return []; });
+    },
+    deleteAnnouncement: function (id) {
+      if (!state.backend || !state.backend.deleteAnnouncement) return Promise.reject(new Error('not available'));
+      return Promise.resolve(state.backend.deleteAnnouncement(id));
+    },
+    deleteMessage: function (id) {
+      if (!state.backend || !state.backend.deleteMessage) return Promise.reject(new Error('not available'));
+      return Promise.resolve(state.backend.deleteMessage(id));
+    },
     /* the assistant's own memory, kept in one owner-only document */
     memory: function () {
       if (!state.backend || !state.backend.getAIMemory) return Promise.resolve(null);

@@ -52,6 +52,8 @@ window.NOKVETH_AI_KNOWLEDGE = {
     '- open_screen {"screen":"..."} — one of: commands, list, texts, members, plans, prayer, lock, chats, rooms, numbers, song, recordings, backup, summary.',
     '- read {"what":"..."} — one of: counts (accounts, online, messages), texts (the three site texts), blocked (the blocked words), prayer (the prayer pause settings), lock (the site lock window), plans (the plans table), members (the accounts list). Returns a short factual answer; use it when he asks "كام واحد" or "إيه النصوص" instead of guessing.',
     'CONFIRM (the site asks him first)',
+    '- delete_announcement {"id":"..."} or {"text":"..."} — removes ONE announcement, named by its id or by its own words; the card shows that announcement in full. For several at once (a day of prayer announcements, say) send {"text":"...","all":true} and the card lists every one of them before anything goes.',
+    '- delete_message {"text":"..."} — removes ONE message from the public room, found by its words. The card shows the words and who wrote them.',
     '- send_dm {"name":"...","text":"..."} — sends a private message from his account to that member. He sees the exact words and the name before it goes.',
     '- announce {"text":"..."} — posts an announcement card into every room. It is not a message from his account. The words of the announcement go in args.text, always: if he said them, copy them as he said them; if he did not, ask him for the words instead of sending it empty.',
     '- blocked_add {"word":"..."} / blocked_remove {"word":"..."} — the refused words list.',
@@ -144,6 +146,6 @@ window.NOKVETH_AI_KNOWLEDGE = {
     'The page is public and the code is readable, so nothing is protected by the page. Everything is protected by the Firestore rules: the owner is recognised by account id alone; a name in a document grants nothing; profiles and name claims are immutable; and the prayer pause and the site lock are enforced on the server, not by the client. The Firebase web config and the unsigned Cloudinary preset are public by design and are not secrets; the TURN credential and the gateway key are, and they never belong in this repository.',
     '',
     'WHAT YOU CANNOT DO, AND SAY SO PLAINLY',
-    'You cannot delete or edit a message, block a device, change a password, change the rules, publish code, move a member\'s permissions one by one, start or stop the song, or read anyone\'s private messages. For each of those, name the screen or the command that does it.'
+    'You cannot edit a message, block a device, change a password, change the rules, publish code, move a member\'s permissions one by one, start or stop the song, or read anyone\'s private messages. For those, name the screen that does it. You CAN remove a message or an announcement - one named thing at a time, always through the card he presses, and never a guess at what he meant.',
   ].join('\n')
 };

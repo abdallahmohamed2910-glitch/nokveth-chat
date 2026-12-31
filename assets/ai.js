@@ -537,6 +537,118 @@
   }
 
   var CONFIRM = {
+    /* removing an announcement: he has to see which one, in its own words,
+       before it goes. The id is what is deleted, never a guess. */
+    delete_announcement: {
+      card: function (args) {
+        var b = bridge();
+        if (!b.announcements) { say(T('القراءة دي مش متاحة دلوقتي.', 'That read is not available just now.')); return false; }
+        var id = str(args && args.id, 60);
+        var want = str(args && (args.text || args.match), 140);
+        return b.announcements().then(function (list) {
+          list = list || [];
+          var hit = null;
+          if (id) {
+            list.forEach(function (a) { if (a.id === id) hit = a; });
+          }
+          if (!hit && want) {
+            var w = b.fold ? b.fold(want).s : want.toLowerCase();
+            var hits = list.filter(function (a) {
+              var t = b.fold ? b.fold(String(a.text || '')).s : String(a.text || '').toLowerCase();
+              return t && w && (t.indexOf(w) !== -1 || w.indexOf(t) !== -1);
+            });
+            if (hits.length === 1) hit = hits[0];
+            else if (hits.length > 1) {
+              /* more than one match is only removed as a named set: the card
+                 lists every one of them, and one press removes exactly those */
+              if (args && args.all === true) {
+                var body = hits.map(function (a, i) {
+                  return (i + 1) + '. «' + String(a.text || '').slice(0, 120) + '»';
+                }).join('<br>');
+                card({
+                  label: T('حذف ' + hits.length + ' إعلانات', 'Delete ' + hits.length + ' announcements'),
+                  text: T('دول كلهم هيتشالوا مرة واحدة.', 'All of these go at once.'),
+                  body: '<div class="sys-note" dir="auto">' + body + '</div>',
+                  note: T('من الروم العام ومن أي روم اتنشروا فيها، ومش بيرجعوا.', 'From the public room and every room they went to, and there is no undo.'),
+                  buttons: [
+                    { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'primary', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'delete_announcement', args: { ids: hits.map(function (a) { return a.id; }), text: hits.length + ' إعلانات' } }) } },
+                    { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
+                  ]
+                });
+                return true;
+              }
+              say(T('فيه ' + hits.length + ' إعلانات فيهم الكلام ده. قوللي الكلام الكامل بتاع اللي تشيله، أو قولي «شيلهم كلهم».',
+                'Several announcements match. Give me the full words of the one to remove, or say to remove them all.'));
+              return false;
+            }
+          }
+          if (!hit) {
+            say(T('مفيش إعلان بالكلام ده. اللي عندك دلوقتي: ' +
+              (list.length ? list.slice(0, 4).map(function (a) { return '«' + String(a.text || '').slice(0, 40) + '»'; }).join('، ') : 'مفيش إعلانات.'),
+              'No announcement matches that.'));
+            return false;
+          }
+          confirmCard(T('حذف إعلان', 'Delete an announcement'), String(hit.text || ''),
+            T('هيتشال من الروم العام ومن أي روم اتنشر فيها، وده مش بيترجع.', 'It goes from the public room and from every room it was sent to. There is no undo.'),
+            { name: 'delete_announcement', args: { id: hit.id, text: String(hit.text || '').slice(0, 300) } }, 'danger');
+          return true;
+        }).catch(function () {
+          say(T('مقدرتش أقرا الإعلانات دلوقتي.', 'I could not read the announcements just now.'));
+          return false;
+        });
+      },
+      run: function (args) {
+        var ids = (args && Array.isArray(args.ids)) ? args.ids.slice(0, 30) : [str(args && args.id, 60)];
+        ids = ids.filter(Boolean);
+        if (!ids.length) return Promise.resolve(null);
+        var done = 0, failed = 0;
+        return ids.reduce(function (chain, id) {
+          return chain.then(function () {
+            return bridge().deleteAnnouncement(id).then(function () { done += 1; }, function () { failed += 1; });
+          });
+        }, Promise.resolve()).then(function () {
+          card({
+            label: failed ? T('بعضهم فضل', 'Some stayed') : T('اتشالوا', 'Deleted'),
+            text: T(done + ' إعلان اتشال' + (failed ? ' و' + failed + ' مش قادر أشيلهم' : ''),
+              done + ' removed' + (failed ? ', ' + failed + ' could not be' : '')),
+            warn: failed > 0
+          });
+        });
+      }
+    },
+    /* removing one message, named by its words: the card shows the words and
+       who wrote them, and only that one id is deleted */
+    delete_message: {
+      card: function (args) {
+        var b = bridge();
+        if (!b.findMessages) { say(T('البحث مش متاح دلوقتي.', 'Search is not available just now.')); return false; }
+        var q = str(args && (args.text || args.match || args.query), 140);
+        if (!q) { say(T('قوللي نص الرسالة اللي تشيلها.', 'Tell me the words of the message to remove.')); return false; }
+        return b.findMessages(q).then(function (rows) {
+          var list = (rows || []).filter(function (m) { return m && (m.id || m.docId) && !m.deleted; });
+          if (!list.length) {
+            say(T('مفيش رسالة في الروم العام فيها الكلام ده.', 'No message in the public room carries those words.'));
+            return false;
+          }
+          var top = list[0];
+          var mid = top.id || top.docId;
+          var who = top.author || top.name || '';
+          var extra = list.length > 1 ? T(' (فيه ' + (list.length - 1) + ' رسالة تانية فيها نفس الكلام)', ' (other messages carry it too)') : '';
+          confirmCard(T('حذف رسالة', 'Delete a message'), String(top.text || '').slice(0, 300),
+            T('هتتشال من الروم العام نهائي، وهي بتاعة ' + (who || 'حد') + extra + '.', 'It goes from the public room for good; it is ' + (who || 'someone') + '\'s' + extra + '.'),
+            { name: 'delete_message', args: { id: mid, text: String(top.text || '').slice(0, 200) } }, 'danger');
+          return true;
+        }).catch(function () {
+          say(T('مقدرتش أدوّر في الرسايل دلوقتي.', 'I could not search the messages just now.'));
+          return false;
+        });
+      },
+      run: function (args) {
+        return bridge().deleteMessage(str(args.id, 120)).then(function () {
+          card({ label: T('اتشالت', 'Deleted'), text: str(args.text, 200) });
+        });
+      }
+    },
     send_dm: {
       card: function (args) {
         var who = findAccount(args && args.name);

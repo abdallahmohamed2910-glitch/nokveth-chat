@@ -216,9 +216,11 @@ code.
 
 ### What it cannot do
 
-It cannot delete or edit a message, block a device, change a password, change
-the rules, publish code, start or stop the song, or move one member's
-permissions one by one. It cannot touch any account but his own: the screen it
+It cannot edit a message, block a device, change a password, change the rules,
+publish code, start or stop the song, or move one member's permissions one by
+one. It can remove one message or one announcement - always a named one, always
+through a card that shows the exact text and where it goes, and only after he
+presses it. It cannot touch any account but his own: the screen it
 lives in is owner-only, and every action runs in his own session, so the
 Firestore rules apply to it exactly as they apply to him. It never reads other
 people's private messages, so it cannot summarise them.
