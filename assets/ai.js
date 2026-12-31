@@ -162,19 +162,35 @@
       '\nThis is your own memory of him, not something to read back at him. Use it the way a friend does.';
   }
 
+  /* The state of the site, gathered before every turn and put in front of the
+     model with the sheet. He asked for an assistant that knows everything, and
+     a model that has to be asked for a fact will sometimes answer without it -
+     so the facts are simply there. It is the same state the screens read. */
   function liveSnapshot() {
     var b = bridge();
     if (!b) return Promise.resolve(null);
     var now = Date.now();
-    if (AI.snap && (now - AI.snapAt) < 60000) return Promise.resolve(AI.snap);
-    var counts = (b.counts ? Promise.resolve(b.counts()).catch(function () { return null; }) : Promise.resolve(null));
-    return counts.then(function (c) {
-      var p = null, l = null;
-      try { p = b.prayer ? b.prayer() : null; } catch (e) {}
-      try { l = b.lock ? b.lock() : null; } catch (e) {}
-      AI.snap = { counts: c, prayer: p, lock: l };
+    if (AI.snap && (now - AI.snapAt) < 30000) return Promise.resolve(AI.snap);
+    function safe(fn, fallback) {
+      try { return Promise.resolve(fn()).catch(function () { return fallback; }); } catch (e) { return Promise.resolve(fallback); }
+    }
+    var jobs = [
+      b.counts ? safe(function () { return b.counts(); }, null) : Promise.resolve(null),
+      b.announcements ? safe(function () { return b.announcements(); }, []) : Promise.resolve([]),
+      b.scheduled ? safe(function () { return b.scheduled(); }, []) : Promise.resolve([]),
+      b.plansInfo ? safe(function () { return b.plansInfo(); }, null) : Promise.resolve(null)
+    ];
+    return Promise.all(jobs).then(function (v) {
+      var snap = { counts: v[0], announcements: v[1] || [], scheduled: v[2] || [], plans: v[3] };
+      try { snap.now = b.nowInfo ? b.nowInfo() : null; } catch (e) { snap.now = null; }
+      try { snap.rooms = b.roomsInfo ? b.roomsInfo() : []; } catch (e) { snap.rooms = []; }
+      try { snap.online = b.onlineNames ? b.onlineNames() : []; } catch (e) { snap.online = []; }
+      try { snap.prayer = b.prayer ? b.prayer() : null; } catch (e) { snap.prayer = null; }
+      try { snap.lock = b.lock ? b.lock() : null; } catch (e) { snap.lock = null; }
+      try { snap.theme = b.themeInfo ? b.themeInfo() : null; } catch (e) { snap.theme = null; }
+      AI.snap = snap;
       AI.snapAt = now;
-      return AI.snap;
+      return snap;
     }).catch(function () { return null; });
   }
 
@@ -182,15 +198,45 @@
     var s = AI.snap;
     if (!s) return '';
     var lines = [];
-    if (s.counts) {
-      lines.push('accounts ' + (s.counts.accounts == null ? '?' : s.counts.accounts) +
-        ' · online ' + (s.counts.online == null ? '?' : s.counts.online) +
-        ' · room messages ' + (s.counts.messages == null ? '?' : s.counts.messages));
+    if (s.now) lines.push('now: ' + s.now.time + ', ' + s.now.date + ' (Cairo)');
+    if (s.counts) lines.push('accounts ' + (s.counts.accounts == null ? '?' : s.counts.accounts) +
+      ' · online ' + (s.counts.online == null ? '?' : s.counts.online) +
+      ' · room messages ' + (s.counts.messages == null ? '?' : s.counts.messages));
+    if (s.online && s.online.length) lines.push('online now: ' + s.online.join(', '));
+    if (s.rooms) {
+      lines.push('rooms: ' + (s.rooms.length
+        ? s.rooms.map(function (r) { return r.name + ' (' + r.members + ' members' + (r.at ? ', last ' + whenText(r.at) : '') + ')'; }).join(' | ')
+        : 'none but the public room'));
+    }
+    if (s.plans && s.plans.prices) {
+      var p = s.plans.prices;
+      lines.push('plans: Free ' + (p.free === '' || p.free == null ? 'no price' : p.free) +
+        ' · Pro ' + (p.pro === '' || p.pro == null ? 'no price' : p.pro) +
+        ' · Max ' + (p.max === '' || p.max == null ? 'no price' : p.max) + ' ' + (p.per || '') +
+        ' · ' + (s.plans.rows || []).length + ' features in the table');
+    }
+    if (s.announcements && s.announcements.length) {
+      lines.push('announcements (' + s.announcements.length + '), newest: ' +
+        s.announcements.slice(0, 3).map(function (a) {
+          return '«' + String(a.text || '').slice(0, 60) + '» ' + whenText(a.at);
+        }).join(' | '));
+    } else {
+      lines.push('announcements: none');
+    }
+    if (s.scheduled && s.scheduled.length) {
+      var rows = s.scheduled.filter(function (r) { return r && r.at; })
+        .sort(function (x, y) { return whenMs(x.at) - whenMs(y.at); });
+      lines.push('scheduled: ' + rows.length + ', next ' + (rows.length ? leftText(whenMs(rows[0].at) - Date.now()) : '-'));
+    } else {
+      lines.push('scheduled: none');
     }
     if (s.prayer) lines.push('prayer pause ' + (s.prayer.on ? 'on, ' + s.prayer.minutes + ' minutes' : 'off'));
     if (s.lock) lines.push('site lock ' + (s.lock.on ? 'on, ' + s.lock.from + ' to ' + s.lock.to : 'off'));
+    if (s.theme) lines.push('theme: ' + s.theme.name);
     if (!lines.length) return '';
-    return '\n\n===== THE SITE RIGHT NOW (read from the site, not remembered) =====\n' + lines.join('\n');
+    return '\n\n===== THE SITE RIGHT NOW (read from the site a moment ago, not remembered) =====\n' +
+      lines.join('\n') +
+      '\nThese are the live answers. Use them directly; never say you do not know a number that is written here, and never send him to a screen to find one.';
   }
 
   /* ---------------- the chat surface ---------------- */
