@@ -654,7 +654,12 @@
     open_screen: function (args) {
       var which = str(args && args.screen, 40).toLowerCase();
       if (SCREENS.indexOf(which) < 0) {
-        say(T('الشاشة دي مش موجودة. المتاح: ' + SCREENS.join('، '), 'That screen does not exist. Available: ' + SCREENS.join(', ')));
+        /* he asked something, not for a screen: the words he used are turned
+           into the read that answers them, and the internal screen names never
+           reach the chat */
+        var asRead = readKey(which);
+        if (asRead) return OPEN.read({ what: asRead });
+        say(T('مقدرتش ألاقي الشاشة دي، بس أقدر أقرا لك اللي محتاجه هنا.', 'I could not find that screen, but I can read what you need here.'));
         return null;
       }
       var fn = bridge().screens && bridge().screens[which];
