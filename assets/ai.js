@@ -342,6 +342,50 @@
     return { say: text, action: null, remember: [] };
   }
 
+  /* ---------------- the whole picture ---------------- */
+
+  /* every read at once, in one line each, for when the question does not name
+     one of them. It is the same state the screens read, never a guess. */
+  function readAll() {
+    var b = bridge();
+    if (!b) return Promise.resolve(null);
+    var bits = [];
+    function add(v) { if (v) bits.push(v); }
+    try {
+      var n = b.nowInfo ? b.nowInfo() : null;
+      if (n) add(T('الوقت ' + n.time + '، ' + n.date, 'time ' + n.time + ', ' + n.date));
+    } catch (e) {}
+    var jobs = [];
+    if (b.counts) jobs.push(Promise.resolve(b.counts()).then(function (c) {
+      if (c) add(T('الحسابات ' + c.accounts + '، أونلاين ' + c.online + '، رسايل الروم ' + c.messages,
+        c.accounts + ' accounts, ' + c.online + ' online, ' + c.messages + ' messages'));
+    }).catch(function () {}));
+    if (b.roomsInfo) jobs.push(Promise.resolve().then(function () {
+      var rs = b.roomsInfo() || [];
+      add(rs.length ? T('الرومات: ' + rs.map(function (r) { return r.name + ' (' + r.members + ')'; }).join(' | '), 'rooms: ' + rs.map(function (r) { return r.name; }).join(', '))
+        : T('مفيش رومات غير العام', 'no rooms but the public one'));
+    }).catch(function () {}));
+    if (b.announcements) jobs.push(Promise.resolve(b.announcements()).then(function (list) {
+      list = list || [];
+      add(list.length ? T('آخر إعلان: «' + String(list[0].text || '').slice(0, 60) + '» ' + whenText(list[0].at), 'newest announcement: ' + String(list[0].text || '').slice(0, 60))
+        : T('مفيش إعلانات', 'no announcements'));
+    }).catch(function () {}));
+    if (b.scheduled) jobs.push(Promise.resolve(b.scheduled()).then(function (rows) {
+      rows = (rows || []).filter(function (r) { return r && r.at; });
+      if (!rows.length) { add(T('مفيش رسايل مجدولة', 'nothing scheduled')); return; }
+      rows.sort(function (x, y) { return whenMs(x.at) - whenMs(y.at); });
+      add(T('أقرب رسالة مجدولة ' + leftText(whenMs(rows[0].at) - Date.now()), 'next scheduled ' + leftText(whenMs(rows[0].at) - Date.now())));
+    }).catch(function () {}));
+    if (b.plansInfo) jobs.push(Promise.resolve(b.plansInfo()).then(function (p) {
+      var pr = p.prices || {};
+      add(T('الخطط: Free ' + (pr.free || 0) + '، Pro ' + (pr.pro || 0) + '، Max ' + (pr.max || 0),
+        'plans: ' + (pr.free || 0) + '/' + (pr.pro || 0) + '/' + (pr.max || 0)));
+    }).catch(function () {}));
+    return Promise.all(jobs).then(function () {
+      return bits.join(' — ');
+    });
+  }
+
   /* ---------------- when things happen ---------------- */
 
   function whenMs(v) {
@@ -449,6 +493,29 @@
   }
 
   /* a plan row by its id or by its own words, folded the way the site folds */
+  /* A name he says in a sentence ("امسح الإعلان اللي فيه اختبار الحذف") is not
+     the announcement's text, so the match counts the words that are long
+     enough to mean something and takes the one that shares the most of them.
+     A tie is not a guess: it comes back null and the site asks. */
+  function bestMatch(list, want, textOf, b) {
+    var folded = b && b.fold ? function (x) { return b.fold(String(x || '')).s; } : function (x) { return String(x || '').toLowerCase(); };
+    var w = folded(want);
+    if (!w) return null;
+    var words = w.split(/[^\p{L}\p{N}]+/u).filter(function (x) { return x.length >= 4; });
+    var best = null, bestScore = 0, ties = 0;
+    (list || []).forEach(function (item) {
+      var t = folded(textOf(item));
+      if (!t) return;
+      var score = 0;
+      if (t === w) score = 999;
+      else if (w.length >= 4 && t.indexOf(w) !== -1) score = 50;
+      else words.forEach(function (word) { if (t.indexOf(word) !== -1) score += 1; });
+      if (score > bestScore) { bestScore = score; best = item; ties = 1; }
+      else if (score === bestScore && score > 0) { ties += 1; }
+    });
+    return (bestScore > 0 && ties === 1) ? best : null;
+  }
+
   function findPlanRow(rows, want, b) {
     var w = str(want, 60);
     if (!w) return null;
@@ -665,9 +732,9 @@
         return Promise.resolve(T('الثيم الحالي: ' + ti.name + '. المتاح: ' + ti.list.map(function (t) { return t.id; }).join('، ') + '.',
           'Current theme: ' + ti.name + '.'));
       }
-      say(T('القراءة دي مش متاحة. المتاح: now، counts، plans، scheduled، rooms، online، members، prayer، lock، texts، blocked، announcements، theme.',
-        'That read is not available. Available: now, counts, plans, scheduled, rooms, online, members, prayer, lock, texts, blocked, announcements, theme.'));
-      return null;
+      /* a key that matches nothing is not a refusal: he asked something, so
+         the whole picture comes back and the model answers from it */
+      return readAll();
     }
   };
 
@@ -892,6 +959,7 @@
               return false;
             }
           }
+          if (!hit && want) hit = bestMatch(list, want, function (a) { return a.text; }, b);
           if (!hit) {
             say(T('مفيش إعلان بالكلام ده. اللي عندك دلوقتي: ' +
               (list.length ? list.slice(0, 4).map(function (a) { return '«' + String(a.text || '').slice(0, 40) + '»'; }).join('، ') : 'مفيش إعلانات.'),
@@ -936,6 +1004,10 @@
         if (!q) { say(T('قوللي نص الرسالة اللي تشيلها.', 'Tell me the words of the message to remove.')); return false; }
         return b.findMessages(q).then(function (rows) {
           var list = (rows || []).filter(function (m) { return m && (m.id || m.docId) && !m.deleted; });
+          if (list.length > 1) {
+            var only = bestMatch(list, q, function (m) { return m.text; }, b);
+            if (only) list = [only];
+          }
           if (!list.length) {
             say(T('مفيش رسالة في الروم العام فيها الكلام ده.', 'No message in the public room carries those words.'));
             return false;
