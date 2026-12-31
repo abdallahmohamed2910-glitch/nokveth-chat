@@ -14999,6 +14999,15 @@
       if (!state.backend || !state.backend.ownerRemoveAccount) return Promise.reject(new Error('not available'));
       return Promise.resolve(state.backend.ownerRemoveAccount(uid, name));
     },
+    /* the assistant's own memory, kept in one owner-only document */
+    memory: function () {
+      if (!state.backend || !state.backend.getAIMemory) return Promise.resolve(null);
+      return Promise.resolve(state.backend.getAIMemory()).catch(function () { return null; });
+    },
+    saveMemory: function (patch) {
+      if (!state.backend || !state.backend.saveAIMemory) return Promise.resolve(false);
+      return Promise.resolve(state.backend.saveAIMemory(patch)).catch(function () { return false; });
+    },
     /* a private message from his own account, down the same door every other
        private message takes: the conversation is ensured first, then the send */
     sendDM: function (uid, text) {

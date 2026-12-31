@@ -2006,7 +2006,9 @@ service cloud.firestore {
         || (member() && (docId in ['greeting', 'plans', 'welcome', 'moderation',
              'shuttersPublic', 'ownerIntro', 'pinned']
             || (docId == 'shutters' && isOwner())
-            || (docId == 'admin' && isOwner())));
+            || (docId == 'admin' && isOwner())
+            /* the assistant's memory of the owner: his alone, never a member's */
+            || (docId == 'aiMemory' && isOwner())));
       allow list: if isOwner();
       allow write: if isOwner()
         /* C3 — the setup marker says one thing: the site has an owner. It

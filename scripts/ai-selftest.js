@@ -62,7 +62,9 @@ const bridge = {
   lockSave: (d) => calls.lockSave = d,
   setTier: (u, t) => { calls.tier = [u, t]; return Promise.resolve(); },
   removeMember: (u) => { calls.removed = u; return Promise.resolve(); },
-  sendDM: (u, t) => { calls.sendDM.push([u, t]); return Promise.resolve(); }
+  sendDM: (u, t) => { calls.sendDM.push([u, t]); return Promise.resolve(); },
+  memory: () => Promise.resolve(calls.memDoc || null),
+  saveMemory: (patch) => { calls.memDoc = JSON.parse(JSON.stringify(patch)); calls.memSaves = (calls.memSaves || 0) + 1; return Promise.resolve(true); }
 };
 
 let nextReply = 'ok';
@@ -179,6 +181,20 @@ function wait(ms) { return new Promise((r) => setTimeout(r, ms || 30)); }
   AI.ask('إيه ده'); await wait();
   check('missing key shows the key card and sends nothing', !calls.fetch && calls.card.length === 1 && String(calls.card[0].label).indexOf('مفتاح') >= 0);
   store.nokv_ai_key = 'sk-test';
+
+  // 10. memory: a fresh page loads the document, facts reach the prompt, and a
+  //     new fact plus the turn are written back
+  reset(); store.nokv_ai_key = 'sk-test';
+  calls.memDoc = { facts: ['اسمه عبدالله', 'بيحب الاسم نوكفيث'], turns: [{ role: 'user', text: 'فاكرني؟' }, { role: 'assistant', text: 'طبعا 😄' }] };
+  vm.runInContext(fs.readFileSync('/workspace/nokveth/assets/ai.js', 'utf8'), ctx, { filename: 'ai.js' });
+  const AI2 = ctx.window.NokvethAI;
+  nextReply = '{"say":"أيوه فاكرك 😄","action":null,"remember":["قرر يغيّر اسم الروم"]}';
+  AI2.ask('فاكرني؟'); await wait(80);
+  check('memory facts reach the prompt', String(calls.lastBody.messages[0].content).indexOf('اسمه عبدالله') > 0);
+  check('earlier turns are replayed', calls.lastBody.messages.some((m) => m.role === 'assistant' && m.content === 'طبعا 😄'));
+  check('a new fact is written back', calls.memDoc && calls.memDoc.facts.indexOf('قرر يغيّر اسم الروم') >= 0, JSON.stringify(calls.memDoc && calls.memDoc.facts));
+  check('the turn is written back', calls.memDoc && calls.memDoc.turns.some((t) => t.text === 'فاكرني؟'), JSON.stringify(calls.memDoc && calls.memDoc.turns));
+  check('the site snapshot is in the prompt', String(calls.lastBody.messages[0].content).indexOf('THE SITE RIGHT NOW') > 0);
 
   results.forEach((r) => console.log(r[0] + '  ' + r[1] + (r[2] ? '   << ' + r[2] : '')));
   const bad = results.filter((r) => r[0] === 'FAIL').length;

@@ -40,7 +40,7 @@
   var IMG_MAX = 1024;         /* what the model is shown */
   var THUMB_MAX = 360;        /* what the log keeps, so a reload still shows it */
 
-  var AI = { busy: false, pending: null, hist: null, lastImage: null };
+  var AI = { busy: false, pending: null, hist: null, lastImage: null, mem: null, snap: null, snapAt: 0 };
 
   /* ---------------- small helpers ---------------- */
 
@@ -102,6 +102,96 @@
     return (k && typeof k.system === 'string') ? k.system : '';
   }
 
+  /* ---------------- what it remembers ---------------- */
+
+  /* The memory is one document the owner alone can read, and it holds three
+     things: facts about him, the last turns of the conversation, and the uid
+     it belongs to. It is loaded once per page, kept in step in the browser so
+     a failed write never loses the thread, and it is never shown to anybody
+     else - the screen that runs this is owner-only to begin with. */
+  function loadMemory() {
+    if (AI.mem && AI.mem.loaded) return Promise.resolve(AI.mem);
+    var b = bridge();
+    var job = (b && b.memory) ? b.memory() : Promise.resolve(null);
+    return Promise.resolve(job).then(function (m) {
+      AI.mem = {
+        loaded: true,
+        facts: (m && Array.isArray(m.facts)) ? m.facts.slice() : [],
+        turns: (m && Array.isArray(m.turns)) ? m.turns.slice() : []
+      };
+      if (!AI.mem.turns.length) {
+        loadHist().forEach(function (t) { AI.mem.turns.push({ role: t.role, text: t.content }); });
+      }
+      return AI.mem;
+    }).catch(function () {
+      AI.mem = { loaded: true, facts: [], turns: [] };
+      return AI.mem;
+    });
+  }
+
+  function persist(userText, answer) {
+    if (!AI.mem) AI.mem = { loaded: true, facts: [], turns: [] };
+    if (userText) AI.mem.turns.push({ role: 'user', text: String(userText).slice(0, 800) });
+    if (answer) AI.mem.turns.push({ role: 'assistant', text: String(answer).slice(0, 800) });
+    AI.mem.turns = AI.mem.turns.slice(-40);
+    AI.hist = AI.mem.turns.slice(-MAX_HIST).map(function (t) { return { role: t.role, content: t.text }; });
+    saveHist();
+    var b = bridge();
+    if (b && b.saveMemory) {
+      try { Promise.resolve(b.saveMemory({ facts: AI.mem.facts, turns: AI.mem.turns })).catch(function () {}); } catch (e) {}
+    }
+  }
+
+  function rememberFact(text) {
+    var f = str(text, 240);
+    if (!f) return;
+    if (!AI.mem) AI.mem = { loaded: true, facts: [], turns: [] };
+    var low = f.toLowerCase();
+    var dup = AI.mem.facts.some(function (x) { return String(x).toLowerCase() === low; });
+    if (dup) return;
+    AI.mem.facts.push(f);
+    AI.mem.facts = AI.mem.facts.slice(-60);
+  }
+
+  function memoryBlock() {
+    var facts = (AI.mem && AI.mem.facts) || [];
+    if (!facts.length) return '';
+    return '\n\n===== WHAT YOU ALREADY REMEMBER ABOUT HIM =====\n' +
+      facts.map(function (f, i) { return (i + 1) + '. ' + f; }).join('\n') +
+      '\nThis is your own memory of him, not something to read back at him. Use it the way a friend does.';
+  }
+
+  function liveSnapshot() {
+    var b = bridge();
+    if (!b) return Promise.resolve(null);
+    var now = Date.now();
+    if (AI.snap && (now - AI.snapAt) < 60000) return Promise.resolve(AI.snap);
+    var counts = (b.counts ? Promise.resolve(b.counts()).catch(function () { return null; }) : Promise.resolve(null));
+    return counts.then(function (c) {
+      var p = null, l = null;
+      try { p = b.prayer ? b.prayer() : null; } catch (e) {}
+      try { l = b.lock ? b.lock() : null; } catch (e) {}
+      AI.snap = { counts: c, prayer: p, lock: l };
+      AI.snapAt = now;
+      return AI.snap;
+    }).catch(function () { return null; });
+  }
+
+  function snapshotBlock() {
+    var s = AI.snap;
+    if (!s) return '';
+    var lines = [];
+    if (s.counts) {
+      lines.push('accounts ' + (s.counts.accounts == null ? '?' : s.counts.accounts) +
+        ' · online ' + (s.counts.online == null ? '?' : s.counts.online) +
+        ' · room messages ' + (s.counts.messages == null ? '?' : s.counts.messages));
+    }
+    if (s.prayer) lines.push('prayer pause ' + (s.prayer.on ? 'on, ' + s.prayer.minutes + ' minutes' : 'off'));
+    if (s.lock) lines.push('site lock ' + (s.lock.on ? 'on, ' + s.lock.from + ' to ' + s.lock.to : 'off'));
+    if (!lines.length) return '';
+    return '\n\n===== THE SITE RIGHT NOW (read from the site, not remembered) =====\n' + lines.join('\n');
+  }
+
   /* ---------------- the chat surface ---------------- */
 
   /* a bubble the site says, through the same painter every other card uses */
@@ -136,8 +226,11 @@
   /* ---------------- the gateway ---------------- */
 
   function buildMessages(userText, imageDataUrl) {
-    var msgs = [{ role: 'system', content: knowledge() }];
-    loadHist().forEach(function (m) { msgs.push({ role: m.role, content: m.content }); });
+    var msgs = [{ role: 'system', content: knowledge() + memoryBlock() + snapshotBlock() }];
+    var turns = (AI.mem && AI.mem.turns && AI.mem.turns.length)
+      ? AI.mem.turns.slice(-MAX_HIST)
+      : loadHist().map(function (m) { return { role: m.role, text: m.content }; });
+    turns.forEach(function (m) { msgs.push({ role: m.role, content: m.text }); });
     if (imageDataUrl) {
       msgs.push({
         role: 'user',
@@ -239,9 +332,13 @@
       if (!action || typeof action !== 'object' || !action.name) action = null;
       var out = String(obj.say || '').trim();
       if (!out && !action) out = text;
-      return { say: out, action: action };
+      var rem = obj.remember;
+      var facts = [];
+      if (typeof rem === 'string') facts.push(rem);
+      else if (Array.isArray(rem)) rem.forEach(function (x) { if (typeof x === 'string') facts.push(x); });
+      return { say: out, action: action, remember: facts };
     }
-    return { say: text, action: null };
+    return { say: text, action: null, remember: [] };
   }
 
   /* ---------------- actions: OPEN ---------------- */
@@ -310,6 +407,11 @@
   };
 
   var OPEN = {
+    /* something worth keeping: it goes into the memory document, for him alone */
+    remember: function (args) {
+      rememberFact((args && (args.fact || args.text)) || '');
+      return null;
+    },
     open_dm: function (args) {
       var who = findAccount(args && args.name);
       if (!who) {
@@ -647,10 +749,14 @@
     AI.busy = true;
     var slot = thinkStart();
     var firstUser = text || T('[صورة]', '[an image]');
+    var said = '';
 
-    step(buildMessages(firstUser, image && image.dataUrl), 0).then(function () {
+    Promise.all([loadMemory(), liveSnapshot()]).then(function () {
+      return step(buildMessages(firstUser, image && image.dataUrl), 0);
+    }).then(function () {
       AI.busy = false;
       dropAt(slot);
+      persist(firstUser, said);
     }).catch(function (err) {
       AI.busy = false;
       dropAt(slot);
@@ -661,15 +767,13 @@
     function step(msgs, depth) {
       return callGateway(msgs).then(function (reply) {
         var out = parseReply(reply);
-        if (out.say) say(out.say);
-        if (!out.action) {
-          remember(firstUser, out.say || reply, depth);
-          return null;
-        }
+        (out.remember || []).forEach(rememberFact);
+        if (out.say) { say(out.say); said = out.say; }
+        else if (reply) { said = said || String(reply).slice(0, 400); }
+        if (!out.action) return null;
         var acted = propose(out.action);
         if (acted.kind === 'refused') {
           say(T('الأمر ده مش من اللي أقدر أعمله. الأوامر المتاحة في الشيت، والباقي شاشات.', 'That is not one of the things I can do. The rest are screens.'));
-          remember(firstUser, out.say || reply, depth);
           return null;
         }
         if (acted.kind === 'open' && acted.result && typeof acted.result.then === 'function') {
@@ -683,18 +787,8 @@
             return step(next, depth + 1);
           });
         }
-        remember(firstUser, out.say || reply, depth);
         return null;
       });
-    }
-
-    function remember(userText, answer, depth) {
-      if (depth > 0) return;
-      var h = loadHist();
-      h.push({ role: 'user', content: String(userText || '').slice(0, MAX_TEXT) });
-      h.push({ role: 'assistant', content: String(answer || '').slice(0, 4000) });
-      AI.hist = h.slice(-MAX_HIST);
-      saveHist();
     }
   }
 

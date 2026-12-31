@@ -5206,6 +5206,63 @@
     }).catch(function () { return []; });
   };
 
+  /* The assistant's memory of the owner: one settings document, written and
+     read by the owner alone (the rules allow the owner every settings write,
+     and the owner alone may list the collection). It carries the uid it was
+     written for and refuses to answer for any other account, so a memory can
+     never be read into somebody else's chat even if the rules were loosened. */
+  FirebaseBackend.prototype.getAIMemory = function () {
+    var fs = this._fs;
+    var self = this;
+    if (!this.session || !this.isOwnerName(this.session.name)) return Promise.resolve(null);
+    function mine(data) {
+      if (!data) return null;
+      if (data.uid && data.uid !== self.session.uid) return null;
+      return {
+        facts: Array.isArray(data.facts) ? data.facts.filter(function (f) { return typeof f === 'string'; }).slice(-60) : [],
+        turns: Array.isArray(data.turns) ? data.turns.filter(function (t) {
+          return t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string';
+        }).slice(-40) : [],
+        at: Number(data.at) || 0
+      };
+    }
+    return fs.getDoc(fs.doc(this.db, 'settings', 'aiMemory')).then(function (snap) {
+      return snap.exists() ? mine(snap.data() || {}) : null;
+    }, function () { return null; }).then(function (hit) {
+      if (hit) return hit;
+      /* the rules may not name this document for a single read yet; the owner
+         may still list the collection, so the same row is read from there */
+      return fs.getDocs(fs.collection(self.db, 'settings')).then(function (snap) {
+        var found = null;
+        snap.docs.forEach(function (d) { if (d.id === 'aiMemory') found = d.data() || {}; });
+        return mine(found);
+      }, function () { return null; });
+    }).catch(function () { return null; });
+  };
+
+  FirebaseBackend.prototype.saveAIMemory = function (patch) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) {
+      return Promise.reject(new Error('Only the owner has a memory here.'));
+    }
+    var facts = (Array.isArray(patch && patch.facts) ? patch.facts : [])
+      .filter(function (f) { return typeof f === 'string' && f.trim(); })
+      .map(function (f) { return String(f).trim().slice(0, 240); })
+      .slice(-60);
+    var turns = (Array.isArray(patch && patch.turns) ? patch.turns : [])
+      .filter(function (t) {
+        return t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string' && t.text.trim();
+      })
+      .map(function (t) { return { role: t.role, text: String(t.text).slice(0, 800) }; })
+      .slice(-40);
+    return fs.setDoc(fs.doc(this.db, 'settings', 'aiMemory'), {
+      uid: this.session.uid,
+      facts: facts,
+      turns: turns,
+      at: Date.now()
+    }).then(function () { return true; }, function () { return false; });
+  };
+
   FirebaseBackend.prototype.listScheduledAll = function () {
     var self = this;
     var fs = this._fs;

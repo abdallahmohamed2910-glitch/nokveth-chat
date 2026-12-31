@@ -186,6 +186,28 @@ change the three site texts, the blocked words, the prayer pause and the site
 lock. Everything that changes what other people see is drawn as a card naming
 exactly what will happen; he presses the button. The model cannot press it.
 
+### What it remembers
+
+It keeps a memory of the owner in one document, `settings/aiMemory`: a list of
+short facts about him, and the last turns of the conversation. It is written by
+the owner's account only, carries the uid it was written for, and refuses to
+load for any other account, so one person's memory can never surface in
+somebody else's chat. The rules name it for the owner alone; the code also
+works before those rules are pasted, by reading the same row from the settings
+list the owner is already allowed to read.
+
+The model is told to add a `"remember": ["..."]` list when it learns something
+durable - a name, a preference, a decision - and never for a number it read
+from the site. The browser keeps its own copy too, so a failed write never
+loses the thread on that device.
+
+### How it talks
+
+Egyptian colloquial Arabic, like a friend: short lines, his name now and then,
+an emoji where the feeling is. Not فصحى, not a manual. The voice is written into
+`assets/ai-knowledge.js` (the TONE block), so it can be changed without touching
+code.
+
 ### What it cannot do
 
 It cannot delete or edit a message, block a device, change a password, change
