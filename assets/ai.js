@@ -432,6 +432,17 @@
     });
   }
 
+  /* the first address in a piece of text that is a picture */
+  function firstImageUrl(text) {
+    var m = String(text || '').match(/https:\/\/[^\s"'<>()]+/g);
+    if (!m) return '';
+    for (var i = 0; i < m.length; i++) {
+      var u = m[i].replace(/[.,;:!?]+$/, '');
+      if (/\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(u) || /res\.cloudinary\.com\/.*\/image\/upload\//i.test(u)) return u;
+    }
+    return '';
+  }
+
   /* ---------------- when things happen ---------------- */
 
   function whenMs(v) {
@@ -1329,7 +1340,13 @@
     var said = '';
 
     Promise.all([loadMemory(), liveSnapshot()]).then(function () {
-      return step(buildMessages(firstUser, image && image.dataUrl), 0);
+      return step(buildMessages(firstUser, image && image.dataUrl), 0).catch(function (err) {
+        /* not every provider on the gateway takes a picture. When it does not,
+           the turn still answers: the words go on their own and he is told */
+        if (!image) throw err;
+        say(T('المزوّد اللي رد دلوقتي مش بيقرا الصور، فهرد على الكلام بس.', 'The provider that answered cannot read pictures, so I answer the words only.'));
+        return step(buildMessages(firstUser, null), 0);
+      });
     }).then(function () {
       AI.busy = false;
       dropAt(slot);
@@ -1349,6 +1366,12 @@
            has the facts speaks */
         var isRead = !!(out.action && out.action.name === 'read');
         if (out.say && !isRead) { say(out.say); said = out.say; }
+        /* an image the assistant names in its own words lands as a picture in
+           the chat: a link in a bubble is not a picture */
+        if (!isRead && out.say) {
+          var pic = firstImageUrl(out.say);
+          if (pic) card({ label: T('صورة', 'Picture'), text: '', view: 'aiimage', data: { url: pic } });
+        }
         else if (reply) { said = said || String(reply).slice(0, 400); }
         if (!out.action) return null;
         var acted = propose(out.action);
