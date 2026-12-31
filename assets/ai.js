@@ -729,6 +729,7 @@
   function ask(raw) {
     var b = bridge();
     if (!b) return;
+    if (b.isOwner && !b.isOwner()) return;
     if (AI.busy) {
       say(T('لسه برد على اللي قبله. استنى ثانية.', 'Still answering the last one. One second.'));
       return;

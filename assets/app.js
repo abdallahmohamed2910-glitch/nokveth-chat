@@ -14914,6 +14914,10 @@
   window.NokvethSys = {
     t: T,
     me: function () { return state.me; },
+    /* the assistant answers for the owner only, on top of the screen itself
+       being owner-only: a signed-in member who reached the console by hand
+       still cannot drive it */
+    isOwner: function () { return !!(state.me && (state.me.admin || isOwnerIdentity())); },
     fold: sysFold,
     say: function (text) { sysPush(sysSay(text)); },
     card: function (o) { sysPush(sysCard(o)); },
