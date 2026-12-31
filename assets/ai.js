@@ -1007,7 +1007,7 @@
         var b = bridge();
         if (!b.announcements) { say(T('القراءة دي مش متاحة دلوقتي.', 'That read is not available just now.')); return false; }
         var id = str(args && args.id, 60);
-        var want = str(args && (args.text || args.match), 140);
+        var want = str(args && (args.text || args.match), 140) || LAST_ASK;
         return b.announcements().then(function (list) {
           list = list || [];
           var hit = null;
@@ -1309,6 +1309,10 @@
     }
   };
 
+  /* what he actually typed this turn, so a card can still find its
+     target when the model sends the intent without the words */
+  var LAST_ASK = '';
+
   function propose(action) {
     var name = str(action && action.name, 40);
     var spec = CONFIRM[name];
@@ -1325,6 +1329,7 @@
   /* ---------------- one turn ---------------- */
 
   function ask(raw) {
+    LAST_ASK = String(raw || '');
     var b = bridge();
     if (!b) return;
     if (b.isOwner && !b.isOwner()) return;
