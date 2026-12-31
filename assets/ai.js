@@ -273,7 +273,7 @@
   /* ---------------- the gateway ---------------- */
 
   function buildMessages(userText, imageDataUrl) {
-    var msgs = [{ role: 'system', content: knowledge() + memoryBlock() + snapshotBlock() }];
+    var msgs = [{ role: 'system', content: knowledge() + memoryBlock() + snapshotBlock() + foundBlock() }];
     var turns = (AI.mem && AI.mem.turns && AI.mem.turns.length)
       ? AI.mem.turns.slice(-MAX_HIST)
       : loadHist().map(function (m) { return { role: m.role, text: m.content }; });
@@ -290,6 +290,19 @@
       msgs.push({ role: 'user', content: userText });
     }
     return msgs;
+  }
+
+  /* what the last search turned up, for a short while: long enough for him to
+     say «ضيفها», short enough that an old song never lands in an album by
+     accident */
+  function foundBlock() {
+    var f = AI.found;
+    if (!f || !f.videoId) return '';
+    if (Date.now() - (f.at || 0) > 15 * 60 * 1000) return '';
+    return '\n\nLAST SEARCH HIT (the song he just asked about): ' +
+      (f.videoTitle ? '«' + f.videoTitle + '» ' : '') +
+      f.videoUrl + ' (id ' + f.videoId + '). If he says «ضيفها» or «ضيف الأغنية دي», ' +
+      'call add_song with that link — do not ask him for the link again.';
   }
 
   function callGateway(msgs) {
@@ -325,6 +338,7 @@
         if (!content || !String(content).trim()) {
           throw new Error(T('الجيت واي رد فاضي. جرّب تاني.', 'The gateway answered with nothing. Try again.'));
         }
+        rememberSearchHit(res, String(content));
         return String(content);
       });
     }).catch(function (err) {
@@ -338,6 +352,27 @@
       throw new Error(T('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.',
         'Could not reach the server. Check the connection and try again.'));
     });
+  }
+
+  /* The gateway's search knows which video it found, and says so twice: in the
+     headers (X-YouTube-Id, X-YouTube-Url, X-YouTube-Title) and in the answer's
+     own words. The headers only reach the page when the gateway exposes them
+     across origins, so the link in the text is the reliable half; both are
+     read here, and what comes back is what «ضيفها» adds. */
+  function rememberSearchHit(res, content) {
+    var hit = { at: Date.now(), videoId: '', videoUrl: '', videoTitle: '', imageUrl: '' };
+    try {
+      hit.videoId = res.headers.get('x-youtube-id') || '';
+      hit.videoUrl = res.headers.get('x-youtube-url') || '';
+      var t = res.headers.get('x-youtube-title') || '';
+      hit.videoTitle = t ? decodeURIComponent(t.replace(/\+/g, ' ')) : '';
+      hit.imageUrl = res.headers.get('x-image-url') || '';
+    } catch (e) {}
+    if (!hit.videoId) {
+      var id = videoIdOf(content);
+      if (id) { hit.videoId = id; hit.videoUrl = 'https://www.youtube.com/watch?v=' + id; }
+    }
+    if (hit.videoId) { AI.found = hit; }
   }
 
   function gatewayError(status, data, body) {
@@ -441,6 +476,29 @@
       if (/\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(u) || /res\.cloudinary\.com\/.*\/image\/upload\//i.test(u)) return u;
     }
     return '';
+  }
+
+  /* a YouTube id out of whatever he pasted: a watch link, a share link, a
+     shorts link, or the bare id. Anything else is not a song we can add. */
+  function videoIdOf(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return '';
+    var m;
+    if ((m = /(?:youtube\.com|youtube-nocookie\.com)\/(?:watch\?(?:[^#\s]*&)?v=|embed\/|shorts\/|live\/|v\/)([A-Za-z0-9_-]{11})/i.exec(raw))) return m[1];
+    if ((m = /youtu\.be\/([A-Za-z0-9_-]{11})/i.exec(raw))) return m[1];
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+    return '';
+  }
+
+  /* the provider's own name for the song: no key, no quota, and the same call
+     the album screen already makes */
+  function songTitle(id) {
+    return fetch('https://www.youtube.com/oembed?format=json&url=' +
+      encodeURIComponent('https://www.youtube.com/watch?v=' + id),
+      { mode: 'cors', credentials: 'omit' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { return (j && j.title) ? String(j.title).slice(0, 90) : ''; })
+      .catch(function () { return ''; });
   }
 
   /* ---------------- when things happen ---------------- */
@@ -793,6 +851,17 @@
         if (!ti) return null;
         return Promise.resolve(T('الثيم الحالي: ' + ti.name + '. المتاح: ' + ti.list.map(function (t) { return t.id; }).join('، ') + '.',
           'Current theme: ' + ti.name + '.'));
+      }
+      if (what === 'albums' || what === 'album' || what === 'songs') {
+        if (!b.albums) return null;
+        return b.albums().then(function (list) {
+          list = list || [];
+          if (!list.length) return T('مفيش ألبومات في الموقع لسه.', 'There are no albums on the site yet.');
+          return T('الألبومات: ' + list.map(function (a) {
+            return a.name + ' (' + (a.roomKey || 'عام') + '، ' + a.count + ' أغنية' +
+              (a.titles && a.titles.length ? ': ' + a.titles.slice(0, 5).join('، ') : '') + ')';
+          }).join(' | '), 'Albums: ' + list.map(function (a) { return a.name + ' (' + a.count + ')'; }).join(', '));
+        });
       }
       /* a key that matches nothing is not a refusal: he asked something, so
          the whole picture comes back and the model answers from it */
@@ -1329,6 +1398,136 @@
       run: function (args) {
         return bridge().removeMember(str(args.uid, 80), str(args.name, 80)).then(function () {
           card({ label: T('اتشال', 'Removed'), text: str(args.name, 80) });
+        });
+      }
+    },
+    /* a song into the album the room keeps: the card shows the song's own
+       picture and name before anything is written */
+    add_song: {
+      card: function (args) {
+        var b = bridge();
+        if (!b.albums) { say(T('قراءة الألبومات مش متاحة دلوقتي.', 'The album list is not available just now.')); return false; }
+        var id = videoIdOf(str(args && (args.link || args.url || args.videoId || args.id), 300));
+        if (!id && AI.found && (Date.now() - (AI.found.at || 0)) < 15 * 60 * 1000) {
+          id = videoIdOf(AI.found.videoId || AI.found.videoUrl);
+          if (id && !str(args && args.title, 90)) args = { album: args && args.album, title: AI.found.videoTitle || '' };
+        }
+        if (!id) {
+          say(T('محتاج لينك يوتيوب للأغنية يا عبدالله، وأنا أضيفها.', 'I need a YouTube link for the song and I will add it.'));
+          return false;
+        }
+        return b.albums().then(function (list) {
+          list = list || [];
+          if (!list.length) {
+            say(T('مفيش ألبوم في الموقع لسه. اعمل ألبوم في الروم الأول وأنا أضيف فيه.', 'There is no album on the site yet. Make one in the room first and I will add to it.'));
+            return false;
+          }
+          var want = str(args && (args.album || args.albumName), 60);
+          var fold = function (x) { return b.fold ? b.fold(String(x || '')).s : String(x || '').toLowerCase(); };
+          var hit = null;
+          if (want) list.forEach(function (a) { if (fold(a.name) === fold(want)) hit = a; });
+          if (!hit && !want && list.length === 1) hit = list[0];
+          if (!hit && !want) hit = list.filter(function (a) { return !a.roomKey || a.roomKey === 'general'; })[0] || list[0];
+          if (!hit) {
+            say(T('فيه أكتر من ألبوم: ' + list.map(function (a) { return a.name; }).join('، ') + '. قوللي أضيفها في أنهي واحد.',
+              'More than one album: ' + list.map(function (a) { return a.name; }).join(', ') + '. Which one?'));
+            return false;
+          }
+          var given = str(args && args.title, 90);
+          return songTitle(id).then(function (real) {
+            var title = (given || real || id).slice(0, 90);
+            var thumb = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+            card({
+              label: T('أغنية في ' + hit.name, 'A song in ' + hit.name),
+              text: title,
+              body: '<div class="sys-note" dir="auto"><img src="' + thumb + '" alt="" ' +
+                'style="max-width:100%;max-height:200px;border-radius:10px;display:block;margin:4px auto"></div>',
+              note: T('هتنزل آخر قايمة الأغاني في الألبوم ده، والناس هتشوفها على طول.', 'It goes to the end of that album, and everyone sees it at once.'),
+              buttons: [
+                { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'primary', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'add_song', args: { albumId: hit.id, album: hit.name, videoId: id, title: title } }) } },
+                { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
+              ]
+            });
+            return true;
+          });
+        }).catch(function () {
+          say(T('مقدرتش أقرا الألبومات دلوقتي.', 'I could not read the albums just now.'));
+          return false;
+        });
+      },
+      run: function (args) {
+        var b = bridge();
+        var albumId = str(args && args.albumId, 80);
+        var videoId = videoIdOf(str(args && args.videoId, 40));
+        if (!albumId || !videoId) return Promise.resolve(null);
+        return b.addSong(albumId, {
+          videoId: videoId,
+          title: str(args && args.title, 90),
+          addedBy: (b.me && b.me() && b.me().uid) || undefined,
+          addedByName: (b.me && b.me() && b.me().name) || undefined
+        }).then(function () {
+          card({ label: T('نزلت', 'Added'), text: str(args && args.title, 90) + ' — ' + str(args && args.album, 60) });
+        }, function (err) {
+          card({ label: T('مش قادر', 'Could not'), text: (err && err.message) || 'error', warn: true });
+        });
+      }
+    },
+    /* clearing a conversation: named first, and the card says which one and
+       that nothing comes back */
+    clear_chat: {
+      card: function (args) {
+        var b = bridge();
+        var which = str(args && (args.thread || args.who || args.name || args.target), 60);
+        var sys = !which || /system|\u0633\u064a\u0633\u062a\u0645|\u0627\u0644\u0634\u0627\u062a \u062f\u0647/i.test(which);
+        if (sys) {
+          card({
+            label: T('مسح الشات', 'Clear the chat'),
+            text: T('شات السيستم كله', 'The whole System chat'),
+            note: T('كل الرسايل والكروت اللي فيه هتتشال، ومش بترجع. الرومات والمحادثات مع الناس مش بتتأثر.',
+              'Every message and card in it goes, and none of it comes back. Rooms and conversations with people are not touched.'),
+            buttons: [
+              { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'danger', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'clear_chat', args: { target: 'system' } }) } },
+              { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
+            ]
+          });
+          return true;
+        }
+        var list = (b.threads ? b.threads() : []) || [];
+        var fold = function (x) { return b.fold ? b.fold(String(x || '')).s : String(x || '').toLowerCase(); };
+        var hits = list.filter(function (t) { return t.name && fold(t.name) === fold(which); });
+        if (hits.length !== 1) {
+          say(T('قوللي شات مين بالظبط، أو قوللي «امسح شات السيستم».',
+            'Tell me whose conversation exactly, or say «امسح شات السيستم».'));
+          return false;
+        }
+        var t = hits[0];
+        card({
+          label: T('مسح محادثة', 'Clear a conversation'),
+          text: t.name,
+          note: T('المحادثة كلها هتتشال من عندك، ومش بترجع.', 'The whole conversation goes from your side, and it does not come back.'),
+          buttons: [
+            { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'danger', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'clear_chat', args: { target: 'thread', convId: t.id, who: t.name } }) } },
+            { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
+          ]
+        });
+        return true;
+      },
+      run: function (args) {
+        var b = bridge();
+        if (str(args && args.target, 20) === 'thread') {
+          var convId = str(args && args.convId, 120);
+          if (!convId || !b.clearThread) return Promise.resolve(null);
+          return b.clearThread(convId).then(function () {
+            card({ label: T('اتمسحت', 'Cleared'), text: str(args && args.who, 60) });
+          }, function (err) {
+            card({ label: T('مش قادر', 'Could not'), text: (err && err.message) || 'error', warn: true });
+          });
+        }
+        if (!b.clearSystemChat) return Promise.resolve(null);
+        return b.clearSystemChat().then(function (n) {
+          card({ label: T('اتمسح', 'Cleared'), text: T('شات السيستم اتفرغ — ' + (n || 0) + ' رسالة.', 'The System chat is empty — ' + (n || 0) + ' rows.') });
+        }, function (err) {
+          card({ label: T('مش قادر', 'Could not'), text: (err && err.message) || 'error', warn: true });
         });
       }
     }

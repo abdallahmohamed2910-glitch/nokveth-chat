@@ -522,6 +522,51 @@
     }, function () { cb([]); });
   };
 
+  /* the albums as a one-shot read, for the assistant: the screen follows them
+     live, the assistant only needs them at the moment it answers */
+  FirebaseBackend.prototype.albumsOnce = function (roomKey) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.resolve([]);
+    var q = roomKey
+      ? fs.query(fs.collection(this.db, 'albums'), fs.where('roomKey', '==', String(roomKey)))
+      : fs.collection(this.db, 'albums');
+    return fs.getDocs(q).then(function (snap) {
+      var out = [];
+      snap.forEach(function (d) {
+        var v = d.data() || {};
+        out.push({ id: d.id, name: v.name || '', roomKey: v.roomKey || '', createdByName: v.createdByName || '' });
+      });
+      return out;
+    }).catch(function () { return []; });
+  };
+
+  FirebaseBackend.prototype.albumItemsOnce = function (albumId) {
+    var fs = this._fs;
+    if (!fs || !this.db || !albumId) return Promise.resolve([]);
+    return fs.getDocs(fs.collection(this.db, 'albums', String(albumId), 'items')).then(function (snap) {
+      var out = [];
+      snap.forEach(function (d) {
+        var v = d.data() || {};
+        out.push({ id: d.id, videoId: v.videoId || '', title: v.title || '', rank: v.rank || '' });
+      });
+      out.sort(function (a, b) { return String(a.rank).localeCompare(String(b.rank)); });
+      return out;
+    }).catch(function () { return []; });
+  };
+
+  /* clearing the System chat: the rows are the chat, so removing them is the
+     whole job. Owner only, and the rules say so on every delete. */
+  FirebaseBackend.prototype.clearSystemLog = function () {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    if (!this.session || !this.isOwnerName(this.session.name)) return Promise.reject(new Error('Not the owner.'));
+    return fs.getDocs(fs.query(fs.collection(this.db, 'systemChat'), fs.limit(300))).then(function (snap) {
+      var jobs = [], n = 0;
+      snap.forEach(function (d) { n += 1; jobs.push(fs.deleteDoc(d.ref).catch(function () {})); });
+      return Promise.all(jobs).then(function () { return n; });
+    });
+  };
+
   FirebaseBackend.prototype.addAlbumItem = function (albumId, row) {
     var fs = this._fs;
     if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));

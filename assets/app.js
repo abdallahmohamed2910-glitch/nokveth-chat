@@ -14911,6 +14911,20 @@
    * Everything that changes what other people see is drawn by assets/ai.js as
    * a card with a button, and a button is pressed by a human.
    */
+  /* the album's rank alphabet, written the way assets/album.js writes it:
+     the same digits, the same middle, so an order set by the chat and an order
+     set by the album screen are the same order */
+  var SYS_RANK_DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  function sysRankAfter(a) {
+    a = String(a || '');
+    if (!a) return SYS_RANK_DIGITS.charAt(31);
+    var i = a.length - 1;
+    var d = SYS_RANK_DIGITS.indexOf(a.charAt(i));
+    if (d < 0) return a + SYS_RANK_DIGITS.charAt(31);
+    if (d < SYS_RANK_DIGITS.length - 1) return a.slice(0, i) + SYS_RANK_DIGITS.charAt(d + 1);
+    return a + SYS_RANK_DIGITS.charAt(31);
+  }
+
   window.NokvethSys = {
     t: T,
     me: function () { return state.me; },
@@ -14939,6 +14953,53 @@
     rooms: function () {
       return (state.rooms || []).map(function (r) { return { id: r.id, name: r.name }; });
     },
+    /* the assistant's own readers and writers: the album the room keeps, the
+       threads a delete can reach, and the System chat's own log */
+    albums: function () {
+      var b = state.backend;
+      if (!b || !b.albumsOnce) return Promise.resolve([]);
+      return b.albumsOnce('').then(function (list) {
+        return Promise.all((list || []).slice(0, 12).map(function (a) {
+          return b.albumItemsOnce(a.id).then(function (items) {
+            items = items || [];
+            return {
+              id: a.id, name: a.name, roomKey: a.roomKey || '',
+              count: items.length,
+              titles: items.slice(0, 8).map(function (i) { return i.title || i.videoId; }),
+              lastRank: items.length ? items[items.length - 1].rank : ''
+            };
+          });
+        }));
+      }).catch(function () { return []; });
+    },
+    addSong: function (albumId, row) {
+      var b = state.backend;
+      if (!b || !b.addAlbumItem) return Promise.reject(new Error('Not ready.'));
+      /* the song lands at the end of the list, in the same rank alphabet the
+         album screen writes, so the two never disagree about the order */
+      return b.albumItemsOnce(albumId).then(function (items) {
+        var last = items && items.length ? String(items[items.length - 1].rank || '') : '';
+        row = row || {};
+        row.rank = sysRankAfter(last);
+        return b.addAlbumItem(albumId, row);
+      });
+    },
+    threads: function () {
+      return (state.threads || []).map(function (t) {
+        return { id: t.id, name: t.name || t.title || '' };
+      });
+    },
+    clearSystemChat: function () {
+      var b = state.backend;
+      if (!b || !b.clearSystemLog) return Promise.reject(new Error('Not ready.'));
+      return b.clearSystemLog().then(function (n) {
+        SYS.log = [];
+        SYS.screen = -1;
+        sysPaint();
+        return n;
+      });
+    },
+    clearThread: function (convId) { return deleteConversation(convId); },
     openDM: function (uid, name) { openDM(uid, name); },
     openRoom: function (id) { openRoom(id); },
     announce: function (text) { sysAnnounce(text); },
