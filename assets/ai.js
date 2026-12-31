@@ -838,9 +838,22 @@
           if (a && a === w) hit = r;
         });
         var name = hit ? hit.name : T('الروم العام', 'the public room');
-        confirmCard(T('صورة في ' + name, 'A picture in ' + name), url,
-          T('هتنزل كصورة في الشات، مش كرابط.', 'It lands as a picture in the chat, not as a link.'),
-          { name: 'send_picture', args: { id: hit ? hit.id : 'general', room: name, url: url, name: str(args && args.name, 60), caption: str(args && args.caption, 200) } });
+        /* the card shows the picture itself, not only its address: he asked to
+           see it, so it is drawn here before anything is posted */
+        var safe = url.replace(/[&<>"']/g, function (c) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+        card({
+          label: T('صورة في ' + name, 'A picture in ' + name),
+          text: '',
+          body: '<div class="sys-note" dir="auto"><img src="' + safe + '" alt="" ' +
+            'style="max-width:100%;max-height:260px;border-radius:10px;display:block;margin:4px auto"></div>',
+          note: T('هتنزل كصورة في الشات، مش كرابط.', 'It lands as a picture in the chat, not as a link.'),
+          buttons: [
+            { label: T('نفّذ', 'Do it'), act: 'ai', tone: 'primary', data: { 'ai-act': 'yes', 'ai-payload': JSON.stringify({ name: 'send_picture', args: { id: hit ? hit.id : 'general', room: name, url: url, name: str(args && args.name, 60), caption: str(args && args.caption, 200) } }) } },
+            { label: T('إلغاء', 'Cancel'), act: 'ai', data: { 'ai-act': 'no' } }
+          ]
+        });
         return true;
       },
       run: function (args) {
