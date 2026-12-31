@@ -628,7 +628,15 @@
     });
     var delYes = document.getElementById('alDeleteYes');
     if (delYes) delYes.addEventListener('click', function () {
-      if (!album) return;
+      /* the album is read now, not from the closure: the confirm button is
+         drawn by the render that shows it, and a listener wired before an
+         album was chosen held null and returned without a word - a button
+         that looked live and did nothing */
+      var cur = currentAlbum();
+      if (!cur) {
+        toast(T('اختار الألبوم الأول.', 'Pick the album first.'));
+        return;
+      }
       var b = backend();
       if (!b || !b.deleteAlbum) {
         toast(T('مش قادر أمسح الألبوم دلوقتي.', 'Could not delete the album right now.'));
@@ -650,7 +658,7 @@
       /* a throw here would leave the button looking inert, which is the whole
          defect: every failure ends in something the person can read */
       try {
-        b.deleteAlbum(album.id).then(gone).catch(failed);
+        b.deleteAlbum(cur.id).then(gone).catch(failed);
       } catch (err) {
         failed(err);
       }
