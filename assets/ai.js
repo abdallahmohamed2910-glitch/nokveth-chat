@@ -1861,14 +1861,24 @@
     });
     /* he is inside the conversation he means: the person he is writing with is
        the target, and the conversation's own id is the one on screen */
-    if (!hit && here && here.where === 'dm' && here.convId) hit = { id: here.convId, name: here.name || '' };
+    /* did he name somebody at all? a name that matched nothing must never fall
+       through to "the only conversation he has" - that would clear the wrong
+       person's chat, and a deleted conversation does not come back */
+    var STOP = { 'شات': 1, 'الشات': 1, 'الرسايل': 1, 'رسايل': 1, 'رسائل': 1, 'الرسائل': 1, 'محادثة': 1, 'المحادثة': 1,
+      'محادثه': 1, 'بتاعي': 1, 'بتاعتي': 1, 'انا': 1, 'و': 1, 'مع': 1, 'بيني': 1, 'وبين': 1, 'بين': 1, 'في': 1,
+      'ده': 1, 'دي': 1, 'دا': 1, 'اللي': 1, 'كله': 1, 'كل': 1, 'هنا': 1, 'على': 1, 'من': 1, 'يا': 1, 'خاص': 1,
+      'خاصة': 1, 'الخاص': 1, 'clear': 1, 'delete': 1, 'wipe': 1, 'remove': 1, 'empty': 1, 'erase': 1,
+      'the': 1, 'my': 1, 'chat': 1, 'messages': 1, 'conversation': 1, 'thread': 1, 'with': 1, 'and': 1,
+      'here': 1, 'this': 1, 'all': 1, 'our': 1, 'between': 1, 'me': 1, 'please': 1 };
+    var namedSomebody = words.some(function (w) { return w.length >= 3 && !STOP[w]; });
+    if (!hit && !namedSomebody && here && here.where === 'dm' && here.convId) hit = { id: here.convId, name: here.name || '' };
     /* he was in the conversation a moment ago and opened the System chat to
        ask about it: that is the conversation he means */
-    if (!hit && b.lastChat) {
+    if (!hit && !namedSomebody && b.lastChat) {
       var last = b.lastChat();
       if (last && last.convId) hit = { id: last.convId, name: last.name || '' };
     }
-    if (!hit && list.length === 1) hit = list[0];
+    if (!hit && !namedSomebody && list.length === 1) hit = list[0];
     if (!hit) {
       if (!list.length) { say(T('مفيش محادثة خاصة مفتوحة عندك أمسحها.', 'No private conversation is open to clear.')); return true; }
       say(T('أنهي محادثة؟ ' + list.map(function (x) { return x.name; }).join('، ') + '.',
