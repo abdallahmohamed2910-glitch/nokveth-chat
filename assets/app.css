@@ -755,4 +755,8 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
    about 250px of a 336px row, which is why lifting the caps alone moved
    nothing. Growing both ends it: the row decides the width, then the font. */
 .msg:has(pre.nk-code) .msg-body{max-width:100%;flex:1 1 100%;min-width:0}
-.msg:has(pre.nk-code) .bubble{max-width:100%;flex:1 1 auto}
+/* the bubble sits in a column that starts each child at its own width, so it
+   had to be told to stretch as well - and the avatar beside the row costs 38px
+   that a picture of characters would rather spend on its cells */
+.msg:has(pre.nk-code) .avatar{display:none}
+.msg:has(pre.nk-code) .bubble{max-width:100%;width:100%;flex:1 1 auto}
