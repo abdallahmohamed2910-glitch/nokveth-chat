@@ -181,9 +181,18 @@
     var b = bridge();
     if (!b) return Promise.resolve(null);
     var now = Date.now();
-    if (AI.snap && (now - AI.snapAt) < 30000) return Promise.resolve(AI.snap);
+    if (AI.snap && (now - AI.snapAt) < 90000) return Promise.resolve(AI.snap);
+    /* A read that is slow is worse than a read that is missing: the whole
+       answer waits behind it. Each one is capped, and a piece that does not
+       come back in time is left out of the prompt rather than guessed. */
+    var SNAP_CAP_MS = 1200;
     function safe(fn, fallback) {
-      try { return Promise.resolve(fn()).catch(function () { return fallback; }); } catch (e) { return Promise.resolve(fallback); }
+      var p;
+      try { p = Promise.resolve(fn()); } catch (e) { return Promise.resolve(fallback); }
+      return Promise.race([
+        p.catch(function () { return fallback; }),
+        new Promise(function (r) { setTimeout(function () { r(fallback); }, SNAP_CAP_MS); })
+      ]);
     }
     var jobs = [
       b.counts ? safe(function () { return b.counts(); }, null) : Promise.resolve(null),
@@ -213,7 +222,7 @@
     if (!s) return '';
     var lines = [];
     if (s.now) lines.push('now: ' + s.now.time + ', ' + s.now.date + ' (Cairo)');
-    if (s.counts) lines.push('accounts ' + (s.counts.accounts == null ? '?' : s.counts.accounts) +
+    if (s.counts && (s.counts.accounts != null || s.counts.messages != null)) lines.push('accounts ' + (s.counts.accounts == null ? '?' : s.counts.accounts) +
       ' · online ' + (s.counts.online == null ? '?' : s.counts.online) +
       ' · room messages ' + (s.counts.messages == null ? '?' : s.counts.messages));
     if (s.online && s.online.length) lines.push('online now: ' + s.online.join(', '));
@@ -343,14 +352,26 @@
     return /امتى|إمتى|امتی|متى|أخبار|اخبار|آخر|اخر|جديد|حديث|نزل|نزلت|هينزل|هتنزل|موسم|حلقة|حلقه|فيلم|إصدار|اصدار|موعد|when|news|latest|release|season|episode/i.test(t);
   }
 
+  var SEARCH_CACHE = { at: 0, key: '', value: null };
+  var SEARCH_CAP_MS = 6000;
+
   function webSearch(query) {
     var base = searchUrl();
     if (!base || !query) return Promise.resolve({ posts: [], web: [] });
+    var key = String(query).slice(0, 200);
+    if (SEARCH_CACHE.value && SEARCH_CACHE.key === key && (Date.now() - SEARCH_CACHE.at) < 120000) {
+      return Promise.resolve(SEARCH_CACHE.value);
+    }
+    var ctrl = null;
+    try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
+    var timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} }, SEARCH_CAP_MS);
     return idToken().then(function (t) {
       return fetch(base + '?q=' + encodeURIComponent(query) + '&limit=8&web=0', {
-        headers: t ? { Authorization: 'Bearer ' + t } : {}
+        headers: t ? { Authorization: 'Bearer ' + t } : {},
+        signal: ctrl ? ctrl.signal : undefined
       }).then(function (r) { return r.ok ? r.json() : null; });
     }).then(function (data) {
+      clearTimeout(timer);
       if (!data) return { posts: [], web: [] };
       var rows = data.results || data.items || data.hits || (Array.isArray(data) ? data : []);
       var posts = (rows || []).slice(0, 8).map(function (r) {
@@ -370,8 +391,10 @@
           source: String(w.source || '').slice(0, 60)
         };
       });
-      return { posts: posts, web: web };
-    }).catch(function () { return { posts: [], web: [] }; });
+      var out = { posts: posts, web: web };
+      if (out.posts.length) { SEARCH_CACHE = { at: Date.now(), key: key, value: out }; }
+      return out;
+    }).catch(function () { clearTimeout(timer); return { posts: [], web: [] }; });
   }
 
   function searchBlock(found, query) {
