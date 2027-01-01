@@ -2998,6 +2998,26 @@
       if (size > 12.5) size = 12.5;
       if (size < 3.6) size = 3.6;
       pre.style.fontSize = size.toFixed(2) + 'px';
+      /* The picture is drawn on one assumption: a cell is twice as tall as it
+         is wide, which is why render() halves the row count. A monospace face
+         does not promise that ratio, and it changes with the size and with the
+         phone's own font - so when the font grew to fill the row the cells got
+         wider without getting taller, and the drawing came out stretched. The
+         line height is set from the width the face actually draws here: one
+         character across, two down. */
+      var cell = 0;
+      try {
+        var firstLine = String(pre.textContent || '').split('\n')[0] || '';
+        var node = pre.firstChild;
+        if (node && node.nodeType === 3 && firstLine.length > 1) {
+          var range = document.createRange();
+          range.setStart(node, 0);
+          range.setEnd(node, firstLine.length);
+          cell = range.getBoundingClientRect().width / firstLine.length;
+        }
+      } catch (e) { cell = 0; }
+      if (cell > 0.5) pre.style.lineHeight = (cell * 2).toFixed(2) + 'px';
+      else pre.style.lineHeight = '';
     });
   }
 
