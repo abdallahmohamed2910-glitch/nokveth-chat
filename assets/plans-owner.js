@@ -27,10 +27,10 @@
   'use strict';
 
   /* ---- the table the site ships with ------------------------------------
-     21 in Free, 15 in Pro, 4 in Pro Max only. `k` is the key the app and the
+     22 in Free, 16 in Pro, 4 in Pro Max only. `k` is the key the app and the
      server rules know the feature by; the rows without one are labels. */
   var SHIPPED = [
-    /* Free — 21 */
+    /* Free — 22 */
     { g: 'Messaging', gAr: 'الرسائل', k: 'chat', en: 'The public room, open to everyone', ar: 'دخول الروم الجماعي', free: 1, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'images', en: 'Pictures and files', ar: 'الصور والمرفقات', free: 1, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'videos', en: 'Video', ar: 'إرسال الفيديو', free: 1, pro: 1, max: 1 },
@@ -41,6 +41,11 @@
     { g: 'Messaging', gAr: 'الرسائل', k: 'mentions', en: 'Mentioning somebody with @', ar: 'الإشارة لشخص بـ@', free: 1, pro: 1, max: 1, was: ['Mentions'], wasAr: ['المنشن'] },
     { g: 'Messaging', gAr: 'الرسائل', k: 'bigReaction', en: 'A reaction that fills the screen', ar: 'تفاعل كبير يملأ الشاشة', free: 1, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'polls', en: 'Polls in the room', ar: 'استطلاعات الروم', free: 1, pro: 1, max: 1 },
+    /* a picture turned into characters. It is in Free on purpose: it costs the
+       site nothing - the page does the work, no model and no upload - so it is
+       the kind of thing that belongs to everybody. `ascii` is the key app.js
+       and the paperclip's menu read. */
+    { g: 'Messaging', gAr: 'الرسائل', k: 'ascii', en: 'A picture turned into characters (ASCII)', ar: 'تحويل صورة لرسم حروف (ASCII)', free: 1, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'emoji', en: 'Animated emoji in the picker', ar: 'الإيموجي المتحركة', free: 1, pro: 1, max: 1 },
     { g: 'Messaging', gAr: 'الرسائل', k: 'gif', en: 'GIFs from the picker', ar: 'صور GIF', free: 1, pro: 1, max: 1 },
     { g: 'Look and feel', gAr: 'الشكل', k: '', en: 'Arabic and English', ar: 'العربي والإنجليزي', free: 1, pro: 1, max: 1 },

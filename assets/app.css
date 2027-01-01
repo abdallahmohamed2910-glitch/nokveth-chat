@@ -719,3 +719,22 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
 .msg-text .nk-link,.sys-note .nk-link,.msg-text a.nk-link{color:var(--accent);text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px;word-break:break-word}
 .msg-text .nk-link:hover,.sys-note .nk-link:hover{color:var(--accent-strong);text-decoration-thickness:2px}
 .msg-text .nk-link:visited,.sys-note .nk-link:visited{color:var(--accent)}
+
+/* ---- a picture made of characters ----------------------------------------
+   Two places need the same thing: the bubble that carries the result, and the
+   dialog that makes it. Both are monospace, both keep their spaces, and both
+   are left to right even on an Arabic page - a character picture read right to
+   left is a different picture. */
+.nk-code{direction:ltr;unicode-bidi:isolate;text-align:left;white-space:pre;overflow-x:auto;font-family:var(--mono);font-size:11px;line-height:1.05;letter-spacing:0;margin:6px 0;padding:10px 12px;border-radius:10px;background:rgba(127,127,127,.10);max-width:100%;-webkit-overflow-scrolling:touch}
+.ascii-modal{width:min(760px,94vw);max-height:90vh}
+.ascii-modal .modal-body{display:flex;flex-direction:column;gap:10px;max-height:74vh;overflow:auto}
+.ascii-pick{width:100%;padding:14px}
+.ascii-hint{margin:0;color:var(--text-2);font-size:13px}
+.ascii-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ascii-label{color:var(--text-3);font-size:12px}
+.ascii-size{font:inherit;font-size:12px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--text-2)}
+.ascii-size.on{border-color:var(--accent-line);background:var(--accent-soft);color:var(--text)}
+.ascii-out{margin:0;direction:ltr;unicode-bidi:isolate;text-align:left;white-space:pre;overflow:auto;font-family:var(--mono);font-size:10px;line-height:1.02;background:var(--bg-2);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:44vh}
+.ascii-stat{margin:0;color:var(--text-3);font-size:12px}
+.ascii-acts{display:flex;gap:8px;flex-wrap:wrap}
+.ascii-acts .btn{flex:1;min-width:120px}

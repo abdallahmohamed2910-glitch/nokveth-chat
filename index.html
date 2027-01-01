@@ -24,7 +24,7 @@
 <meta name="twitter:image" content="https://nokveth.podu.dev/assets/og.png">
 <meta name="color-scheme" content="dark light">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<link rel="icon" href="assets/favicon.svg?v=355" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.svg?v=356" type="image/svg+xml">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
@@ -32,7 +32,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nokveth">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="assets/app.css?v=355">
+<link rel="stylesheet" href="assets/app.css?v=356">
 <!-- ============ the opening ============
      One screen, one motion, three seconds: the N draws itself, the name
      settles under it, and the whole screen lifts away to show the app that
@@ -82,13 +82,13 @@
 
 <!-- the opening's timing lives here: three seconds from the first frame,
      then the screen lifts away and the node is dropped -->
-<script src="assets/splash.js?v=355"></script>
+<script src="assets/splash.js?v=356"></script>
 
 <!-- ============ Auth ============ -->
 <!-- the opening: one screen, one button, nothing to fill in -->
 <div id="heroScreen" class="hero-screen" hidden>
   <div class="hero-inner">
-    <span class="hero-mark"><img src="assets/favicon.svg?v=355" alt="" width="96" height="96"></span>
+    <span class="hero-mark"><img src="assets/favicon.svg?v=356" alt="" width="96" height="96"></span>
     <h1 class="hero-title">Nokveth Chat</h1>
     <p class="hero-line" data-i18n="hero.line">روم عام واحد. كل اللي يفتح الموقع بيشوف كل رسالة فيه.</p>
     <!-- the name sits where the button used to be: readable, not a whisper -->
@@ -99,7 +99,7 @@
 <div id="authScreen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-brand">
-      <span class="mark"><img src="assets/favicon.svg?v=355" alt="" width="34" height="34"></span>
+      <span class="mark"><img src="assets/favicon.svg?v=356" alt="" width="34" height="34"></span>
       <div>
         <h1>Nokveth Chat</h1>
         <p data-i18n="app.tagline">روم عام واحد. اسم وباسورد وبس.</p>
@@ -170,7 +170,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="brand">
-        <span class="mark"><img src="assets/favicon.svg?v=355" alt="" width="34" height="34"></span>
+        <span class="mark"><img src="assets/favicon.svg?v=356" alt="" width="34" height="34"></span>
         <div class="brand-text">
           <strong>Nokveth Chat</strong>
           <span class="room" data-i18n="side.publicRoom">Public room</span>
@@ -226,7 +226,7 @@
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
       <div class="head-info">
-        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=355" alt="" width="26" height="26"></span>
+        <span class="head-avatar" aria-hidden="true"><img src="assets/favicon.svg?v=356" alt="" width="26" height="26"></span>
         <div class="head-text">
           <h2 id="headTitle">Nokveth Chat</h2>
           <span class="head-sub-line"><span id="headSub" data-i18n="head.sub">Everyone sees everything</span><span id="headOnline" class="head-online" hidden></span></span>
@@ -323,6 +323,11 @@
           <button type="button" data-kind="video"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg> Video</button>
           <button type="button" data-kind="file"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg> File</button>
           <button type="button" data-kind="poll"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Poll</button>
+          <!-- a picture turned into characters. It sits here, with the other
+               things that are about the file you are sending, and it is the
+               one row in this menu that sends no file at all: the picture
+               becomes the message. -->
+          <button type="button" data-kind="ascii"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4L4 20M16 4l-4 16M3 10h14M4 16h14"/></svg>ASCII</button>
         </div>
       </div>
 
@@ -436,6 +441,8 @@
       <div class="dm-gate-note" id="dmRefusalNote" hidden role="status"></div>
       <form class="composer" id="dmComposer">
         <button type="button" class="icon-btn attach-btn" id="dmAttach" title="Send a photo, video or file" aria-label="Send a photo, video or file" data-i18n-title="ui.sendMedia"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+        <button type="button" class="icon-btn ascii-btn" id="dmAscii" title="صورة لرسم حروف (ASCII)" aria-label="صورة لرسم حروف (ASCII)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4L4 20M16 4l-4 16M3 10h14M4 16h14"/></svg></button>
+        
         <div class="input-wrap">
           <textarea id="dmInput" rows="1" maxlength="20000" placeholder="Private message" data-i18n-ph="composer.dmPlaceholder" autocomplete="off"></textarea>
           <span class="char-count" id="dmCharCount" hidden></span>
@@ -453,6 +460,8 @@
       <form class="composer sys-composer" id="sysComposer" hidden>
         <input type="file" id="aiImgInput" accept="image/*" hidden>
         <button type="button" class="icon-btn ai-btn" id="aiImgBtn" data-ai-act="img-pick" title="صورة" aria-label="صورة"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6"/></svg></button>
+        <button type="button" class="icon-btn ascii-btn" id="sysAscii" title="صورة لرسم حروف (ASCII)" aria-label="صورة لرسم حروف (ASCII)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4L4 20M16 4l-4 16M3 10h14M4 16h14"/></svg></button>
+        
         <button type="button" class="icon-btn ai-btn" id="aiEmojiBtn2" title="إيموجي" aria-label="إيموجي"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M8.6 14.2a4.4 4.4 0 0 0 6.8 0"/><path d="M9.2 9.6h.01M14.8 9.6h.01"/></svg></button>
         <div class="input-wrap">
           <textarea id="sysInput" rows="1" maxlength="600" placeholder="اكتب أمر، أو كلّم الـAI…" autocomplete="off" spellcheck="false"></textarea>
@@ -494,6 +503,8 @@
       <div class="dm-gate-note" id="roomRefusalNote" hidden role="status"></div>
       <form class="composer" id="roomComposer">
         <button type="button" class="icon-btn attach-btn" id="roomAttach" title="Send a photo or video" aria-label="Attach" data-i18n-title="ui.sendMediaShort"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+        <button type="button" class="icon-btn ascii-btn" id="roomAscii" title="صورة لرسم حروف (ASCII)" aria-label="صورة لرسم حروف (ASCII)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4L4 20M16 4l-4 16M3 10h14M4 16h14"/></svg></button>
+        
         <div class="input-wrap">
           <textarea id="roomInput" rows="1" maxlength="20000" placeholder="Message the room" data-i18n-ph="composer.roomPlaceholder" autocomplete="off"></textarea>
           <span class="char-count" id="roomCharCount" hidden></span>
@@ -584,20 +595,21 @@
 <input type="file" id="filePicker" hidden>
 
 <!-- the sign-in screen needs these nine and nothing else -->
-<script defer src="assets/guard.js?v=355"></script>
-<script defer src="assets/i18n-literals.js?v=355"></script>
-<script defer src="assets/i18n.js?v=355"></script>
-<script defer src="assets/config.js?v=355"></script>
-<script defer src="assets/firebase-backend.js?v=355"></script>
-<script defer src="assets/offline.js?v=355"></script>
-<script defer src="assets/lock.js?v=355"></script>
-<script defer src="assets/later.js?v=355"></script>
-<script defer src="assets/album.js?v=355"></script>
-<script defer src="assets/song.js?v=355"></script>
-<script defer src="assets/swipe-reply.js?v=355"></script>
-<script defer src="assets/app.js?v=355"></script>
-<script defer src="assets/ai-knowledge.js?v=355"></script>
-<script defer src="assets/ai.js?v=355"></script>
+<script defer src="assets/guard.js?v=356"></script>
+<script defer src="assets/i18n-literals.js?v=356"></script>
+<script defer src="assets/i18n.js?v=356"></script>
+<script defer src="assets/config.js?v=356"></script>
+<script defer src="assets/firebase-backend.js?v=356"></script>
+<script defer src="assets/offline.js?v=356"></script>
+<script defer src="assets/lock.js?v=356"></script>
+<script defer src="assets/later.js?v=356"></script>
+<script defer src="assets/album.js?v=356"></script>
+<script defer src="assets/song.js?v=356"></script>
+<script defer src="assets/swipe-reply.js?v=356"></script>
+<script defer src="assets/app.js?v=356"></script>
+<script defer src="assets/ai-knowledge.js?v=356"></script>
+<script defer src="assets/ai.js?v=356"></script>
+<script defer src="assets/ascii-art.js?v=356"></script>
 <!-- the room fetches the rest itself (assets/later.js): games, calls, the
      emoji picker and its sprite, the dashboard, the plans, the player, the
      gallery, the cutout, the composer, notifications -->

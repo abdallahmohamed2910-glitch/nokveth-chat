@@ -1286,6 +1286,11 @@
      before it draws its "+": a person who cannot make one sees no button at
      all, instead of a button that refuses. */
   window.NOKVETH_CAN_CREATE = function () { return planAllows('cutout', 'free'); };
+  /* the picture-to-characters dialog lives in its own file and has to ask the
+     same table this file asks, or it would be the one door the plans cannot
+     close */
+  window.NOKVETH_PLAN_ALLOWS = planAllows;
+  window.NOKVETH_TOAST = function (line) { toast(esc(line)); };
 
   /* the picker's own rows are built in its file, which has no dictionary of
      its own: the one row he named goes through the same T() as the rest of the
@@ -2870,6 +2875,14 @@
      HTML from a message can ever reach the page */
   function formatText(text) {
     var html = String(text == null ? '' : text);
+    /* a fenced block - ``` on a line of its own, the block, then ``` - is drawn
+       in the monospace face with its spaces kept. A picture made of characters
+       is nothing but its spacing: in the ordinary bubble font the columns walk
+       apart and it stops being a picture. It goes first, so the inline code
+       rule below cannot eat a fence and leave half a block behind. */
+    html = html.replace(/```[ \t]*\n([\s\S]{1,8000}?)```/g, function (m, body) {
+      return '<pre class="nk-code">' + body.replace(/\n$/, '') + '</pre>';
+    });
     html = html.replace(/`([^`\n]{1,200})`/g, function (m, code) { return '<code>' + code + '</code>'; });
     html = html.replace(/\*\*([^*\n]{1,400})\*\*/g, function (m, bold) { return '<strong>' + bold + '</strong>'; });
     html = html.replace(/(^|[^\w_])_([^_\n]{1,400})_(?![\w_])/g, function (m, pre, ital) { return pre + '<em>' + ital + '</em>'; });
@@ -5255,6 +5268,10 @@
     });
     var attachPoll = document.querySelector('#attachMenu [data-kind="poll"]');
     if (attachPoll) attachPoll.hidden = !planAllows('polls', 'free');
+    /* the picture-to-characters row sits in Free for everybody, but it is a row
+       in the table like any other: if he ever moves it, the menu follows */
+    var attachAscii = document.querySelector('#attachMenu [data-kind="ascii"]');
+    if (attachAscii) attachAscii.hidden = !planAllows('ascii', 'free');
   }
 
   /* An announcement is not a message: it is the card the site drops into the
@@ -13041,6 +13058,13 @@
         }
         if (kind === 'poll') {
           openPollComposer('main');
+          return;
+        }
+        if (kind === 'ascii') {
+          /* a picture that becomes characters: the same door as the poll, one
+             row down in the paperclip's menu, and it opens the same dialog
+             from every composer that has one */
+          if (window.NokvethAscii) window.NokvethAscii.open('main');
           return;
         }
         if (kind === 'sticker') {
