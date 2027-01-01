@@ -5290,11 +5290,16 @@
   };
 
   /* the last rows, oldest first: the chat reads the way it happened */
-  FirebaseBackend.prototype.systemLog = function (limit) {
+  FirebaseBackend.prototype.systemLog = function (limit, server) {
     var fs = this._fs;
     if (!this.session || !this.isOwnerName(this.session.name)) return Promise.resolve([]);
     var n = Number(limit) > 0 ? Math.min(Number(limit), 300) : 200;
-    return fs.getDocs(fs.query(fs.collection(this.db, 'systemChat'),
+    /* server: read the rows from the store itself, not from the cache. The
+       cache keeps rows that are already gone, and a delete of one of those
+       resolves without removing anything - which is how a clear of five rows
+       once removed two and said five. */
+    var readDocs = (server && typeof fs.getDocsFromServer === 'function') ? fs.getDocsFromServer : fs.getDocs;
+    return readDocs(fs.query(fs.collection(this.db, 'systemChat'),
       fs.orderBy('at', 'desc'), fs.limit(n))).then(function (snap) {
       return snap.docs.map(function (d) {
         var v = d.data() || {};

@@ -15293,8 +15293,11 @@
       var b = state.backend;
       if (!b || !b.clearSystemLog) return Promise.reject(new Error('Not ready.'));
       var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
+      /* the store itself, not the cache: a cached read holds rows that are
+         already gone, and deleting one of those resolves without removing
+         anything */
       var read = function () {
-        return b.systemLog ? Promise.resolve(b.systemLog(300)).catch(function () { return []; })
+        return b.systemLog ? Promise.resolve(b.systemLog(300, true)).catch(function () { return []; })
           : Promise.resolve([]);
       };
       var rebuild = function (rows) {
