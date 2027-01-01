@@ -449,47 +449,13 @@
       'call add_song with that link — do not ask him for the link again.';
   }
 
-  /* The answer is streamed: the words land as they are written instead of
-     after the last one, so a five second answer stops feeling like five
-     seconds of nothing. The final text is the same either way. */
-  function readStream(res, onDelta) {
-    var reader = res.body.getReader();
-    var dec = new TextDecoder();
-    var buf = '';
-    var out = '';
-    function pump() {
-      return reader.read().then(function (chunk) {
-        if (chunk.done) return out;
-        buf += dec.decode(chunk.value, { stream: true });
-        var lines = buf.split('\n');
-        buf = lines.pop();
-        lines.forEach(function (line) {
-          line = line.trim();
-          if (!line || line.indexOf('data:') !== 0) return;
-          var payload = line.slice(5).trim();
-          if (!payload || payload === '[DONE]') return;
-          try {
-            var d = JSON.parse(payload);
-            var ch = d.choices && d.choices[0];
-            var delta = ch && (ch.delta || ch.message);
-            var piece = delta && delta.content;
-            if (Array.isArray(piece)) piece = piece.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
-            if (piece) { out += piece; try { onDelta(out); } catch (e) {} }
-          } catch (e) {}
-        });
-        return pump();
-      });
-    }
-    return pump();
-  }
-
-  function callGateway(msgs, onDelta) {
+  function callGateway(msgs) {
     var proxy = proxyUrl();
     var ctrl = null;
     var timer = null;
     try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
     if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, TIMEOUT_MS);
-    var turn = JSON.stringify({ model: modelName(), messages: msgs, stream: !!onDelta, temperature: 0.4 });
+    var turn = JSON.stringify({ model: modelName(), messages: msgs, stream: false, temperature: 0.4 });
     var call = proxy
       ? idToken().then(function (t) {
           if (!t) throw new Error(T('لازم تكون داخل بحسابك عشان الشات يشتغل.', 'You have to be signed in for the chat to work.'));
@@ -513,13 +479,6 @@
         }));
     return call.then(function (res) {
       if (timer) clearTimeout(timer);
-      if (onDelta && res.ok && res.body && typeof res.body.getReader === 'function') {
-        return readStream(res, onDelta).then(function (text) {
-          if (!text || !String(text).trim()) throw new Error(T('الجيت واي رد فاضي. جرّب تاني.', 'The gateway answered with nothing. Try again.'));
-          rememberSearchHit(res, String(text));
-          return String(text);
-        });
-      }
       return res.text().then(function (body) {
         var data = null;
         try { data = JSON.parse(body); } catch (e) { data = null; }
@@ -1842,20 +1801,8 @@
       say(err && err.message ? err.message : T('حصلت مشكلة. جرّب تاني.', 'Something went wrong. Try again.'));
     });
 
-    function liveBubble() {
-      var node = document.querySelector('.ai-think .bubble');
-      if (!node) return null;
-      var text = '';
-      return function (full) {
-        text = full;
-        node.textContent = text.slice(-600);
-        node.classList.add('ai-live');
-      };
-    }
-
     function step(msgs, depth) {
-      var paint = depth === 0 ? liveBubble() : null;
-      return callGateway(msgs, paint || undefined).then(function (reply) {
+      return callGateway(msgs).then(function (reply) {
         var out = parseReply(reply);
         (out.remember || []).forEach(rememberFact);
         /* a read is one answer, not a "one second" line and then the answer:
