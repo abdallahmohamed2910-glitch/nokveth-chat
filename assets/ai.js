@@ -36,10 +36,10 @@
   var LS_HIST = 'nokv_ai_hist';
   var MAX_HIST = 14;          /* messages kept and replayed to the model */
   var MAX_TEXT = 2000;        /* one typed line, capped before it is sent */
-  var TIMEOUT_MS = 10000;    /* the gateway itself waits 120s on one provider, and that
-                                wait is what made the chat feel broken. Almost every
-                                answer lands in a second or two; past ten the turn is
-                                retried once on another provider */
+  var TIMEOUT_MS = 25000;    /* the gateway now gives each provider 7s and fails over,
+                                with a 22s ceiling of its own. The page waits past
+                                that ceiling so the gateway's own failover finishes
+                                before the page gives up and asks again */
   var IMG_MAX = 1024;         /* what the model is shown */
   var THUMB_MAX = 360;        /* what the log keeps, so a reload still shows it */
 
@@ -510,7 +510,7 @@
       if (err && err.name === 'AbortError') {
         /* one stalled provider, one second chance: a different model answers
            in about a second when the first is waiting on something */
-        if (!opts.retry) return callGateway(msgs, { model: 'auto', timeoutMs: 12000, retry: true });
+        if (!opts.retry) return callGateway(msgs, { model: 'auto', timeoutMs: 20000, retry: true });
         throw new Error(T('الرد اتأخر أكتر من اللازم. جرّب تاني.',
           'The answer took too long. Try again.'));
       }
