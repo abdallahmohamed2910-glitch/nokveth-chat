@@ -15343,22 +15343,21 @@
       };
       return read().then(function (rows) {
         var older = (rows || []).filter(function (r) { return !cut || (Number(r.at) || 0) < cut; });
-        want = older.slice(Math.max(0, older.length - many));
+        /* a few more than asked for, so an id that turns out to be gone already
+           does not eat into the count he asked for */
+        want = older.slice(Math.max(0, older.length - (many + 6)));
         if (!want.length) return 0;
-        if (b.deleteSystemNodes) return b.deleteSystemNodes(want.map(function (r) { return r.id; }));
+        /* newest first: a counted clear takes the rows closest to his command */
+        if (b.deleteSystemNodes) return b.deleteSystemNodes(want.slice().reverse().map(function (r) { return r.id; }), many);
         return b.clearSystemLog(many, cut);
-      }).then(function () {
-        return read();
-      }).then(function (after) {
-        var gone = goneIn(after);
-        /* a read that comes back from the local cache still holds the rows that
-           were just removed; one more read a moment later is what tells the
-           truth, and the larger of the two is what gets said */
-        if (gone >= want.length) { rebuild(after); return gone; }
-        return new Promise(function (res) { setTimeout(res, 900); }).then(read).then(function (later) {
-          rebuild(later);
-          return Math.max(gone, goneIn(later));
-        });
+      }).then(function (gone) {
+        /* the number is what the store confirmed row by row; the feed is then
+           redrawn from a fresh read, and a read that fails leaves it alone
+           rather than emptying it */
+        return read().then(function (after) {
+          if (after && after.length) rebuild(after);
+          return gone;
+        }, function () { return gone; });
       });
     },
     clearThread: function (convId) { return deleteConversation(convId); },
