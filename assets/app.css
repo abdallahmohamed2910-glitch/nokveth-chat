@@ -744,3 +744,11 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
    where. The link opens the full picture in its own tab. */
 .ascii-card .ai-img{max-width:260px;max-height:340px;object-fit:contain;background:#0b0b0d}
 .ascii-shot{display:block;margin:4px 0;line-height:0}
+
+/* A picture made of characters is drawn the way a text editor draws it: a
+   plain monospace face, plain high-contrast text on the page's own background,
+   no card around it, no gaps between the rows. It is the reference he keeps
+   pointing at - Notepad - and the point of it is that nothing between the
+   characters and the eye is doing any work of its own. */
+.msg:has(pre.nk-code) .bubble{background:transparent;border:0;padding:0;border-radius:0}
+.nk-code{font-family:"Courier New",Courier,ui-monospace,monospace;background:transparent;padding:0;margin:0;color:var(--text);line-height:1.05}
