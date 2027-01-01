@@ -347,7 +347,7 @@
     var base = searchUrl();
     if (!base || !query) return Promise.resolve({ posts: [], web: [] });
     return idToken().then(function (t) {
-      return fetch(base + '?q=' + encodeURIComponent(query) + '&limit=8', {
+      return fetch(base + '?q=' + encodeURIComponent(query) + '&limit=8&web=0', {
         headers: t ? { Authorization: 'Bearer ' + t } : {}
       }).then(function (r) { return r.ok ? r.json() : null; });
     }).then(function (data) {
@@ -379,7 +379,7 @@
     var web = (found && found.web) || [];
     if (!posts.length && !web.length) return '';
     var out = '\n\n===== READ JUST NOW FROM THE CHANNELS (' + query + ') =====\n' +
-      'These are the newest posts the index holds about it, and the newest web pages. Answer from them, with the dates and the details, and say where each fact came from (the channel name). Do not answer from memory while this block exists. If it does not cover the question, say what it does say and that nothing newer is in the index.\n';
+      'These are the newest posts the index holds about it, newest first. Answer from them only, with their dates and details, and name the channel each fact came from. The first post is the most recent thing the channels said: lead with it. Do not answer from memory while this block exists, and do not add a date or a link that is not written here. If the posts do not cover the question, say what they do say and that nothing newer is in the index.\n';
     posts.forEach(function (r, i) {
       out += (i + 1) + ') ' + (r.date ? r.date + ' · ' : '') + (r.channel ? '@' + r.channel + ' — ' : '') +
         (r.title ? r.title + ' — ' : '') + r.text + (r.link ? ' [' + r.link + ']' : '') + '\n';
