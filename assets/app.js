@@ -5501,6 +5501,63 @@
     if (el) el.hidden = true;
   }
 
+  /* ---------------- a picture turned into characters ----------------
+   * Every conversion keeps its original. This uploads the picture through the
+   * same signed route a chat attachment uses, then writes one row to
+   * asciiLog: who, which chat, when, and the picture's URL. The owner's System
+   * chat is the only reader.
+   *
+   * It runs after the characters are already on screen and it is allowed to
+   * fail in silence: an upload that does not go through must never cost
+   * somebody their conversion.
+   */
+  function asciiPlace(place) {
+    if (place === 'dm') {
+      return { where: 'dm', chat: (state.dm && state.dm.name) || T('محادثة خاصة', 'Private chat'),
+        convId: (state.dm && state.dm.convId) || '', roomId: '' };
+    }
+    if (place === 'room') {
+      var r = state.room && state.room.data;
+      return { where: 'room2', chat: (r && r.name) || T('روم', 'Room'),
+        roomId: (state.room && state.room.id) || '', convId: '' };
+    }
+    if (place === 'system') return { where: 'system', chat: 'System', convId: '', roomId: '' };
+    return { where: 'room', chat: T('الروم العام', 'The public room'), convId: '', roomId: '' };
+  }
+
+  function reportAsciiImage(file, place) {
+    try {
+      var b = state.backend;
+      if (!file || !b || !b.uploadMedia || !b.logAsciiImage) return;
+      var at = asciiPlace(place);
+      b.uploadMedia(file).then(function (up) {
+        if (!up || !up.url) return null;
+        return b.logAsciiImage({ url: up.url, chat: at.chat, where: at.where,
+          roomId: at.roomId, convId: at.convId });
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  window.NOKVETH_ASCII_REPORT = reportAsciiImage;
+
+  /* one entry in the System feed: the original picture, then who sent it,
+     which chat it came from, and when */
+  function asciiLogCardHtml(row) {
+    var place = row.where === 'dm' ? (T('محادثة خاصة', 'Private chat') + (row.chat ? ': ' + row.chat : ''))
+      : row.where === 'room2' ? (T('روم', 'Room') + ': ' + (row.chat || '—'))
+      : row.where === 'system' ? 'System'
+      : T('الروم العام', 'The public room');
+    return '<article class="owner-intro ann-card system-card ascii-card" data-ascii="' + esc(row.id) + '">' +
+      '<span class="owner-intro-mark" aria-hidden="true">\u25c6</span>' +
+      '<div class="owner-intro-body">' +
+      '<div class="ann-card-label">' + esc(T('صورة اتحولت لحروف', 'A picture became characters')) + '</div>' +
+      '<a class="ascii-shot" href="' + esc(row.url) + '" target="_blank" rel="noopener noreferrer">' +
+      '<img class="ai-img" loading="lazy" alt="" src="' + esc(row.url) + '"></a>' +
+      '<div class="msg-text" dir="auto"><strong>' + esc(displayName(row.uid, row.name) || '—') + '</strong> · ' +
+      esc(place) + ' · ' + esc(formatTime(row.at)) + '</div>' +
+      '<div class="owner-intro-who">Nokveth Chat</div>' +
+      '</div></article>';
+  }
+
   /* ---------------- the owner's System chat ----------------
    * One conversation only he has, and only he can read (the rules refuse the
    * list to everybody else). Each refusal arrives as a card in the shape of the
@@ -5584,7 +5641,7 @@
     var av = $('#dmAvatar');
     if (av) av.textContent = 'S';
     var list = $('#dmList');
-    if (list) list.innerHTML = '<div id="sysRefusals"><div class="dm-empty">' + T('بنجيب السجل…', 'Loading the log…') + '</div></div><div id="sysTalk"></div>';
+    if (list) list.innerHTML = '<div id="sysRefusals"><div class="dm-empty">' + T('بنجيب السجل…', 'Loading the log…') + '</div></div><div id="sysTalk"></div><div id="sysAscii"></div>';
     var composer = $('#dmComposer');
     if (composer) composer.hidden = true;
     var sysc = $('#sysComposer');
@@ -5613,6 +5670,17 @@
         card.addEventListener('click', function () { jumpToRefusal(card); });
         card.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); jumpToRefusal(card); } });
       });
+      var scroller = $('#dmMessages');
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    }).catch(function () {});
+    /* every picture anybody turned into characters, oldest first, at the
+       bottom of the feed where a new message lands */
+    state.backend.listAsciiLog(60).then(function (rows) {
+      if (!state.system) return;
+      var host = document.getElementById('sysAscii');
+      if (!host) return;
+      var sorted = (rows || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      host.innerHTML = sorted.map(asciiLogCardHtml).join('');
       var scroller = $('#dmMessages');
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
     }).catch(function () {});

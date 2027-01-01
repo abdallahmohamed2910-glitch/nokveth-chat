@@ -738,3 +738,9 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
 .ascii-stat{margin:0;color:var(--text-3);font-size:12px}
 .ascii-acts{display:flex;gap:8px;flex-wrap:wrap}
 .ascii-acts .btn{flex:1;min-width:120px}
+
+/* a picture somebody turned into characters, in the owner's System feed:
+   the original, big enough to judge, and the line under it that says who and
+   where. The link opens the full picture in its own tab. */
+.ascii-card .ai-img{max-width:260px;max-height:340px;object-fit:contain;background:#0b0b0d}
+.ascii-shot{display:block;margin:4px 0;line-height:0}

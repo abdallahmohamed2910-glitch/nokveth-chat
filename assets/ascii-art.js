@@ -273,8 +273,8 @@
       '<button type="button" class="btn primary ascii-pick" id="asciiChoose">' +
       T('Choose a picture', 'اختار صورة') + '</button>' +
       '<p class="ascii-hint" id="asciiHint">' +
-      T('Any picture. It turns into characters here, in the page - nothing is uploaded.',
-        'أي صورة. بتتحول لحروف هنا في الصفحة، من غير ما تترفع لأي حاجة.') + '</p>' +
+      T('Any picture. It turns into characters here, in the page. The original picture is kept in the site owner\u2019s System log, with your name and this chat.',
+        'أي صورة. بتتحول لحروف هنا في الصفحة. الصورة الأصلية بتتحفظ في سجل السيستم عند صاحب الموقع، مع اسمك واسم الشات.') + '</p>' +
 
       '<pre class="ascii-out" id="asciiOut" hidden></pre>' +
       (state.place === 'system'
@@ -353,6 +353,12 @@
           ' (الكلام كله: ' + (total / 1000).toFixed(2) + ' ثانية)');
       }
       document.documentElement.setAttribute('data-ascii-ms', String(Math.round(art.ms)));
+      /* the original goes to the owner's System log: who, which chat, when.
+         It runs after the characters are on screen, and it cannot fail the
+         conversion - the page swallows whatever the upload says. */
+      if (typeof global.NOKVETH_ASCII_REPORT === 'function') {
+        try { global.NOKVETH_ASCII_REPORT(file, state.place); } catch (e) {}
+      }
     }, function () {
       state.busy = false;
       toast(T('That file did not open as a picture.', 'الملف ده مش صورة أقدر أقراها.'));

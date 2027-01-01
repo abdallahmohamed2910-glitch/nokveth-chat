@@ -5281,6 +5281,54 @@
     }).catch(function () { return []; });
   };
 
+  /* A picture somebody turned into characters, kept as its original.
+     *
+     * One row per conversion, written by whoever converted: the picture's URL
+     * (uploaded through the same signed Cloudinary route a chat attachment
+     * uses, so no bytes live in the database), who they are, which chat they
+     * asked for it in, and when. The owner's System chat is the only reader -
+     * the rules say so on every read - and nobody may change one afterwards.
+     *
+     * The id carries the uid and the millisecond, so two conversions in the
+     * same minute are two rows, and a member can only ever write under their
+     * own uid. The write is the last thing in a conversion and it is allowed
+     * to fail: the characters are already on the person's screen by then. */
+  FirebaseBackend.prototype.logAsciiImage = function (row) {
+    var fs = this._fs;
+    if (!fs || !this.db || !this.session || !this.session.uid) return Promise.resolve(null);
+    row = row || {};
+    var at = Date.now();
+    var id = this.session.uid + '-' + at;
+    return fs.setDoc(fs.doc(fs.collection(this.db, 'asciiLog'), id), {
+      uid: this.session.uid,
+      name: this.session.name,
+      url: String(row.url || '').slice(0, 600),
+      chat: String(row.chat || '').slice(0, 120),
+      where: String(row.where || '').slice(0, 12),
+      roomId: String(row.roomId || '').slice(0, 80),
+      convId: String(row.convId || '').slice(0, 80),
+      at: at
+    }).catch(function () { return null; });
+  };
+
+  /* the same rows, newest first, for the owner alone */
+  FirebaseBackend.prototype.listAsciiLog = function (limit) {
+    var fs = this._fs;
+    if (!this.session || !this.isOwnerName(this.session.name)) return Promise.resolve([]);
+    var n = Number(limit) > 0 ? Math.min(Number(limit), 200) : 60;
+    return fs.getDocs(fs.query(fs.collection(this.db, 'asciiLog'),
+      fs.orderBy('at', 'desc'), fs.limit(n))).then(function (snap) {
+      return snap.docs.map(function (d) {
+        var v = d.data() || {};
+        return {
+          id: d.id, uid: v.uid || '', name: v.name || '', url: v.url || '',
+          chat: v.chat || '', where: v.where || '', roomId: v.roomId || '',
+          convId: v.convId || '', at: Number(v.at) || 0
+        };
+      });
+    }).catch(function () { return []; });
+  };
+
   /* The assistant's memory of the owner: one settings document, written and
      read by the owner alone (the rules allow the owner every settings write,
      and the owner alone may list the collection). It carries the uid it was

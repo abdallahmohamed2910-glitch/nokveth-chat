@@ -1772,6 +1772,41 @@ service cloud.firestore {
             || request.resource.data.card is map);
     }
 
+    /* ---- a picture somebody turned into characters ------------------------
+     * Every conversion keeps its original: the picture itself, who converted
+     * it, which chat they asked for it in, and when. A conversion happens on
+     * that person's page, so any signed-in member writes their own row - and
+     * only their own, because the id starts with their uid and the uid field
+     * has to match the caller. Only the owner reads them, only the owner
+     * clears one, and nobody may change one after it is written: it is a log,
+     * and a log its subject can edit is not a log.
+     *
+     * The picture is a URL from the same signed upload the chat uses, so no
+     * bytes live in the database. The id carries the millisecond, so two
+     * conversions in the same minute are two rows.
+     */
+    match /asciiLog/{id} {
+      allow read, delete: if isOwner();
+      allow update: if false;
+      allow create: if signedIn() && !isGuest()
+        && id.matches('^' + request.auth.uid + '-[0-9]{10,16}$')
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'url', 'chat', 'where', 'roomId', 'convId', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name == myName()
+        && request.resource.data.url is string
+        && request.resource.data.url.size() <= 600
+        && request.resource.data.chat is string
+        && request.resource.data.chat.size() <= 120
+        && request.resource.data.where is string
+        && request.resource.data.where in ['room', 'room2', 'dm', 'system']
+        && request.resource.data.roomId is string
+        && request.resource.data.roomId.size() <= 80
+        && request.resource.data.convId is string
+        && request.resource.data.convId.size() <= 80
+        && request.resource.data.at is int
+        && request.resource.data.at > 0;
+    }
+
     match /removedAccounts/{uid} {
       allow read: if isOwner();
       /* V61 - the owner's alone. A tombstone is what keeps a removed person
