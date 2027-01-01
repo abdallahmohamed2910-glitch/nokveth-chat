@@ -1082,11 +1082,21 @@ export default {
         const who = await verifyIdToken(bearer(request), env);
         const body = await request.text();
         const target = String(c.AI_GATEWAY_URL || 'https://shinigami-gateway.abdallah-mohamed2910.workers.dev/v1/chat/completions');
-        const up = await fetch(target, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.AI_GATEWAY_KEY },
-          body
-        });
+        /* the gateway is a service binding when one is configured: a Worker
+           fetching its own account's workers.dev host is refused (1042), which
+           is what broke /ai the first time. The plain fetch stays as the
+           fallback for a deploy that has no binding. */
+        const up = env.GATEWAY
+          ? await env.GATEWAY.fetch(target, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.AI_GATEWAY_KEY, origin: 'https://nokveth.podu.dev' },
+              body
+            })
+          : await fetch(target, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.AI_GATEWAY_KEY, origin: 'https://nokveth.podu.dev' },
+              body
+            });
         const out = new Headers(cors);
         out.set('content-type', up.headers.get('content-type') || 'application/json');
         /* the search's own findings travel to the page: the video it picked,
@@ -1109,9 +1119,10 @@ export default {
         const target = String(c.SEARCH_URL || 'https://shinigami-gateway.abdallah-mohamed2910.workers.dev/search');
         let up;
         try {
-          up = await fetch(target + (qs ? '?' + qs : ''), {
-            headers: { authorization: 'Bearer ' + env.AI_GATEWAY_KEY, accept: 'application/json' }
-          });
+          const headers = { authorization: 'Bearer ' + env.AI_GATEWAY_KEY, accept: 'application/json', origin: 'https://nokveth.podu.dev' };
+          up = env.GATEWAY
+            ? await env.GATEWAY.fetch(target + (qs ? '?' + qs : ''), { headers })
+            : await fetch(target + (qs ? '?' + qs : ''), { headers });
         } catch (e) {
           return json({ error: 'search_failed', detail: String(e && e.message || e) }, 502, cors);
         }
