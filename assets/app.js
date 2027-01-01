@@ -5641,7 +5641,10 @@
     var av = $('#dmAvatar');
     if (av) av.textContent = 'S';
     var list = $('#dmList');
-    if (list) list.innerHTML = '<div id="sysRefusals"><div class="dm-empty">' + T('بنجيب السجل…', 'Loading the log…') + '</div></div><div id="sysTalk"></div><div id="sysAscii"></div>';
+    /* one feed, not three: everything the chat holds - his lines, the site's
+       cards, the refused messages and the pictures that became characters -
+       is painted into this one list, in the order it happened */
+    if (list) list.innerHTML = '<div id="sysTalk"></div>';
     var composer = $('#dmComposer');
     if (composer) composer.hidden = true;
     var sysc = $('#sysComposer');
@@ -5653,36 +5656,22 @@
     var history = state.backend.systemLog ? state.backend.systemLog(200) : Promise.resolve([]);
     Promise.resolve(history).then(function (rows) {
       if (!state.system) return;
-      SYS.log = (rows || []).map(function (n) { return { html: sysNodeHtml(n), node: n }; });
+      SYS.log = (rows || []).map(function (n) { return { html: sysNodeHtml(n), node: n, at: Number(n && n.at) || 0 }; });
       SYS.screen = -1;
       sysPaint();
       sysStart();
     }).catch(function () { sysStart(); });
     state.backend.listRefusalLog(100).then(function (rows) {
-      if (!state.system || !list) return;
-      var host = document.getElementById('sysRefusals');
-      if (!host) return;
-      var sorted = (rows || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
-      host.innerHTML = sorted.length
-        ? sorted.map(systemCardHtml).join('')
-        : '<div class="dm-empty">' + T('مفيش رسايل اترفضت لحد دلوقتي.', 'Nothing has been refused yet.') + '</div>';
-      host.querySelectorAll('[data-sys]').forEach(function (card) {
-        card.addEventListener('click', function () { jumpToRefusal(card); });
-        card.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); jumpToRefusal(card); } });
-      });
-      var scroller = $('#dmMessages');
-      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      if (!state.system) return;
+      SYS.refu = (rows || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      sysPaint();
     }).catch(function () {});
     /* every picture anybody turned into characters, oldest first, at the
        bottom of the feed where a new message lands */
     state.backend.listAsciiLog(60).then(function (rows) {
       if (!state.system) return;
-      var host = document.getElementById('sysAscii');
-      if (!host) return;
-      var sorted = (rows || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
-      host.innerHTML = sorted.map(asciiLogCardHtml).join('');
-      var scroller = $('#dmMessages');
-      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      SYS.ascii = (rows || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      sysPaint();
     }).catch(function () {});
   }
 
@@ -5764,6 +5753,8 @@
    */
   var SYS = {
     log: [],          /* bubbles, cards and the open screen, in order */
+    refu: [],         /* the refused-message rows, as the log keeps them */
+    ascii: [],        /* the pictures that became characters */
     screen: -1,       /* where the open screen sits in the log */
     reopen: null,     /* what the open screen leaves behind when it closes */
     plans: null,      /* settings/plans, as the commands read it */
@@ -5816,6 +5807,20 @@
 
   function sysBox() { return document.getElementById('sysTalk'); }
 
+  /* The three lists were painted one after another, so the site's cards, the
+     refused messages and the character pictures always landed below whatever
+     he had typed since - a message written after a card appeared above it.
+     They are one list now, and the clock that orders it is the time each row
+     was written with, so a line written after a card lands under it. */
+  function sysTimelineHtml() {
+    var rows = [];
+    (SYS.log || []).forEach(function (n) { rows.push({ at: Number(n.at) || 0, html: n.html }); });
+    (SYS.refu || []).forEach(function (r) { rows.push({ at: Number(r.at) || 0, html: systemCardHtml(r) }); });
+    (SYS.ascii || []).forEach(function (r) { rows.push({ at: Number(r.at) || 0, html: asciiLogCardHtml(r) }); });
+    rows.sort(function (a, b) { return a.at - b.at; });
+    return rows.map(function (r) { return r.html; }).join('');
+  }
+
   function sysPaint() {
     var box = sysBox();
     if (!box) return;
@@ -5823,14 +5828,17 @@
     /* a screen that is already open and is being redrawn keeps the reader's
        place; anything else lands at the bottom, the way a new message does */
     var keep = (SYS.keepScroll && scroller) ? scroller.scrollTop : -1;
-    box.innerHTML = SYS.log.map(function (n) { return n.html; }).join('');
+    box.innerHTML = sysTimelineHtml();
     if (scroller) scroller.scrollTop = keep >= 0 ? keep : scroller.scrollHeight;
   }
 
-  function sysMeHtml(text) {
+  /* his own line: his, on his side, at the minute he wrote it. The account's
+     display name is the site's own name, so printing it over his words made
+     his line read as something the site said - and a redraw from the log put
+     the current clock on every line he had ever written. */
+  function sysMeHtml(text, at) {
     return '<article class="msg mine sys-me"><div class="msg-body">' +
-      '<div class="msg-head"><span class="name">' + esc(state.me ? state.me.name : '') + '</span>' +
-      '<time>' + esc(formatTime(Date.now())) + '</time></div>' +
+      '<div class="msg-head"><time>' + esc(formatTime(at || Date.now())) + '</time></div>' +
       '<div class="bubble"><div class="msg-text" dir="auto">' + highlightMentions(text) + '</div></div>' +
       '</div></article>';
   }
@@ -5897,7 +5905,9 @@
   function sysPush(html) {
     var node = SYS_LAST;
     SYS_LAST = null;
-    SYS.log.push({ html: html, node: node });
+    var at = (node && Number(node.at)) || Date.now();
+    if (node) node.at = at;
+    SYS.log.push({ html: html, node: node, at: at });
     if (node) sysSaveNode(node);
     sysPaint();
   }
@@ -5910,7 +5920,7 @@
   /* the same node, drawn again: this is the whole point of storing data */
   function sysNodeHtml(node) {
     if (!node) return '';
-    if (node.role === 'owner') return sysMeHtml(node.text || '');
+    if (node.role === 'owner') return sysMeHtml(node.text || '', node.at);
     if (node.kind === 'bubble') return sysSayHtml(node.text || '');
     var c = node.card || {};
     var body = '';
@@ -5931,7 +5941,7 @@
     var wasOpen = SYS.screen >= 0;
     if (SYS.screen >= 0) { SYS.log.splice(SYS.screen, 1); SYS.screen = -1; }
     SYS.reopen = reopen || null;
-    SYS.log.push({ html: html, node: null });
+    SYS.log.push({ html: html, node: null, at: Date.now() });
     SYS.screen = SYS.log.length - 1;
     SYS.keepScroll = wasOpen;
     sysPaint();
@@ -7545,6 +7555,10 @@
   /* ---- what the buttons do ---- */
 
   function sysClick(ev) {
+    /* a refused message opens where it happened; the cards are redrawn with
+       the feed, so the tap is caught here instead of on each card */
+    var refusal = ev.target && ev.target.closest ? ev.target.closest('[data-sys]') : null;
+    if (refusal) { ev.preventDefault(); jumpToRefusal(refusal); return; }
     var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sys-act]') : null;
     if (!btn) return;
     var act = btn.getAttribute('data-sys-act') || '';
@@ -7696,6 +7710,13 @@
     if (list && !list.__nkWiredSys) {
       list.__nkWiredSys = 1;
       list.addEventListener('click', sysClick);
+      list.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        var card = ev.target && ev.target.closest ? ev.target.closest('[data-sys]') : null;
+        if (!card) return;
+        ev.preventDefault();
+        jumpToRefusal(card);
+      });
     }
     var form = $('#sysComposer');
     var input = $('#sysInput');
@@ -7743,6 +7764,8 @@
     SYS.burnUnsub = null;
     SYS.seen = {};
     SYS.log = [];
+    SYS.refu = [];
+    SYS.ascii = [];
     SYS.screen = -1;
     SYS.plans = null;
     SYS.admin = null;
@@ -15169,7 +15192,7 @@
     say: function (text) { sysPush(sysSay(text)); },
     card: function (o) { sysPush(sysCard(o)); },
     pushRaw: function (html) {
-      SYS.log.push({ html: html, node: null });
+      SYS.log.push({ html: html, node: null, at: Date.now() });
       sysPaint();
       return SYS.log.length - 1;
     },
@@ -15232,17 +15255,44 @@
         return b.addAlbumItem(albumId, row);
       });
     },
+    /* the private list keeps the other person's name and uid under
+       otherName/otherUid, not name: read as name it came back empty, so a
+       clear aimed at a person could not find them and fell through to
+       whatever conversation happened to be the only one. */
     threads: function () {
       return (state.threads || []).map(function (t) {
-        return { id: t.id, name: t.name || t.title || '' };
+        return { id: t.id, name: t.otherName || t.name || t.title || '', uid: t.otherUid || '' };
       });
     },
-    clearSystemChat: function () {
+    /* the conversation he is sitting in: a private chat left open behind the
+       System chat, a room, or the System chat itself. A clear he asks for in
+       plain words means the one on screen unless he names another. */
+    place: function () {
+      if (state.dm && state.dm.open && state.dm.convId) {
+        return { where: 'dm', name: state.dm.name || '', convId: state.dm.convId, uid: state.dm.uid || '' };
+      }
+      if (state.room && state.room.open && state.room.id) {
+        return { where: 'room', name: (state.room.data && state.room.data.name) || '', roomId: state.room.id };
+      }
+      return { where: 'system', name: 'System', convId: '' };
+    },
+    /* no count: the whole log. A count: the newest that many rows, and only
+       those leave the feed - so "delete the last five" takes five. The number
+       that comes back is what the store says is gone, not what was attempted;
+       -1 means it could not be confirmed. */
+    clearSystemChat: function (count) {
       var b = state.backend;
       if (!b || !b.clearSystemLog) return Promise.reject(new Error('Not ready.'));
-      return b.clearSystemLog().then(function (n) {
-        SYS.log = [];
-        SYS.screen = -1;
+      var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
+      return b.clearSystemLog(many).then(function (n) {
+        if (many) {
+          var drop = Math.min(Number(n) > 0 ? Number(n) : many, SYS.log.length);
+          if (drop > 0) SYS.log.splice(SYS.log.length - drop, drop);
+          if (SYS.screen >= SYS.log.length) { SYS.screen = -1; SYS.reopen = null; }
+        } else {
+          SYS.log = [];
+          SYS.screen = -1;
+        }
         sysPaint();
         return n;
       });

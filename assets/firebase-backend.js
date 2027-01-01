@@ -560,15 +560,25 @@
   };
 
   /* clearing the System chat: the rows are the chat, so removing them is the
-     whole job. Owner only, and the rules say so on every delete. */
-  FirebaseBackend.prototype.clearSystemLog = function () {
+     whole job. Owner only, and the rules say so on every delete.
+     A count clears only the newest that many rows - "delete the last five"
+     has to leave the rest alone - and the number that comes back is read from
+     the store after the deletes, so a claim that they are gone is a fact and
+     not an attempt. -1 means the read-back could not confirm it. */
+  FirebaseBackend.prototype.clearSystemLog = function (count) {
     var fs = this._fs;
     if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
     if (!this.session || !this.isOwnerName(this.session.name)) return Promise.reject(new Error('Not the owner.'));
-    return fs.getDocs(fs.query(fs.collection(this.db, 'systemChat'), fs.limit(300))).then(function (snap) {
+    var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
+    var q = many
+      ? fs.query(fs.collection(this.db, 'systemChat'), fs.orderBy('at', 'desc'), fs.limit(many))
+      : fs.query(fs.collection(this.db, 'systemChat'), fs.limit(300));
+    return fs.getDocs(q).then(function (snap) {
       var jobs = [], n = 0;
       snap.forEach(function (d) { n += 1; jobs.push(fs.deleteDoc(d.ref).catch(function () {})); });
-      return Promise.all(jobs).then(function () { return n; });
+      return Promise.all(jobs).then(function () {
+        return fs.getDocs(q).then(function (left) { return n - left.size; }, function () { return -1; });
+      });
     });
   };
 
