@@ -29,7 +29,14 @@
      bubble draws a cell about ten pixels across, which is the size that read
      well on WhatsApp at 40. */
   var FIXED_COLS = 46;
-  var COLS = { fixed: FIXED_COLS };
+  /* The clipboard gets a different drawing, not the same one cut down.
+     Telegram shows a code block in a monospace face at its own fixed size, so
+     a picture wider than its line wraps onto a second line and the face comes
+     apart in the middle. This is the width that arrives whole there, and it is
+     re-rendered from the original picture, so it is the same face drawn
+     smaller - never the wide one cropped. One width, no picker. */
+  var COPY_COLS = 38;
+  var COLS = { fixed: FIXED_COLS, copy: COPY_COLS };
   var MAX_COLS = 160;
 
   /* ---- the arithmetic ---------------------------------------------------- */
@@ -424,13 +431,27 @@
     var copy = document.getElementById('asciiCopy');
     if (copy) copy.addEventListener('click', function () {
       if (!state.art) return;
-      var text = state.art.text;
-      var done = function () { copy.textContent = T('Copied', 'اتنسخت'); setTimeout(function () {
+      var done = function (cols) {
+        copy.textContent = T('Copied · ' + cols + ' wide', 'اتنسخت · ' + cols + ' عرض');
+        setTimeout(function () { copy.textContent = T('Copy', 'انسخ'); }, 1800);
+      };
+      var put = function (text, cols) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { done(cols); }, function () { selectOut(); });
+        } else selectOut();
+      };
+      /* the clipboard copy is drawn again at the width Telegram shows whole,
+         from the same original picture: the wide drawing on the screen is
+         untouched, and this is not that drawing with its edges cut off */
+      if (!state.file || COPY_COLS >= state.cols) { put(state.art.text, state.cols); return; }
+      var mark = T('Drawing it for Telegram…', 'برسمها لتليجرام…');
+      copy.textContent = mark;
+      render(state.file, { cols: COPY_COLS, invert: state.invert }).then(function (art) {
+        put(art.text, COPY_COLS);
+      }, function () {
         copy.textContent = T('Copy', 'انسخ');
-      }, 1600); };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done, function () { selectOut(); });
-      } else selectOut();
+        put(state.art.text, state.cols);
+      });
       function selectOut() {
         var out = document.getElementById('asciiOut');
         if (!out) return;

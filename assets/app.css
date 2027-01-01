@@ -744,3 +744,8 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
    where. The link opens the full picture in its own tab. */
 .ascii-card .ai-img{max-width:260px;max-height:340px;object-fit:contain;background:#0b0b0d}
 .ascii-shot{display:block;margin:4px 0;line-height:0}
+
+/* a picture made of characters is not prose: it takes the width of the chat
+   instead of the narrow column a sentence sits in, so its cells are as big as
+   the screen allows. Nothing else about the bubble changes. */
+.msg:has(pre.nk-code) .bubble{max-width:96%}

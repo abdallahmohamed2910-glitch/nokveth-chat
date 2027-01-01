@@ -2995,7 +2995,7 @@
       if (!room) return;
       /* a monospace cell is about six tenths of the font size across */
       var size = (room - 18) / (cols * 0.6);
-      if (size > 10.5) size = 10.5;
+      if (size > 12.5) size = 12.5;
       if (size < 3.6) size = 3.6;
       pre.style.fontSize = size.toFixed(2) + 'px';
     });
