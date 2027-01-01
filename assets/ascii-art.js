@@ -22,11 +22,13 @@
      characters covers two of its own widths vertically - that is the 0.5. */
   var RAMP = ' .:-=+*#%@';
   var CELL = 0.5;
-  /* one width for everything. 110 columns is the widest that still holds a
-     face together and still fits a message with room to spare - 140 was more
-     detail in theory and a smaller face on the screen in practice, and the
-     picking was one more decision between him and the picture. */
-  var FIXED_COLS = 110;
+  /* one width for everything, and it is the phone that decides it. A private
+     chat's bubble on a phone is about 250 pixels wide, so 110 columns puts
+     every character at seven pixels - detail that exists and cannot be seen,
+     which is exactly what he said when he tried it. At 46 columns the same
+     bubble draws a cell about ten pixels across, which is the size that read
+     well on WhatsApp at 40. */
+  var FIXED_COLS = 46;
   var COLS = { fixed: FIXED_COLS };
   var MAX_COLS = 160;
 
@@ -101,7 +103,7 @@
          cheeks around them, which is what made the faces the worst part of the
          picture. Unsharp keeps the calm of the blur and gives the edges their
          contrast back, so a character changes where the picture changes. */
-      var gain = opts.detail == null ? 1.9 : opts.detail;
+      var gain = opts.detail == null ? 1.35 : opts.detail;
       for (y = 0; y < cols * rows; y++) {
         luma[y] = soft[y] + (luma[y] - soft[y]) * gain;
         if (luma[y] < 0) luma[y] = 0;
