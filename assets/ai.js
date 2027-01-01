@@ -189,10 +189,13 @@
       b.counts ? safe(function () { return b.counts(); }, null) : Promise.resolve(null),
       b.announcements ? safe(function () { return b.announcements(); }, []) : Promise.resolve([]),
       b.scheduled ? safe(function () { return b.scheduled(); }, []) : Promise.resolve([]),
-      b.plansInfo ? safe(function () { return b.plansInfo(); }, null) : Promise.resolve(null)
+      b.plansInfo ? safe(function () { return b.plansInfo(); }, null) : Promise.resolve(null),
+      /* the albums travel with every answer: a count is a fact he can read,
+         and asking him to open the screen to see it is the thing he hates */
+      b.albums ? safe(function () { return b.albums(); }, []) : Promise.resolve([])
     ];
     return Promise.all(jobs).then(function (v) {
-      var snap = { counts: v[0], announcements: v[1] || [], scheduled: v[2] || [], plans: v[3] };
+      var snap = { counts: v[0], announcements: v[1] || [], scheduled: v[2] || [], plans: v[3], albums: v[4] || [] };
       try { snap.now = b.nowInfo ? b.nowInfo() : null; } catch (e) { snap.now = null; }
       try { snap.rooms = b.roomsInfo ? b.roomsInfo() : []; } catch (e) { snap.rooms = []; }
       try { snap.online = b.onlineNames ? b.onlineNames() : []; } catch (e) { snap.online = []; }
@@ -225,6 +228,14 @@
         ' · Pro ' + (p.pro === '' || p.pro == null ? 'no price' : p.pro) +
         ' · Max ' + (p.max === '' || p.max == null ? 'no price' : p.max) + ' ' + (p.per || '') +
         ' · ' + (s.plans.rows || []).length + ' features in the table');
+    }
+    if (s.albums && s.albums.length) {
+      lines.push('albums: ' + s.albums.map(function (a) {
+        return '«' + a.name + '» ' + (a.count == null ? '?' : a.count) + ' songs' +
+          (a.titles && a.titles.length ? ' (' + a.titles.slice(0, 4).join(' · ') + ')' : '');
+      }).join(' | ') + ' — a song count is answered from this line, never by sending him to a screen');
+    } else if (s.albums) {
+      lines.push('albums: none on the site yet');
     }
     if (s.announcements && s.announcements.length) {
       lines.push('announcements (' + s.announcements.length + '), newest: ' +
