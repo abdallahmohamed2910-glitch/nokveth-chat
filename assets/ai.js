@@ -1728,10 +1728,18 @@
         }
         var list = (b.threads ? b.threads() : []) || [];
         var fold = function (x) { return b.fold ? b.fold(String(x || '')).s : String(x || '').toLowerCase(); };
-        var hits = list.filter(function (t) { return t.name && fold(t.name) === fold(which); });
+        var want = fold(which);
+        var hits = list.filter(function (t) { return t.name && fold(t.name) === want; });
         if (hits.length !== 1) {
-          say(T('قوللي شات مين بالظبط، أو قوللي «امسح شات السيستم».',
-            'Tell me whose conversation exactly, or say «امسح شات السيستم».'));
+          /* he said the name inside a sentence, or in another script: accept a
+             name that sits inside what he wrote, or the only conversation he
+             has, instead of asking him to say it again */
+          hits = list.filter(function (t) { return t.name && want && (want.indexOf(fold(t.name)) >= 0 || fold(t.name).indexOf(want) >= 0); });
+        }
+        if (hits.length !== 1 && list.length === 1) hits = list.slice();
+        if (hits.length !== 1) {
+          say(T('قوللي شات مين بالظبط: ' + (list.map(function (t) { return t.name; }).join('، ') || 'مفيش محادثات') + ' — أو «امسح شات السيستم».',
+            'Which conversation exactly: ' + (list.map(function (t) { return t.name; }).join(', ') || 'none') + ' — or «clear the System chat».'));
           return false;
         }
         var t = hits[0];
@@ -1784,6 +1792,54 @@
     return { kind: shown ? 'confirm' : 'nothing', result: null };
   }
 
+  /* Clearing a conversation is decided here, not by the model: he says it in
+     one sentence, in his own words, and the answer used to be a question about
+     which chat he meant while he was telling us exactly that. The target is
+     found in his own sentence - the System chat by name, or the person he
+     names - and the conversation is cleared at once, with one line after. */
+  function localClear(text) {
+    var t = String(text || '');
+    if (!t) return false;
+    var saysClear = /(امسح|إمسح|امسحي|مسح|فرّغ|فرغ|فضّي|شيل|حذف|احذف)/.test(t);
+    var saysThing = /(شات|رسايل|رسائل|محادث|كلام|دردش|هستوري)/.test(t);
+    var enClear = /(clear|delete|wipe|remove|empty|erase)/i.test(t);
+    var enThing = /(chat|messages|conversation|thread|history)/i.test(t);
+    if (!((saysClear && saysThing) || (enClear && enThing))) return false;
+    var b = bridge();
+    if (!b) return false;
+    var fold = function (x) { return b.fold ? b.fold(String(x || '')).s : String(x || '').toLowerCase(); };
+    var flat = fold(t);
+
+    var wantsSystem = /system|سيستم|شات النظام/.test(flat);
+    if (wantsSystem && b.clearSystemChat) {
+      Promise.resolve(b.clearSystemChat()).then(function () {
+        say(T('امسحت شات السيستم كله.', 'The System chat is cleared.'));
+      }).catch(function () { say(T('مقدرتش أمسحه دلوقتي.', 'I could not clear it just now.')); });
+      return true;
+    }
+
+    var list = (b.threads ? b.threads() : []) || [];
+    var hit = null;
+    list.forEach(function (th) {
+      if (!th || !th.name) return;
+      var n = fold(th.name);
+      if (n && flat.indexOf(n) >= 0) hit = th;
+    });
+    if (!hit && list.length === 1) hit = list[0];
+    if (!hit) {
+      if (!list.length) { say(T('مفيش محادثات خاصة عندك أمسحها.', 'You have no private conversations to clear.')); return true; }
+      say(T('أنهي محادثة؟ ' + list.map(function (x) { return x.name; }).join('، ') + '.',
+        'Which conversation? ' + list.map(function (x) { return x.name; }).join(', ') + '.'));
+      return true;
+    }
+    if (!b.clearThread) return false;
+    var who = hit.name;
+    Promise.resolve(b.clearThread(hit.id)).then(function () {
+      say(T('امسحت المحادثة اللي بينك وبين ' + who + '.', 'The conversation with ' + who + ' is cleared.'));
+    }).catch(function () { say(T('مقدرتش أمسحها دلوقتي.', 'I could not clear it just now.')); });
+    return true;
+  }
+
   /* ---------------- one turn ---------------- */
 
   function ask(raw) {
@@ -1800,6 +1856,8 @@
     AI.pending = null;
     clearChip();
     if (!text && !image) return;
+    /* a clear he asked for in plain words is done here, before any model sees it */
+    if (!image && localClear(text)) { AI.busy = false; return; }
 
     /* the picture stays in the log as a small copy, so a reload still shows
        what was sent; the model gets the larger one below */
