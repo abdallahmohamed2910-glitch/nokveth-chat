@@ -748,7 +748,7 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
 /* a picture made of characters is not prose: it takes the width of the chat
    instead of the narrow column a sentence sits in, so its cells are as big as
    the screen allows. Nothing else about the bubble changes. */
-.msg:has(pre.nk-code) .bubble{max-width:96%}
+.msg:has(pre.nk-code) .bubble{max-width:100%}
 /* the message body is what narrows a bubble to 86%: a picture made of
    characters takes the whole row, so its cells are as big as the phone allows */
-.msg:has(pre.nk-code) .msg-body{max-width:100%}
+.msg:has(pre.nk-code) .msg-body{max-width:100%;flex:1 1 auto;min-width:0}

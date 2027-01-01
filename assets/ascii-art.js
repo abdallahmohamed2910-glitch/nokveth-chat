@@ -32,10 +32,12 @@
   /* The clipboard gets a different drawing, not the same one cut down.
      Telegram shows a code block in a monospace face at its own fixed size, so
      a picture wider than its line wraps onto a second line and the face comes
-     apart in the middle. This is the width that arrives whole there, and it is
-     re-rendered from the original picture, so it is the same face drawn
-     smaller - never the wide one cropped. One width, no picker. */
-  var COPY_COLS = 38;
+     apart in the middle. This is the width that arrives whole there, measured
+     on his own phone: fenced boxes at 36 and 40 showed whole, 44 still showed
+     its closing border, 48 wrapped. It is re-rendered from the original
+     picture, so it is the same face drawn smaller - never the wide one
+     cropped. One width, no picker. */
+  var COPY_COLS = 44;
   var COLS = { fixed: FIXED_COLS, copy: COPY_COLS };
   var MAX_COLS = 160;
 
