@@ -2880,7 +2880,7 @@
        is nothing but its spacing: in the ordinary bubble font the columns walk
        apart and it stops being a picture. It goes first, so the inline code
        rule below cannot eat a fence and leave half a block behind. */
-    html = html.replace(/```[ \t]*\n([\s\S]{1,8000}?)```/g, function (m, body) {
+    html = html.replace(/```[ \t]*\n([\s\S]{1,19000}?)```/g, function (m, body) {
       return '<pre class="nk-code">' + body.replace(/\n$/, '') + '</pre>';
     });
     html = html.replace(/`([^`\n]{1,200})`/g, function (m, code) { return '<code>' + code + '</code>'; });
@@ -2969,6 +2969,20 @@
      is the whole shape gone. The face is therefore sized to the room the bubble
      actually has, per bubble, instead of one font size picked for the widest
      phone and left tiny everywhere else. */
+  /* a turned phone, or a window dragged narrower, is a different amount of
+     room and the face was sized for the old one. One refit after the resize
+     settles, over everything on the page, so a picture is never left cut off by
+     a rotation. */
+  var fitTimer = 0;
+  function refitSoon() {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(function () { fitCode(document); }, 180);
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('resize', refitSoon);
+    window.addEventListener('orientationchange', refitSoon);
+  }
+
   function fitCode(root) {
     if (!root || !root.querySelectorAll) return;
     Array.prototype.forEach.call(root.querySelectorAll('pre.nk-code'), function (pre) {
@@ -13089,10 +13103,10 @@
           return;
         }
         if (kind === 'ascii') {
-          /* a picture that becomes characters: the same door as the poll, one
-             row down in the paperclip's menu, and it opens the same dialog
-             from every composer that has one */
-          if (window.NokvethAscii) window.NokvethAscii.open('main');
+          /* a picture that becomes characters. This menu belongs to the public
+             room's composer and to nothing else, so that is the chat it sends
+             back to - named here, not guessed at send time. */
+          if (window.NokvethAscii) window.NokvethAscii.open('public');
           return;
         }
         if (kind === 'sticker') {

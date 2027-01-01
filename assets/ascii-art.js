@@ -216,6 +216,16 @@
         cols: cols, rows: rows, invert: opts.invert, ramp: opts.ramp
       });
       out.ms = ((global.performance && performance.now) ? performance.now() : Date.now()) - started;
+      /* a message holds 20000 characters. A tall picture at the widest setting
+         can run past that, and a message that is cut in the middle is not a
+         picture any more: the width comes down until the whole thing fits. */
+      while (out.text.length > 18000 && cols > 24) {
+        cols = Math.max(24, Math.round(cols * 0.85));
+        rows = Math.max(1, Math.round(cols * (h / w) * CELL));
+        data = canvasPixels(img, cols, rows);
+        if (!data) break;
+        out = pixelsToText(data.data, cols, rows, { cols: cols, rows: rows, invert: opts.invert, ramp: opts.ramp });
+      }
       out.width = w;
       out.height = h;
       if (img.close) { try { img.close(); } catch (e) {} }
@@ -266,11 +276,16 @@
       '<button type="button" class="ascii-size" id="asciiInvert">' + T('Invert', 'اعكس') + '</button>' +
       '</div>' +
       '<pre class="ascii-out" id="asciiOut" hidden></pre>' +
+      (state.place === 'system'
+        ? '<p class="ascii-hint">' + T('The System chat does not post into a room, so here it is copy or download only.',
+            'شات السيستم مش بيبعت في روم، فمن هنا انسخ أو نزّل بس.') + '</p>'
+        : '') +
       '<p class="ascii-stat" id="asciiStat" hidden></p>' +
       '<div class="ascii-acts" id="asciiActs" hidden>' +
       '<button type="button" class="btn ghost" id="asciiCopy">' + T('Copy', 'انسخ') + '</button>' +
       '<button type="button" class="btn ghost" id="asciiSave">' + T('Download .txt', 'نزّل txt') + '</button>' +
-      '<button type="button" class="btn primary" id="asciiSend">' + T('Send it here', 'ابعتها هنا') + '</button>' +
+      (state.place === 'system' ? '' :
+        '<button type="button" class="btn primary" id="asciiSend">' + T('Send it here', 'ابعتها هنا') + '</button>') +
       '</div>' +
       '</div></div></div>';
   }
@@ -355,16 +370,35 @@
      picture made of characters holds its shape in a chat bubble */
   function asMessage() { return '```\n' + (state.art ? state.art.text : '') + '\n```'; }
 
+  /* Which composer a picture goes back to is decided by where it was asked
+     for, and by nothing else. The public room's composer exists on every
+     screen - it is only hidden behind a private chat - so falling back to it
+     sent a picture typed in the System chat into the public room, where
+     everybody could read it. There is no fallback here: if the composer the
+     dialog was opened from is not the one on screen, nothing is sent. */
+  function targetFor(place) {
+    if (place === 'room') return { form: 'roomComposer', input: 'roomInput' };
+    if (place === 'dm') return { form: 'dmComposer', input: 'dmInput' };
+    if (place === 'public') return { form: 'composer', input: 'input' };
+    return null;
+  }
+
+  function visible(el) {
+    return !!(el && el.offsetParent !== null && !el.hidden);
+  }
+
   function send() {
     if (!state.art) return;
+    var pair = targetFor(state.place);
+    if (!pair) return;
+    var form = document.getElementById(pair.form);
+    var input = document.getElementById(pair.input);
+    if (!visible(form) || !visible(input)) {
+      toast(T('The chat this was opened from is not on screen any more. Open it again.',
+        'الشات اللي فتحت منه الأداة مش مفتوح دلوقتي. افتحه تاني وابعتها.'));
+      return;
+    }
     var text = asMessage();
-    var form = state.place === 'room' ? document.getElementById('roomComposer')
-      : state.place === 'dm' ? document.getElementById('dmComposer')
-      : document.getElementById('composer');
-    var input = state.place === 'room' ? document.getElementById('roomInput')
-      : state.place === 'dm' ? document.getElementById('dmInput')
-      : document.getElementById('input');
-    if (!form || !input) return;
     close();
     input.value = text;
     try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
@@ -435,7 +469,7 @@
   /* the two composers that have no paperclip menu of their own get their own
      door, wired here so app.js only has to carry the markup */
   function boot() {
-    var pairs = [['dmAscii', 'dm'], ['roomAscii', 'room'], ['sysAscii', 'main']];
+    var pairs = [['dmAscii', 'dm'], ['roomAscii', 'room'], ['sysAscii', 'system']];
     pairs.forEach(function (pair) {
       var btn = document.getElementById(pair[0]);
       if (!btn || btn.__nkAscii) return;
