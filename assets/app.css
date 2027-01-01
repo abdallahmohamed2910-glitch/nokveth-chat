@@ -749,3 +749,6 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
    instead of the narrow column a sentence sits in, so its cells are as big as
    the screen allows. Nothing else about the bubble changes. */
 .msg:has(pre.nk-code) .bubble{max-width:96%}
+/* the message body is what narrows a bubble to 86%: a picture made of
+   characters takes the whole row, so its cells are as big as the phone allows */
+.msg:has(pre.nk-code) .msg-body{max-width:100%}
