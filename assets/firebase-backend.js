@@ -573,11 +573,17 @@
     var q = many
       ? fs.query(fs.collection(this.db, 'systemChat'), fs.orderBy('at', 'desc'), fs.limit(many))
       : fs.query(fs.collection(this.db, 'systemChat'), fs.limit(300));
+    /* the count that comes back is the deletes that resolved, not a second
+       read of the same query: that read answers from the local cache and still
+       holds the rows that were just removed, so a delete that worked reported
+       zero and the chat said it could not clear anything. */
     return fs.getDocs(q).then(function (snap) {
-      var jobs = [], n = 0;
-      snap.forEach(function (d) { n += 1; jobs.push(fs.deleteDoc(d.ref).catch(function () {})); });
-      return Promise.all(jobs).then(function () {
-        return fs.getDocs(q).then(function (left) { return n - left.size; }, function () { return -1; });
+      var jobs = [];
+      snap.forEach(function (d) {
+        jobs.push(fs.deleteDoc(d.ref).then(function () { return 1; }, function () { return 0; }));
+      });
+      return Promise.all(jobs).then(function (marks) {
+        return marks.reduce(function (a, b) { return a + b; }, 0);
       });
     });
   };

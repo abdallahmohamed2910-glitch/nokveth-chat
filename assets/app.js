@@ -15291,7 +15291,9 @@
       var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
       return b.clearSystemLog(many).then(function (n) {
         if (many) {
-          var drop = Math.min(Number(n) > 0 ? Number(n) : many, SYS.log.length);
+          /* only the rows the store says are gone leave the feed: a delete
+             that failed must not empty the pane anyway */
+          var drop = Number(n) > 0 ? Math.min(Number(n), SYS.log.length) : 0;
           if (drop > 0) SYS.log.splice(SYS.log.length - drop, drop);
           if (SYS.screen >= SYS.log.length) { SYS.screen = -1; SYS.reopen = null; }
         } else {
