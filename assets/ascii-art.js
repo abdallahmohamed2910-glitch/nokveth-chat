@@ -83,43 +83,6 @@
       }
     }
 
-    /* one gentle pass over the cells before they become characters. A picture
-       with a flat background and a lot of line work - a drawing, a screenshot,
-       a photo with grain - turns into a wall of speckle without it, because
-       every cell disagrees with the one next to it. A 3x3 blur settles that and
-       keeps the edges: it is the difference between a picture you can read and
-       one that looks like noise. */
-    if (opts.smooth !== false && cols > 8 && rows > 8) {
-      var soft = new Float32Array(cols * rows);
-      var weights = [1, 2, 1, 2, 4, 2, 1, 2, 1];
-      for (y = 0; y < rows; y++) {
-        for (x = 0; x < cols; x++) {
-          var acc = 0, wsum = 0, wi = 0;
-          for (var dy = -1; dy <= 1; dy++) {
-            for (var dx = -1; dx <= 1; dx++) {
-              var yy = y + dy, xx = x + dx, wt = weights[wi++];
-              if (yy < 0 || yy >= rows || xx < 0 || xx >= cols) continue;
-              acc += luma[yy * cols + xx] * wt;
-              wsum += wt;
-            }
-          }
-          soft[y * cols + x] = wsum ? acc / wsum : luma[y * cols + x];
-        }
-      }
-      /* and the detail the blur took away is put back on top of it, scaled up.
-         A face is a handful of edges - the line of a jaw, the shadow under the
-         nose, the dark of an eye - and a plain average dissolves them into the
-         cheeks around them, which is what made the faces the worst part of the
-         picture. Unsharp keeps the calm of the blur and gives the edges their
-         contrast back, so a character changes where the picture changes. */
-      var gain = opts.detail == null ? 1.35 : opts.detail;
-      for (y = 0; y < cols * rows; y++) {
-        luma[y] = soft[y] + (luma[y] - soft[y]) * gain;
-        if (luma[y] < 0) luma[y] = 0;
-        if (luma[y] > 1) luma[y] = 1;
-      }
-    }
-
     /* auto levels. A dark picture has its detail packed into the bottom fifth
        of the range, and a straight ramp throws all of it at the same two
        characters - which is exactly the "it went dark and lost everything" he
@@ -127,15 +90,13 @@
        capped: on a picture that is nearly one shade - a dark screenshot, a
        black background - an unbounded stretch turns sensor noise into
        characters and the picture disappears inside it. */
-    var span = max - min;
-    var floor = 0.35;
-    var lo = min, hi = max;
-    if (span < floor) {
-      hi = Math.min(1, lo + floor);
-      lo = Math.max(0, hi - floor);
-    }
-    var range = hi - lo;
-    var flat = range < 0.04;
+    /* the plain pipeline: the cell average is the character. No blur, no
+       detail restoration, no stretch - a cell's brightness picks its place on
+       the ramp and that is the whole of it. It is the version he approved: the
+       characters read as shapes instead of a smeared wall. */
+    var lo = 0, hi = 1;
+    var range = 1;
+    var flat = false;
 
     /* equalisation, off by default - it is kept as an option, not as the way
        in, because on a drawing it made the picture noisier than the plain
