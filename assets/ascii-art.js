@@ -22,17 +22,12 @@
      characters covers two of its own widths vertically - that is the 0.5. */
   var RAMP = ' .:-=+*#%@';
   var CELL = 0.5;
-  var COLS = { whatsapp: 40, telegram: 70, wide: 110, max: 140 };
-  /* the width a device can actually show. A phone bubble is about a third of a
-     desktop one, so the same 110 columns would be a smear of dots there; the
-     dialog opens on the widest picture that still reads on the screen in front
-     of him, and he can pick any of the presets on top of that. */
-  function deviceCols() {
-    var w = (global.innerWidth || 1024);
-    if (w <= 520) return 60;
-    if (w <= 900) return 96;
-    return 110;
-  }
+  /* one width for everything. 110 columns is the widest that still holds a
+     face together and still fits a message with room to spare - 140 was more
+     detail in theory and a smaller face on the screen in practice, and the
+     picking was one more decision between him and the picture. */
+  var FIXED_COLS = 110;
+  var COLS = { fixed: FIXED_COLS };
   var MAX_COLS = 160;
 
   /* ---- the arithmetic ---------------------------------------------------- */
@@ -42,7 +37,7 @@
     opts = opts || {};
     var ramp = opts.ramp || RAMP;
     var levels = ramp.length;
-    var cols = Math.max(4, Math.min(MAX_COLS, Math.round(opts.cols || COLS.telegram)));
+    var cols = Math.max(4, Math.min(MAX_COLS, Math.round(opts.cols || FIXED_COLS)));
     var aspect = opts.cell == null ? CELL : opts.cell;
     /* a caller that already holds the cell grid - the page's canvas - says how
        many rows there are. Left to work it out again from h/w it would apply
@@ -100,7 +95,18 @@
           soft[y * cols + x] = wsum ? acc / wsum : luma[y * cols + x];
         }
       }
-      luma = soft;
+      /* and the detail the blur took away is put back on top of it, scaled up.
+         A face is a handful of edges - the line of a jaw, the shadow under the
+         nose, the dark of an eye - and a plain average dissolves them into the
+         cheeks around them, which is what made the faces the worst part of the
+         picture. Unsharp keeps the calm of the blur and gives the edges their
+         contrast back, so a character changes where the picture changes. */
+      var gain = opts.detail == null ? 1.9 : opts.detail;
+      for (y = 0; y < cols * rows; y++) {
+        luma[y] = soft[y] + (luma[y] - soft[y]) * gain;
+        if (luma[y] < 0) luma[y] = 0;
+        if (luma[y] > 1) luma[y] = 1;
+      }
     }
 
     /* auto levels. A dark picture has its detail packed into the bottom fifth
@@ -208,7 +214,7 @@
       var w = img.width || img.naturalWidth;
       var h = img.height || img.naturalHeight;
       if (!w || !h) throw new Error('image');
-      var cols = Math.max(4, Math.min(MAX_COLS, Math.round(opts.cols || COLS.telegram)));
+      var cols = Math.max(4, Math.min(MAX_COLS, Math.round(opts.cols || FIXED_COLS)));
       var rows = Math.max(1, Math.round(cols * (h / w) * CELL));
       var data = canvasPixels(img, cols, rows);
       if (!data) throw new Error('canvas');
@@ -243,7 +249,7 @@
 
   /* ---- the dialog -------------------------------------------------------- */
 
-  var state = { file: null, art: null, cols: COLS.telegram, invert: false, place: 'main', busy: false };
+  var state = { file: null, art: null, cols: FIXED_COLS, invert: false, place: 'main', busy: false };
 
   function allowed() {
     var gate = global.NOKVETH_PLAN_ALLOWS;
@@ -267,14 +273,7 @@
       '<p class="ascii-hint" id="asciiHint">' +
       T('Any picture. It turns into characters here, in the page - nothing is uploaded.',
         'أي صورة. بتتحول لحروف هنا في الصفحة، من غير ما تترفع لأي حاجة.') + '</p>' +
-      '<div class="ascii-tools" id="asciiTools" hidden>' +
-      '<span class="ascii-label">' + T('Width', 'العرض') + '</span>' +
-      '<button type="button" class="ascii-size" data-cols="40">' + T('40 · WhatsApp', '٤٠ · واتساب') + '</button>' +
-      '<button type="button" class="ascii-size" data-cols="70">' + T('70 · Telegram', '٧٠ · تيليجرام') + '</button>' +
-      '<button type="button" class="ascii-size" data-cols="110">' + T('110 · wide', '١١٠ · واسع') + '</button>' +
-      '<button type="button" class="ascii-size" data-cols="140">' + T('140 · most detail', '١٤٠ · أكبر تفاصيل') + '</button>' +
-      '<button type="button" class="ascii-size" id="asciiInvert">' + T('Invert', 'اعكس') + '</button>' +
-      '</div>' +
+
       '<pre class="ascii-out" id="asciiOut" hidden></pre>' +
       (state.place === 'system'
         ? '<p class="ascii-hint">' + T('The System chat does not post into a room, so here it is copy or download only.',
@@ -295,7 +294,7 @@
     var root = document.getElementById('modalRoot');
     if (!root) return;
     state.place = place || 'main';
-    state.cols = deviceCols();
+    state.cols = FIXED_COLS;
     state.invert = false;
     state.file = null;
     state.art = null;
@@ -316,13 +315,11 @@
   function paint() {
     var out = document.getElementById('asciiOut');
     var stat = document.getElementById('asciiStat');
-    var tools = document.getElementById('asciiTools');
     var acts = document.getElementById('asciiActs');
     var hint = document.getElementById('asciiHint');
     if (!out || !state.art) return;
     out.textContent = state.art.text;
     out.hidden = false;
-    if (tools) tools.hidden = false;
     if (acts) acts.hidden = false;
     if (hint) hint.hidden = true;
     if (stat) {
@@ -333,11 +330,6 @@
         state.art.cols + ' عرض، ' + state.art.rows + ' سطر، ' + state.art.text.length +
         ' حرف · اتعملت في ' + (state.art.ms / 1000).toFixed(2) + ' ثانية');
     }
-    Array.prototype.forEach.call(document.querySelectorAll('.ascii-size[data-cols]'), function (b) {
-      b.classList.toggle('on', Number(b.getAttribute('data-cols')) === state.cols);
-    });
-    var inv = document.getElementById('asciiInvert');
-    if (inv) inv.classList.toggle('on', state.invert);
   }
 
   function convert() {
@@ -421,14 +413,6 @@
       state.art = null;
       convert();
     });
-    Array.prototype.forEach.call(root.querySelectorAll('.ascii-size[data-cols]'), function (b) {
-      b.addEventListener('click', function () {
-        state.cols = Number(b.getAttribute('data-cols')) || COLS.telegram;
-        convert();
-      });
-    });
-    var inv = document.getElementById('asciiInvert');
-    if (inv) inv.addEventListener('click', function () { state.invert = !state.invert; convert(); });
     var copy = document.getElementById('asciiCopy');
     if (copy) copy.addEventListener('click', function () {
       if (!state.art) return;
