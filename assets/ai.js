@@ -420,7 +420,12 @@
   }
 
   function buildMessages(userText, imageDataUrl, extra) {
-    var msgs = [{ role: 'system', content: knowledge() + memoryBlock() + snapshotBlock() + foundBlock() + (extra || '') }];
+    /* The persona, the tone and the way a thread is kept now belong to the
+       API, so every surface gets the same one. This block is the site's own
+       facts and the live state; where the two speak about the same thing, the
+       API's rules win. */
+    var precedence = 'IF THE API GIVES ITS OWN PERSONA, TONE OR CONTINUITY RULES, THEY WIN over anything below about who you are, how you speak, or how you keep a thread. This block is the site: what it is, what it can do, and its live state.\n\n';
+    var msgs = [{ role: 'system', content: precedence + knowledge() + memoryBlock() + snapshotBlock() + foundBlock() + (extra || '') }];
     var turns = (AI.mem && AI.mem.turns && AI.mem.turns.length)
       ? AI.mem.turns.slice(-MAX_HIST)
       : loadHist().map(function (m) { return { role: m.role, text: m.content }; });
@@ -516,8 +521,16 @@
       }
       if (err && err.status) throw err;
       if (err && err.message && err.message.indexOf('fetch') < 0 && err.status !== 0 && err.aiShown) throw err;
-      throw new Error(T('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.',
-        'Could not reach the server. Check the connection and try again.'));
+      /* A failed fetch is not the same as a bad connection: the server can
+         answer with an error the browser is not allowed to read, and the
+         request dies as a network error. One quiet retry first, then say what
+         actually happened instead of blaming his internet. */
+      if (!opts.retry && !opts.netRetry) {
+        return new Promise(function (resolve) { setTimeout(resolve, 700); })
+          .then(function () { return callGateway(msgs, { model: opts.model, timeoutMs: cap, retry: opts.retry, netRetry: true }); });
+      }
+      throw new Error(T('السيرفر مش بيرد صح دلوقتي. جرّب تاني بعد لحظة.',
+        'The server is not answering properly right now. Try again in a moment.'));
     });
   }
 
