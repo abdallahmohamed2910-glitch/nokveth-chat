@@ -493,6 +493,11 @@
         var data = null;
         try { data = JSON.parse(body); } catch (e) { data = null; }
         if (!res.ok) {
+          /* a provider out of quota is a reason to ask a different one, not a
+             reason to tell him the chat is broken */
+          if (!opts.retry && (res.status === 402 || res.status === 429 || res.status >= 500)) {
+            return callGateway(msgs, { model: 'auto', timeoutMs: cap, retry: true, netRetry: opts.netRetry });
+          }
           var err = new Error(gatewayError(res.status, data, body));
           err.status = res.status;
           throw err;
@@ -568,7 +573,15 @@
       return T('الجيت واي مفيهوش مزوّد متظبط. افتح config.env وحط مفتاح واحد على الأقل.',
         'The gateway has no provider configured. Open config.env and paste at least one key.');
     }
-    return T('الجيت واي رفض الطلب (' + status + '). ' + m, 'The gateway refused the request (' + status + '). ' + m);
+    /* What a provider says about its own quota is for the log, not for him.
+       A 402 from a free provider is a busy gateway, not something he did. */
+    if (status === 402 || status >= 500 || status === 408 || status === 504) {
+      try { console.warn('[nokveth ai] gateway ' + status + ': ' + m); } catch (e) {}
+      return T('السيرفر مشغول دلوقتي. جرّب تاني بعد لحظة.',
+        'The server is busy right now. Try again in a moment.');
+    }
+    try { console.warn('[nokveth ai] gateway ' + status + ': ' + m); } catch (e) {}
+    return T('الطلب اترفض. جرّب تاني بعد لحظة.', 'The request was refused. Try again in a moment.');
   }
 
   /* ---------------- the reply ---------------- */
