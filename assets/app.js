@@ -15248,6 +15248,29 @@
       });
     },
     clearThread: function (convId) { return deleteConversation(convId); },
+    /* the chat he is actually in: a private conversation left open behind the
+       System chat, a room, or the public room. A clear he asks for in plain
+       words needs to know which conversation he means, and the sentence alone
+       often does not say. */
+    place: function () {
+      if (state.dm && state.dm.open && state.dm.convId) {
+        return { where: 'dm', name: state.dm.name || '', convId: state.dm.convId, uid: state.dm.uid || '' };
+      }
+      if (state.room && state.room.open && state.room.id) {
+        return { where: 'room', name: (state.room.data && state.room.data.name) || '', roomId: state.room.id, convId: '' };
+      }
+      return { where: 'system', name: 'System', convId: '' };
+    },
+    /* how many messages a conversation still holds, so a clear is reported as
+       what actually happened instead of what was attempted */
+    threadCount: function (convId) {
+      var be = state.backend;
+      var fs = be && be._fs;
+      var db = (be && be.db) || null;
+      if (!fs || !convId) return Promise.resolve(-1);
+      return fs.getDocs(fs.collection(db, 'conversations', convId, 'messages'))
+        .then(function (snap) { return snap.size; }).catch(function () { return -1; });
+    },
     openDM: function (uid, name) { openDM(uid, name); },
     openRoom: function (id) { openRoom(id); },
     announce: function (text) { sysAnnounce(text); },

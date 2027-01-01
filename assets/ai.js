@@ -1795,8 +1795,9 @@
   /* Clearing a conversation is decided here, not by the model: he says it in
      one sentence, in his own words, and the answer used to be a question about
      which chat he meant while he was telling us exactly that. The target is
-     found in his own sentence - the System chat by name, or the person he
-     names - and the conversation is cleared at once, with one line after. */
+     found in his own sentence, or in the chat he is sitting in, and the
+     conversation is cleared at once - with one line after that says what the
+     store actually holds now, never a claim before it is true. */
   function localClear(text) {
     var t = String(text || '');
     if (!t) return false;
@@ -1809,9 +1810,12 @@
     if (!b) return false;
     var fold = function (x) { return b.fold ? b.fold(String(x || '')).s : String(x || '').toLowerCase(); };
     var flat = fold(t);
+    var here = b.place ? b.place() : null;
 
-    var wantsSystem = /system|سيستم|شات النظام/.test(flat);
-    if (wantsSystem && b.clearSystemChat) {
+    var namesSystem = /system|سيستم|شات النظام/.test(flat);
+    var pointsHere = /(هنا|الشات ده|الشات دا|المحادثه دي|this chat|here)/.test(flat);
+    if (namesSystem || (pointsHere && (!here || here.where === 'system'))) {
+      if (!b.clearSystemChat) return false;
       Promise.resolve(b.clearSystemChat()).then(function () {
         say(T('امسحت شات السيستم كله.', 'The System chat is cleared.'));
       }).catch(function () { say(T('مقدرتش أمسحه دلوقتي.', 'I could not clear it just now.')); });
@@ -1825,17 +1829,30 @@
       var n = fold(th.name);
       if (n && flat.indexOf(n) >= 0) hit = th;
     });
+    /* he is inside the conversation he means: the person he is writing with is
+       the target, and the conversation's own id is the one on screen */
+    if (!hit && here && here.where === 'dm' && here.convId) hit = { id: here.convId, name: here.name || '' };
     if (!hit && list.length === 1) hit = list[0];
     if (!hit) {
-      if (!list.length) { say(T('مفيش محادثات خاصة عندك أمسحها.', 'You have no private conversations to clear.')); return true; }
+      if (!list.length) { say(T('مفيش محادثة خاصة مفتوحة عندك أمسحها.', 'No private conversation is open to clear.')); return true; }
       say(T('أنهي محادثة؟ ' + list.map(function (x) { return x.name; }).join('، ') + '.',
         'Which conversation? ' + list.map(function (x) { return x.name; }).join(', ') + '.'));
       return true;
     }
     if (!b.clearThread) return false;
-    var who = hit.name;
+    var who = hit.name || T('الشخص ده', 'them');
     Promise.resolve(b.clearThread(hit.id)).then(function () {
-      say(T('امسحت المحادثة اللي بينك وبين ' + who + '.', 'The conversation with ' + who + ' is cleared.'));
+      return b.threadCount ? b.threadCount(hit.id) : 0;
+    }).then(function (left) {
+      if (left === 0) {
+        say(T('امسحت المحادثة اللي بينك وبين ' + who + '.', 'The conversation with ' + who + ' is cleared.'));
+      } else if (left > 0) {
+        say(T('مسحت المحادثة مع ' + who + '، وفضل ' + left + ' رسالة مش مسموحلي أمسحها.',
+          'I cleared the conversation with ' + who + '; ' + left + ' message(s) are left that I am not allowed to remove.'));
+      } else {
+        say(T('طلبت مسح المحادثة مع ' + who + '، ومش قادر أتأكد إنها اتشالت.',
+          'I asked to clear the conversation with ' + who + ', and I cannot confirm it went.'));
+      }
     }).catch(function () { say(T('مقدرتش أمسحها دلوقتي.', 'I could not clear it just now.')); });
     return true;
   }
