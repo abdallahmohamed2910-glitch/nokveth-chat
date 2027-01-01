@@ -565,21 +565,31 @@
      has to leave the rest alone - and the number that comes back is read from
      the store after the deletes, so a claim that they are gone is a fact and
      not an attempt. -1 means the read-back could not confirm it. */
-  FirebaseBackend.prototype.clearSystemLog = function (count) {
+  FirebaseBackend.prototype.clearSystemLog = function (count, beforeAt) {
     var fs = this._fs;
     if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
     if (!this.session || !this.isOwnerName(this.session.name)) return Promise.reject(new Error('Not the owner.'));
     var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
+    /* beforeAt is the moment his own command was written: a counted clear
+       takes the rows before it, so the line he typed stays where he can see
+       it and the five he asked for are the five above it */
+    var cut = many ? (Number(beforeAt) || 0) : 0;
     var q = many
-      ? fs.query(fs.collection(this.db, 'systemChat'), fs.orderBy('at', 'desc'), fs.limit(many))
+      ? fs.query(fs.collection(this.db, 'systemChat'), fs.orderBy('at', 'desc'), fs.limit(many + 4))
       : fs.query(fs.collection(this.db, 'systemChat'), fs.limit(300));
     /* the count that comes back is the deletes that resolved, not a second
        read of the same query: that read answers from the local cache and still
        holds the rows that were just removed, so a delete that worked reported
        zero and the chat said it could not clear anything. */
     return fs.getDocs(q).then(function (snap) {
-      var jobs = [];
+      var jobs = [], taken = 0;
       snap.forEach(function (d) {
+        if (many && taken >= many) return;
+        if (cut) {
+          var v = d.data() || {};
+          if (Number(v.at) >= cut) return;
+        }
+        taken += 1;
         jobs.push(fs.deleteDoc(d.ref).then(function () { return 1; }, function () { return 0; }));
       });
       return Promise.all(jobs).then(function (marks) {

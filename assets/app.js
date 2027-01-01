@@ -5907,6 +5907,9 @@
     SYS_LAST = null;
     var at = (node && Number(node.at)) || Date.now();
     if (node) node.at = at;
+    /* the minute his own line was written: a counted clear leaves it alone and
+       takes the rows above it */
+    if (node && node.role === 'owner') SYS.ownerAt = at;
     SYS.log.push({ html: html, node: node, at: at });
     if (node) sysSaveNode(node);
     sysPaint();
@@ -15289,13 +15292,19 @@
       var b = state.backend;
       if (!b || !b.clearSystemLog) return Promise.reject(new Error('Not ready.'));
       var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
-      return b.clearSystemLog(many).then(function (n) {
+      var cut = many ? (Number(SYS.ownerAt) || 0) : 0;
+      return b.clearSystemLog(many, cut).then(function (n) {
         if (many) {
-          /* only the rows the store says are gone leave the feed: a delete
-             that failed must not empty the pane anyway */
+          /* only the rows the store says are gone leave the feed, and they are
+             the ones above his own line: his command keeps its place */
           var drop = Number(n) > 0 ? Math.min(Number(n), SYS.log.length) : 0;
-          if (drop > 0) SYS.log.splice(SYS.log.length - drop, drop);
-          if (SYS.screen >= SYS.log.length) { SYS.screen = -1; SYS.reopen = null; }
+          if (drop > 0) {
+            var end = SYS.log.length;
+            if (cut) { while (end > 0 && Number(SYS.log[end - 1].at) >= cut) end -= 1; }
+            var from = Math.max(0, end - drop);
+            SYS.log.splice(from, end - from);
+            if (SYS.screen >= SYS.log.length) { SYS.screen = -1; SYS.reopen = null; }
+          }
         } else {
           SYS.log = [];
           SYS.screen = -1;
