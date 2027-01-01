@@ -36,7 +36,9 @@
   var LS_HIST = 'nokv_ai_hist';
   var MAX_HIST = 14;          /* messages kept and replayed to the model */
   var MAX_TEXT = 2000;        /* one typed line, capped before it is sent */
-  var TIMEOUT_MS = 140000;    /* the gateway itself waits 120s on a provider */
+  var TIMEOUT_MS = 20000;    /* the gateway itself waits 120s on a provider, and one stalled
+                                provider must not hold the chat for that long: past
+                                twenty seconds the turn is retried once on auto */
   var IMG_MAX = 1024;         /* what the model is shown */
   var THUMB_MAX = 360;        /* what the log keeps, so a reload still shows it */
 
@@ -449,13 +451,15 @@
       'call add_song with that link — do not ask him for the link again.';
   }
 
-  function callGateway(msgs) {
+  function callGateway(msgs, opts) {
+    opts = opts || {};
     var proxy = proxyUrl();
+    var cap = opts.timeoutMs || TIMEOUT_MS;
     var ctrl = null;
     var timer = null;
     try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
-    if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, TIMEOUT_MS);
-    var turn = JSON.stringify({ model: modelName(), messages: msgs, stream: false, temperature: 0.4 });
+    if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, cap);
+    var turn = JSON.stringify({ model: opts.model || modelName(), messages: msgs, stream: false, temperature: 0.4 });
     var call = proxy
       ? idToken().then(function (t) {
           if (!t) throw new Error(T('لازم تكون داخل بحسابك عشان الشات يشتغل.', 'You have to be signed in for the chat to work.'));
@@ -503,8 +507,11 @@
     }).catch(function (err) {
       if (timer) clearTimeout(timer);
       if (err && err.name === 'AbortError') {
-        throw new Error(T('الجيت واي خد وقت أطول من ' + Math.round(TIMEOUT_MS / 1000) + ' ثانية. جرّب تاني.',
-          'The gateway took longer than ' + Math.round(TIMEOUT_MS / 1000) + ' seconds. Try again.'));
+        /* one stalled provider, one second chance: a different model answers
+           in about a second when the first is waiting on something */
+        if (!opts.retry) return callGateway(msgs, { model: 'auto', timeoutMs: 15000, retry: true });
+        throw new Error(T('الرد اتأخر أكتر من اللازم. جرّب تاني.',
+          'The answer took too long. Try again.'));
       }
       if (err && err.status) throw err;
       if (err && err.message && err.message.indexOf('fetch') < 0 && err.status !== 0 && err.aiShown) throw err;
