@@ -725,7 +725,7 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
    dialog that makes it. Both are monospace, both keep their spaces, and both
    are left to right even on an Arabic page - a character picture read right to
    left is a different picture. */
-.nk-code{direction:ltr;unicode-bidi:isolate;text-align:left;white-space:pre;overflow-x:auto;font-family:var(--mono);font-size:11px;line-height:1.05;letter-spacing:0;margin:6px 0;padding:10px 12px;border-radius:10px;background:rgba(127,127,127,.10);max-width:100%;-webkit-overflow-scrolling:touch}
+.nk-code{direction:ltr;unicode-bidi:isolate;text-align:left;white-space:pre;overflow-x:auto;font-family:var(--mono);font-size:9.6px;line-height:1.05;letter-spacing:0;margin:6px 0;padding:10px 12px;border-radius:10px;background:rgba(127,127,127,.10);max-width:100%;-webkit-overflow-scrolling:touch}
 .ascii-modal{width:min(760px,94vw);max-height:90vh}
 .ascii-modal .modal-body{display:flex;flex-direction:column;gap:10px;max-height:74vh;overflow:auto}
 .ascii-pick{width:100%;padding:14px}

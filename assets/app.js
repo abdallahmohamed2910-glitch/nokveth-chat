@@ -2964,6 +2964,29 @@
      attribute and break the bubble. */
   var OWN_EMOJI = /[\u{E000}-\u{F8FF}]/u;
   var OWN_EMOJI_SKIP = { CODE: 1, PRE: 1, TEXTAREA: 1, SCRIPT: 1, STYLE: 1 };
+  /* A block of characters is only a picture while it fits: one column more than
+     the bubble holds and the last characters of every line are cut off, which
+     is the whole shape gone. The face is therefore sized to the room the bubble
+     actually has, per bubble, instead of one font size picked for the widest
+     phone and left tiny everywhere else. */
+  function fitCode(root) {
+    if (!root || !root.querySelectorAll) return;
+    Array.prototype.forEach.call(root.querySelectorAll('pre.nk-code'), function (pre) {
+      var lines = String(pre.textContent || '').split('\n');
+      var cols = 0;
+      for (var i = 0; i < lines.length && i < 4; i++) cols = Math.max(cols, lines[i].length);
+      if (!cols) return;
+      var host = pre.parentElement;
+      var room = host ? host.clientWidth : 0;
+      if (!room) return;
+      /* a monospace cell is about six tenths of the font size across */
+      var size = (room - 18) / (cols * 0.6);
+      if (size > 10.5) size = 10.5;
+      if (size < 3.6) size = 3.6;
+      pre.style.fontSize = size.toFixed(2) + 'px';
+    });
+  }
+
   function ownEmojiNow(root) {
     if (!root || !root.querySelectorAll || !window.NOK_EMOJIFY) return 0;
     var done = 0;
@@ -7734,6 +7757,9 @@
       if (bubble.querySelector('.read-more')) continue;
       var text = bubble.querySelector('.msg-text');
       if (!text) continue;
+      /* a block of characters is a picture. Cutting it in half behind "read
+         more" leaves half a face on screen, so it is never clamped. */
+      if (text.querySelector && text.querySelector('pre.nk-code')) continue;
       var art = bubble.closest ? bubble.closest('.msg') : null;
       var id = art ? art.getAttribute('data-id') : '';
       var wasOpen = !!(id && openedLong[id]);
@@ -8041,6 +8067,7 @@
       var retryMessages = listEl.querySelector('#retryMessages');
       if (retryMessages) retryMessages.addEventListener('click', function () { retryFirstPage(); });
       ownEmojiNow(listEl);
+      fitCode(listEl);
       fillCardTitles(listEl);
       /* an invite carries the game's own address, so the message gets one
          button that opens that game instead of a code to copy by hand */
@@ -10186,6 +10213,7 @@
           : 'This private chat could not be read just now. That is not an empty chat. Close it and open it again.') + '</div>'
       : (dmIntro ? '' : '<div class="dm-empty">' + T('مفيش رسايل خاصة لسه. ابدأ الكلام.', 'No private messages yet. Say hello.') + '</div>')));
     ownEmojiNow(box);
+    fitCode(box);
     applyReadMore(box);
     if (scroller) {
       if (follow) { pinToBottom(scroller); hideDmJump(); }
@@ -14270,6 +14298,7 @@
             : 'This room could not be read just now. That does not mean it was deleted. Open it again.') + '</div>'
         : '<div class="dm-empty">' + (room && room.closed ? 'This room is closed.' : 'No messages here yet.') + '</div>');
     ownEmojiNow(box);
+    fitCode(box);
     fillCardTitles(box);
     /* a room draws a long message the same way the public room does: the words
        are all there, the bubble just does not grow past a block of them */

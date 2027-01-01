@@ -22,7 +22,17 @@
      characters covers two of its own widths vertically - that is the 0.5. */
   var RAMP = ' .:-=+*#%@';
   var CELL = 0.5;
-  var COLS = { whatsapp: 40, telegram: 70, big: 100 };
+  var COLS = { whatsapp: 40, telegram: 70, wide: 110, max: 140 };
+  /* the width a device can actually show. A phone bubble is about a third of a
+     desktop one, so the same 110 columns would be a smear of dots there; the
+     dialog opens on the widest picture that still reads on the screen in front
+     of him, and he can pick any of the presets on top of that. */
+  function deviceCols() {
+    var w = (global.innerWidth || 1024);
+    if (w <= 520) return 60;
+    if (w <= 900) return 96;
+    return 110;
+  }
   var MAX_COLS = 160;
 
   /* ---- the arithmetic ---------------------------------------------------- */
@@ -34,7 +44,11 @@
     var levels = ramp.length;
     var cols = Math.max(4, Math.min(MAX_COLS, Math.round(opts.cols || COLS.telegram)));
     var aspect = opts.cell == null ? CELL : opts.cell;
-    var rows = Math.max(1, Math.round(cols * (h / w) * aspect));
+    /* a caller that already holds the cell grid - the page's canvas - says how
+       many rows there are. Left to work it out again from h/w it would apply
+       the cell shape a second time and squash the picture by half. */
+    var rows = opts.rows ? Math.max(1, Math.round(opts.rows))
+      : Math.max(1, Math.round(cols * (h / w) * aspect));
     var luma = new Float32Array(cols * rows);
     var min = 1, max = 0, x, y, i;
 
@@ -63,6 +77,32 @@
       }
     }
 
+    /* one gentle pass over the cells before they become characters. A picture
+       with a flat background and a lot of line work - a drawing, a screenshot,
+       a photo with grain - turns into a wall of speckle without it, because
+       every cell disagrees with the one next to it. A 3x3 blur settles that and
+       keeps the edges: it is the difference between a picture you can read and
+       one that looks like noise. */
+    if (opts.smooth !== false && cols > 8 && rows > 8) {
+      var soft = new Float32Array(cols * rows);
+      var weights = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+      for (y = 0; y < rows; y++) {
+        for (x = 0; x < cols; x++) {
+          var acc = 0, wsum = 0, wi = 0;
+          for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+              var yy = y + dy, xx = x + dx, wt = weights[wi++];
+              if (yy < 0 || yy >= rows || xx < 0 || xx >= cols) continue;
+              acc += luma[yy * cols + xx] * wt;
+              wsum += wt;
+            }
+          }
+          soft[y * cols + x] = wsum ? acc / wsum : luma[y * cols + x];
+        }
+      }
+      luma = soft;
+    }
+
     /* auto levels. A dark picture has its detail packed into the bottom fifth
        of the range, and a straight ramp throws all of it at the same two
        characters - which is exactly the "it went dark and lost everything" he
@@ -79,12 +119,40 @@
     }
     var range = hi - lo;
     var flat = range < 0.04;
+
+    /* equalisation, off by default - it is kept as an option, not as the way
+       in, because on a drawing it made the picture noisier than the plain
+       stretch did. A drawing is mostly one flat background and
+       a few lines: a straight stretch spends nine of the ten characters on the
+       background and draws the faces with two. Spreading the cells evenly over
+       the ramp gives every character about the same amount of the picture, so
+       the detail that was squeezed into the middle comes back. It is the same
+       trick as auto levels, one step further. */
+    var curve = null;
+    if (opts.equalize === true && !flat) {
+      var bins = 64, hist = new Float32Array(bins), total = cols * rows, k, at;
+      for (k = 0; k < total; k++) {
+        var b = Math.floor(((luma[k] - lo) / range) * (bins - 1));
+        if (b < 0) b = 0;
+        if (b > bins - 1) b = bins - 1;
+        hist[b] += 1;
+      }
+      curve = new Float32Array(bins);
+      var run = 0;
+      for (k = 0; k < bins; k++) { run += hist[k]; curve[k] = run / total; }
+    }
     var invert = !!opts.invert;
     var out = [];
     for (y = 0; y < rows; y++) {
       var line = '';
       for (x = 0; x < cols; x++) {
         var t = flat ? 0 : (luma[y * cols + x] - lo) / range;
+        if (curve) {
+          var bi = Math.floor(t * (curve.length - 1));
+          if (bi < 0) bi = 0;
+          if (bi > curve.length - 1) bi = curve.length - 1;
+          t = curve[bi];
+        }
         if (invert) t = 1 - t;
         var idx = Math.round(t * (levels - 1));
         if (idx < 0) idx = 0;
@@ -145,7 +213,7 @@
       var data = canvasPixels(img, cols, rows);
       if (!data) throw new Error('canvas');
       var out = pixelsToText(data.data, cols, rows, {
-        cols: cols, invert: opts.invert, ramp: opts.ramp, cell: opts.cell
+        cols: cols, rows: rows, invert: opts.invert, ramp: opts.ramp
       });
       out.ms = ((global.performance && performance.now) ? performance.now() : Date.now()) - started;
       out.width = w;
@@ -193,7 +261,8 @@
       '<span class="ascii-label">' + T('Width', 'العرض') + '</span>' +
       '<button type="button" class="ascii-size" data-cols="40">' + T('40 · WhatsApp', '٤٠ · واتساب') + '</button>' +
       '<button type="button" class="ascii-size" data-cols="70">' + T('70 · Telegram', '٧٠ · تيليجرام') + '</button>' +
-      '<button type="button" class="ascii-size" data-cols="100">' + T('100 · big', '١٠٠ · كبير') + '</button>' +
+      '<button type="button" class="ascii-size" data-cols="110">' + T('110 · wide', '١١٠ · واسع') + '</button>' +
+      '<button type="button" class="ascii-size" data-cols="140">' + T('140 · most detail', '١٤٠ · أكبر تفاصيل') + '</button>' +
       '<button type="button" class="ascii-size" id="asciiInvert">' + T('Invert', 'اعكس') + '</button>' +
       '</div>' +
       '<pre class="ascii-out" id="asciiOut" hidden></pre>' +
@@ -211,6 +280,10 @@
     var root = document.getElementById('modalRoot');
     if (!root) return;
     state.place = place || 'main';
+    state.cols = deviceCols();
+    state.invert = false;
+    state.file = null;
+    state.art = null;
     root.innerHTML = shell();
     root.hidden = false;
     wire(root);
