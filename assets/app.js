@@ -15284,33 +15284,58 @@
       }
       return { where: 'system', name: 'System', convId: '' };
     },
-    /* no count: the whole log. A count: the newest that many rows, and only
-       those leave the feed - so "delete the last five" takes five. The number
-       that comes back is what the store says is gone, not what was attempted;
-       -1 means it could not be confirmed. */
+    /* no count: the whole log. A count: the newest that many rows before his
+       own command, named by the id the chat read, and the number that comes
+       back is measured by reading the log again - never the number of deletes
+       that merely resolved. The feed is then rebuilt from that read, so what
+       he sees is what the store holds. */
     clearSystemChat: function (count) {
       var b = state.backend;
       if (!b || !b.clearSystemLog) return Promise.reject(new Error('Not ready.'));
       var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
-      var cut = many ? (Number(SYS.ownerAt) || 0) : 0;
-      return b.clearSystemLog(many, cut).then(function (n) {
-        if (many) {
-          /* only the rows the store says are gone leave the feed, and they are
-             the ones above his own line: his command keeps its place */
-          var drop = Number(n) > 0 ? Math.min(Number(n), SYS.log.length) : 0;
-          if (drop > 0) {
-            var end = SYS.log.length;
-            if (cut) { while (end > 0 && Number(SYS.log[end - 1].at) >= cut) end -= 1; }
-            var from = Math.max(0, end - drop);
-            SYS.log.splice(from, end - from);
-            if (SYS.screen >= SYS.log.length) { SYS.screen = -1; SYS.reopen = null; }
-          }
-        } else {
+      var read = function () {
+        return b.systemLog ? Promise.resolve(b.systemLog(300)).catch(function () { return []; })
+          : Promise.resolve([]);
+      };
+      var rebuild = function (rows) {
+        SYS.log = (rows || []).map(function (n) { return { html: sysNodeHtml(n), node: n, at: Number(n && n.at) || 0 }; });
+        SYS.screen = -1;
+        SYS.reopen = null;
+        sysPaint();
+      };
+      if (!many) {
+        return b.clearSystemLog().then(function (n) {
           SYS.log = [];
           SYS.screen = -1;
-        }
-        sysPaint();
-        return n;
+          sysPaint();
+          return n;
+        });
+      }
+      var cut = Number(SYS.ownerAt) || 0;
+      var want = [];
+      var goneIn = function (rows) {
+        var left = {};
+        (rows || []).forEach(function (r) { left[r.id] = 1; });
+        return want.filter(function (r) { return !left[r.id]; }).length;
+      };
+      return read().then(function (rows) {
+        var older = (rows || []).filter(function (r) { return !cut || (Number(r.at) || 0) < cut; });
+        want = older.slice(Math.max(0, older.length - many));
+        if (!want.length) return 0;
+        if (b.deleteSystemNodes) return b.deleteSystemNodes(want.map(function (r) { return r.id; }));
+        return b.clearSystemLog(many, cut);
+      }).then(function () {
+        return read();
+      }).then(function (after) {
+        var gone = goneIn(after);
+        /* a read that comes back from the local cache still holds the rows that
+           were just removed; one more read a moment later is what tells the
+           truth, and the larger of the two is what gets said */
+        if (gone >= want.length) { rebuild(after); return gone; }
+        return new Promise(function (res) { setTimeout(res, 900); }).then(read).then(function (later) {
+          rebuild(later);
+          return Math.max(gone, goneIn(later));
+        });
       });
     },
     clearThread: function (convId) { return deleteConversation(convId); },

@@ -5299,12 +5299,29 @@
       return snap.docs.map(function (d) {
         var v = d.data() || {};
         return {
+          id: d.id,
           role: v.role === 'owner' ? 'owner' : 'site',
           kind: v.kind === 'card' ? 'card' : 'bubble',
           text: v.text || '', card: v.card || null, at: Number(v.at) || 0
         };
       }).reverse();
     }).catch(function () { return []; });
+  };
+
+  /* Deleting rows by the id the chat read, so what goes is what he saw: a
+     query answered from the cache can hold rows that are already gone, and a
+     delete of those resolves without removing anything, which is how a count
+     of five once removed two. Owner only, like every other write here. */
+  FirebaseBackend.prototype.deleteSystemNodes = function (ids) {
+    var fs = this._fs;
+    if (!fs || !this.db) return Promise.reject(new Error('Not ready.'));
+    if (!this.session || !this.isOwnerName(this.session.name)) return Promise.reject(new Error('Not the owner.'));
+    var list = (ids || []).filter(function (x) { return typeof x === 'string' && x; }).slice(0, 300);
+    if (!list.length) return Promise.resolve(0);
+    return Promise.all(list.map(function (id) {
+      return fs.deleteDoc(fs.doc(fs.db, 'systemChat', id))
+        .then(function () { return 1; }, function () { return 0; });
+    })).then(function (marks) { return marks.reduce(function (a, b) { return a + b; }, 0); });
   };
 
   /* A picture somebody turned into characters, kept as its original.
