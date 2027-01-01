@@ -435,9 +435,18 @@
         copy.textContent = T('Copied · ' + cols + ' wide', 'اتنسخت · ' + cols + ' عرض');
         setTimeout(function () { copy.textContent = T('Copy', 'انسخ'); }, 1800);
       };
+      /* the clipboard carries the fences too: three backticks on the line
+         before the drawing and three on the line after, so what he pastes into
+         Telegram is already a code block and he types nothing around it. No
+         trailing spaces, no blank line inside the fences. */
+      var fenced = function (text) {
+        var body = String(text || '').replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
+        return '```\n' + body + '\n```';
+      };
       var put = function (text, cols) {
+        var out = fenced(text);
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(function () { done(cols); }, function () { selectOut(); });
+          navigator.clipboard.writeText(out).then(function () { done(cols); }, function () { selectOut(); });
         } else selectOut();
       };
       /* the clipboard copy is drawn again at the width Telegram shows whole,
