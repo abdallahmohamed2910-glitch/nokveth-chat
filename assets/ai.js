@@ -1792,6 +1792,33 @@
     return { kind: shown ? 'confirm' : 'nothing', result: null };
   }
 
+  /* Arabic and Latin spellings of one name: روكا and Roka are the same person,
+     and a delete that cannot match them asks a question he already answered. */
+  var AR2LAT = {'\u0627':'a','\u0623':'a','\u0625':'a','\u0622':'a','\u0628':'b','\u062a':'t','\u062b':'th','\u062c':'j','\u062d':'h','\u062e':'kh','\u062f':'d','\u0630':'dh','\u0631':'r','\u0632':'z','\u0633':'s','\u0634':'sh','\u0635':'s','\u0636':'d','\u0637':'t','\u0638':'dh','\u0639':'a','\u063a':'gh','\u0641':'f','\u0642':'q','\u0643':'k','\u0644':'l','\u0645':'m','\u0646':'n','\u0647':'h','\u0648':'o','\u064a':'i','\u0649':'a','\u0629':'a','\u0621':'','\u0624':'o','\u0626':'i','\u064b':'','\u064c':'','\u064d':'','\u064e':'','\u064f':'','\u0650':'','\u0651':'','\u0652':''};
+  function latinise(x) {
+    var out = '';
+    String(x || '').toLowerCase().split('').forEach(function (c) {
+      out += (AR2LAT[c] !== undefined ? AR2LAT[c] : c);
+    });
+    return out.replace(/[^a-z0-9]/g, '');
+  }
+  function nearName(a, b) {
+    var x = latinise(a), y = latinise(b);
+    if (!x || !y) return false;
+    if (x === y) return true;
+    if (Math.abs(x.length - y.length) > 2) return false;
+    var d = [], i, j;
+    for (i = 0; i <= x.length; i += 1) { d[i] = [i]; }
+    for (j = 0; j <= y.length; j += 1) { d[0][j] = j; }
+    for (i = 1; i <= x.length; i += 1) {
+      for (j = 1; j <= y.length; j += 1) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x.charAt(i - 1) === y.charAt(j - 1) ? 0 : 1));
+      }
+    }
+    var dist = d[x.length][y.length];
+    return dist <= (Math.max(x.length, y.length) >= 5 ? 2 : 1);
+  }
+
   /* Clearing a conversation is decided here, not by the model: he says it in
      one sentence, in his own words, and the answer used to be a question about
      which chat he meant while he was telling us exactly that. The target is
@@ -1824,10 +1851,13 @@
 
     var list = (b.threads ? b.threads() : []) || [];
     var hit = null;
+    var words = flat.split(/[^\u0621-\u064Aa-z0-9]+/).filter(Boolean);
     list.forEach(function (th) {
       if (!th || !th.name) return;
       var n = fold(th.name);
-      if (n && flat.indexOf(n) >= 0) hit = th;
+      var byText = n && flat.indexOf(n) >= 0;
+      var bySound = words.some(function (w) { return w.length >= 2 && nearName(w, th.name); });
+      if (byText || bySound) hit = th;
     });
     /* he is inside the conversation he means: the person he is writing with is
        the target, and the conversation's own id is the one on screen */

@@ -10514,6 +10514,7 @@
     var seed = opts.convId
       ? (state.threads || []).filter(function (x) { return x.id === opts.convId; })[0]
       : null;
+    state.lastChat = { convId: opts.convId || '', name: name || '', uid: uid || '' };
     state.dm = { open: true, uid: uid, name: name, convId: opts.convId || '', messages: [], older: [], hasMore: false, unsub: null,
       readOnly: !!opts.readOnly, readAt: seed ? (seed.otherReadAt || 0) : 0, readFailed: false };
     state.dmAtBottom = true;
@@ -15264,6 +15265,10 @@
         return { id: t.id, name: t.otherName || t.name || t.title || '', uid: t.otherUid || '' };
       });
     },
+    /* the private chat he was last inside. He opens the System chat to talk
+       about it, and closing the conversation must not erase which one he
+       meant a second later. */
+    lastChat: function () { return state.lastChat || null; },
     /* the conversation he is sitting in: a private chat left open behind the
        System chat, a room, or the System chat itself. A clear he asks for in
        plain words means the one on screen unless he names another. */
