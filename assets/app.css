@@ -713,3 +713,9 @@ html[data-theme=candy]::after{content:"";position:fixed;inset:0;pointer-events:n
   #pinJump{position:relative}
   .dm-del::after,.ann-pin::after,#pinJump::after{content:"";position:absolute;inset:-9px;border-radius:14px}
 }
+
+/* a link in a message is a link: the site's red, underlined, and it opens
+   where it points instead of sitting there as words */
+.msg-text .nk-link,.sys-note .nk-link,.msg-text a.nk-link{color:var(--accent);text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px;word-break:break-word}
+.msg-text .nk-link:hover,.sys-note .nk-link:hover{color:var(--accent-strong);text-decoration-thickness:2px}
+.msg-text .nk-link:visited,.sys-note .nk-link:visited{color:var(--accent)}

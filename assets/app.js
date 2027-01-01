@@ -2876,8 +2876,35 @@
     return html;
   }
 
+  /* a link the site shows has to be a link: underlined, in the site's red, and
+     it opens where it points. The URLs are lifted out of the raw text first and
+     put back at the very end, so nothing the renderer does afterwards (bold,
+     italics, our own emoji, mention wrapping) can cut one in half. */
+  function linkifyLift(text) {
+    var urls = [];
+    var out = String(text == null ? '' : text).replace(/https?:\/\/[^\s<>"']+/gi, function (m) {
+      var trail = '';
+      while (/[.,;:!?)\]]$/.test(m)) { trail = m.slice(-1) + trail; m = m.slice(0, -1); }
+      if (!m) return trail;
+      urls.push(m);
+      return '\u0001' + (urls.length - 1) + '\u0001' + trail;
+    });
+    return { text: out, urls: urls };
+  }
+
+  function linkifyPutBack(html, urls) {
+    if (!urls || !urls.length) return html;
+    return String(html).replace(/\u0001(\d+)\u0001/g, function (m, i) {
+      var u = urls[Number(i)];
+      if (!u) return '';
+      var href = esc(u);
+      return '<a class="nk-link" href="' + href + '" target="_blank" rel="noopener noreferrer">' + href + '</a>';
+    });
+  }
+
   function highlightMentions(text) {
-    var html = formatText(esc(text));
+    var lifted = linkifyLift(text);
+    var html = formatText(esc(lifted.text));
     /* a custom emoji is one private-use character in the text; the renderer is
        the only place that turns it into a picture */
     if (window.NokvethEmoji) html = window.NokvethEmoji.inject(html);
@@ -2889,7 +2916,7 @@
         return '<span class="mention">' + match + '</span>';
       });
     });
-    return html;
+    return linkifyPutBack(html, lifted.urls);
   }
 
   /* Every surface that shows a piece of a message outside .msg-text needs the
