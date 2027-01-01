@@ -1100,6 +1100,27 @@ export default {
         return new Response(await up.text(), { status: up.status, headers: out });
       }
 
+      /* the channel index: the gateway holds the posts, the key stays here.
+         Same door as /ai - a signed-in account, and the site's own origin. */
+      if (request.method === 'GET' && route === '/search') {
+        const who = await verifyIdToken(bearer(request), env);
+        if (!who) return json({ error: 'no_token' }, 401, cors);
+        const qs = url.searchParams.toString();
+        const target = String(c.SEARCH_URL || 'https://shinigami-gateway.abdallah-mohamed2910.workers.dev/search');
+        let up;
+        try {
+          up = await fetch(target + (qs ? '?' + qs : ''), {
+            headers: { authorization: 'Bearer ' + env.AI_GATEWAY_KEY, accept: 'application/json' }
+          });
+        } catch (e) {
+          return json({ error: 'search_failed', detail: String(e && e.message || e) }, 502, cors);
+        }
+        const out = new Headers(cors);
+        out.set('content-type', up.headers.get('content-type') || 'application/json');
+        out.set('cache-control', 'no-store');
+        return new Response(await up.text(), { status: up.status, headers: out });
+      }
+
       /* short-lived TURN credentials: metered's API mints them here, so no
          static credential is ever published in the page. Without the secret
          the client is told plainly and falls back to STUN. */

@@ -330,7 +330,12 @@
   /* The channel index lives on the gateway: it knows what the news channels
      posted, and the page asks it before the model speaks. Empty config means
      off, so nothing changes until the endpoint exists. */
-  function searchUrl() { return String(cfg().search || '').replace(/\/+$/, ''); }
+  function searchUrl() {
+    var direct = String(cfg().search || '').replace(/\/+$/, '');
+    if (direct) return direct;
+    var proxy = proxyUrl();
+    return proxy ? proxy + '/search' : '';
+  }
 
   function wantsFreshFacts(text) {
     var t = String(text || '');
@@ -340,33 +345,52 @@
 
   function webSearch(query) {
     var base = searchUrl();
-    if (!base || !query) return Promise.resolve([]);
+    if (!base || !query) return Promise.resolve({ posts: [], web: [] });
     return idToken().then(function (t) {
-      return fetch(base + '?q=' + encodeURIComponent(query), {
+      return fetch(base + '?q=' + encodeURIComponent(query) + '&limit=8', {
         headers: t ? { Authorization: 'Bearer ' + t } : {}
       }).then(function (r) { return r.ok ? r.json() : null; });
     }).then(function (data) {
-      if (!data) return [];
+      if (!data) return { posts: [], web: [] };
       var rows = data.results || data.items || data.hits || (Array.isArray(data) ? data : []);
-      return (rows || []).slice(0, 8).map(function (r) {
+      var posts = (rows || []).slice(0, 8).map(function (r) {
         return {
-          title: String(r.title || r.heading || r.name || '').slice(0, 160),
-          text: String(r.text || r.body || r.summary || r.content || r.snippet || '').slice(0, 700),
-          date: String(r.date || r.at || r.published || r.ts || '').slice(0, 40),
-          url: String(r.url || r.link || '').slice(0, 300)
+          channel: String(r.channel || '').slice(0, 40),
+          date: String(r.date || r.at || '').slice(0, 24),
+          title: String(r.title || '').slice(0, 200),
+          text: String(r.text || r.body || r.content || '').slice(0, 900),
+          link: String(r.link || r.url || '').slice(0, 300)
         };
       }).filter(function (r) { return r.text || r.title; });
-    }).catch(function () { return []; });
+      var web = (data.web || []).slice(0, 5).map(function (w) {
+        return {
+          title: String(w.title || '').slice(0, 160),
+          url: String(w.url || '').slice(0, 300),
+          snippet: String(w.snippet || '').slice(0, 400),
+          source: String(w.source || '').slice(0, 60)
+        };
+      });
+      return { posts: posts, web: web };
+    }).catch(function () { return { posts: [], web: [] }; });
   }
 
-  function searchBlock(rows, query) {
-    if (!rows || !rows.length) return '';
-    var lines = rows.map(function (r, i) {
-      return (i + 1) + '. ' + (r.date ? r.date + ' — ' : '') + (r.title ? r.title + ': ' : '') + r.text + (r.url ? ' [' + r.url + ']' : '');
+  function searchBlock(found, query) {
+    var posts = (found && found.posts) || [];
+    var web = (found && found.web) || [];
+    if (!posts.length && !web.length) return '';
+    var out = '\n\n===== READ JUST NOW FROM THE CHANNELS (' + query + ') =====\n' +
+      'These are the newest posts the index holds about it, and the newest web pages. Answer from them, with the dates and the details, and say where each fact came from (the channel name). Do not answer from memory while this block exists. If it does not cover the question, say what it does say and that nothing newer is in the index.\n';
+    posts.forEach(function (r, i) {
+      out += (i + 1) + ') ' + (r.date ? r.date + ' · ' : '') + (r.channel ? '@' + r.channel + ' — ' : '') +
+        (r.title ? r.title + ' — ' : '') + r.text + (r.link ? ' [' + r.link + ']' : '') + '\n';
     });
-    return '\n\n===== LIVE FROM THE CHANNELS (' + query + ') =====\n' +
-      'These are the newest things the channels posted about it, read just now. Answer from them, with the dates and the details, and say which one each fact came from. If they do not cover the question, say what they do say and that nothing newer is there.\n' +
-      lines.join('\n');
+    if (web.length) {
+      out += 'WEB:\n';
+      web.forEach(function (w, i) {
+        out += (i + 1) + ') ' + (w.title || '') + (w.source ? ' (' + w.source + ')' : '') + ': ' + (w.snippet || '') + ' [' + (w.url || '') + ']\n';
+      });
+    }
+    return out;
   }
 
   function buildMessages(userText, imageDataUrl, extra) {
@@ -1735,7 +1759,7 @@
     var firstUser = words || (image ? T('[صورة]', '[an image]') : T('[إيموجي]', '[emoji]'));
     var said = '';
 
-    Promise.all([loadMemory(), liveSnapshot(), wantsFreshFacts(firstUser) ? webSearch(firstUser) : Promise.resolve([])]).then(function (prep) {
+    Promise.all([loadMemory(), liveSnapshot(), wantsFreshFacts(firstUser) ? webSearch(firstUser) : Promise.resolve({ posts: [], web: [] })]).then(function (prep) {
       var fresh = searchBlock(prep[2], firstUser);
       return step(buildMessages(firstUser, image && image.dataUrl, fresh), 0).catch(function (err) {
         /* not every provider on the gateway takes a picture. When it does not,
