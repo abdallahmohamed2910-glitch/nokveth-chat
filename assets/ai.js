@@ -1819,74 +1819,160 @@
     return dist <= (Math.max(x.length, y.length) >= 5 ? 2 : 1);
   }
 
-  /* Clearing a conversation is decided here, not by the model: he says it in
-     one sentence, in his own words, and the answer used to be a question about
-     which chat he meant while he was telling us exactly that. The target is
-     found in his own sentence, or in the chat he is sitting in, and the
-     conversation is cleared at once - with one line after that says what the
-     store actually holds now, never a claim before it is true. */
+  /* Clearing is decided here, not by the model: he says it in one sentence,
+     in his own words, and the answer used to be a question about which chat he
+     meant while he was telling us exactly that. Three shapes are understood:
+     a count ("احذف آخر ٥ من الشات"), a person he names ("امسح الشات بيني وبين
+     روكا"), and the chat he is sitting in when he names nobody. A count never
+     turns into "clear the whole conversation" - a request for five rows once
+     cleared a private chat - and the line afterwards says only what the store
+     confirms is gone. */
+  var CLEAR_ASK = { at: 0 };
+
+  var CLEAR_NUM_WORDS = {
+    'صفر': 0, 'واحد': 1, 'واحده': 1, 'اتنين': 2, 'اثنين': 2, 'اثنتين': 2, 'تلاته': 3, 'ثلاثه': 3,
+    'ثلاث': 3, 'اربعه': 4, 'خمسه': 5, 'خمس': 5, 'سته': 6, 'ست': 6, 'سبعه': 7, 'سبع': 7,
+    'تمنيه': 8, 'ثمانيه': 8, 'تسعه': 9, 'تسع': 9, 'عشره': 10, 'عشر': 10
+  };
+
+  /* how many rows he asked for: a digit run, Latin or Arabic-Indic, or the
+     number written as a word. Zero means he named no number, which is a
+     different request from "one". */
+  function clearCount(flat) {
+    var digits = String(flat || '').replace(/[\u0660-\u0669]/g, function (c) {
+      return String(c.charCodeAt(0) - 0x0660);
+    });
+    var m = digits.match(/(?:^|\s)(\d{1,3})(?=\s|$)/);
+    if (m) return Math.max(0, Math.min(300, parseInt(m[1], 10)));
+    var words = digits.split(/\s+/), i, n;
+    for (i = 0; i < words.length; i++) {
+      n = CLEAR_NUM_WORDS[words[i]];
+      if (n) return n;
+    }
+    return 0;
+  }
+
+  /* A name is written in the script of whoever typed it: he writes «روكا» for
+     a thread whose name is "Roka", and neither the letters nor the order are
+     the same. Both sides are cut to their consonants, and the Arabic letters
+     are read as the Latin ones they stand for, so «روكا» and "Roka" meet at
+     "rk" and «ميراكلوس» and "Miraculous" at "mrkls". */
+  var CLEAR_LETTER = {
+    '\u0627': '', '\u0623': '', '\u0625': '', '\u0622': '', '\u0628': 'b', '\u062a': 't',
+    '\u062b': 't', '\u062c': 'j', '\u062d': 'h', '\u062e': 'k', '\u062f': 'd', '\u0630': 'd',
+    '\u0631': 'r', '\u0632': 'z', '\u0633': 's', '\u0634': 's', '\u0635': 's', '\u0636': 'd',
+    '\u0637': 't', '\u0638': 'z', '\u0639': '', '\u063a': 'g', '\u0641': 'f', '\u0642': 'k',
+    '\u0643': 'k', '\u0644': 'l', '\u0645': 'm', '\u0646': 'n', '\u0647': '', '\u0629': '',
+    '\u0648': '', '\u064a': '', '\u0649': '', '\u0621': '', '\u0626': '', '\u0624': ''
+  };
+
+  function clearSkeleton(str) {
+    var low = String(str || '').toLowerCase(), out = '', i, ch;
+    for (i = 0; i < low.length; i++) {
+      ch = low.charAt(i);
+      if (CLEAR_LETTER[ch] !== undefined) { out += CLEAR_LETTER[ch]; continue; }
+      if (ch === 'c' || ch === 'q') { out += 'k'; continue; }
+      if (ch >= 'a' && ch <= 'z') { if ('aeiouy'.indexOf(ch) < 0) out += ch; }
+    }
+    return out;
+  }
+
   function localClear(text) {
     var t = String(text || '');
     if (!t) return false;
-    var saysClear = /(امسح|إمسح|امسحي|مسح|فرّغ|فرغ|فضّي|شيل|حذف|احذف)/.test(t);
-    var saysThing = /(شات|رسايل|رسائل|محادث|كلام|دردش|هستوري)/.test(t);
-    var enClear = /(clear|delete|wipe|remove|empty|erase)/i.test(t);
-    var enThing = /(chat|messages|conversation|thread|history)/i.test(t);
-    if (!((saysClear && saysThing) || (enClear && enThing))) return false;
     var b = bridge();
     if (!b) return false;
     var fold = function (x) { return b.fold ? b.fold(String(x || '')).s : String(x || '').toLowerCase(); };
     var flat = fold(t);
+    var list = (b.threads ? b.threads() : []) || [];
     var here = b.place ? b.place() : null;
 
-    var namesSystem = /system|سيستم|شات النظام/.test(flat);
-    var pointsHere = /(هنا|الشات ده|الشات دا|المحادثه دي|this chat|here)/.test(flat);
-    if (namesSystem || (pointsHere && (!here || here.where === 'system'))) {
+    /* the person he means, if he names one: the folded name first, then the
+       consonant skeleton of a whole word, so an Arabic name finds a Latin
+       thread without "rk" from Roka hiding inside any other name */
+    var hit = null;
+    var tokens = flat.split(/\s+/).map(clearSkeleton).filter(function (x) { return x; });
+    list.forEach(function (th) {
+      if (hit || !th) return;
+      var nm = fold(th.name || '');
+      if (nm && flat.indexOf(nm) >= 0) { hit = th; return; }
+      var sk = clearSkeleton(th.name || '');
+      if (!sk || sk.length < 2) return;
+      if (tokens.indexOf(sk) >= 0) { hit = th; return; }
+      for (var i = 0; i + 1 < tokens.length; i++) {
+        if (tokens[i] + tokens[i + 1] === sk) { hit = th; return; }
+      }
+    });
+
+    var saysClear = /(امسح|مسح|فرغ|فضي|شيل|حذف|clear|delete|wipe|remove|erase|empty)/.test(flat);
+    var saysChat = /(شات|محادث|chat|conversation|thread)/.test(flat);
+    /* he is answering the question this asked a moment ago: he names the chat
+       instead of repeating "امسح" */
+    var answering = CLEAR_ASK.at && (Date.now() - CLEAR_ASK.at < 180000) && hit && saysChat &&
+      !/(افتح|open|وريني|show|ابعت|send|اقرا|read)/.test(flat);
+    if (!saysClear && !answering) return false;
+    var saysThing = /(شات|رسايل|رساله|محادث|كلام|دردش|هستوري|اشعار|تنبيه|كارت|كروت|chat|messages?|conversation|thread|history|notifications?|cards?)/.test(flat);
+    if (!saysThing) return false;
+
+    var n = clearCount(flat);
+    var saysSystem = /(system|سيستم|شات النظام)/.test(flat);
+    var saysNotices = /(اشعار|تنبيه|كارت|كروت|notification|notices|cards?)/.test(flat);
+    var done = function () { CLEAR_ASK.at = Date.now(); };
+
+    /* a count is a count: the newest N rows of the System chat, never the
+       whole conversation and never a different conversation */
+    if (n > 0) {
+      if (hit || (!saysSystem && !saysNotices && here && here.where === 'dm')) {
+        say(T('المسح بالعدد بيشتغل في شات السيستم. لو عايز تمسح المحادثة كلها قول «امسح المحادثة».',
+          'Deleting a set number of rows works in the System chat. To clear the whole conversation, say «clear the conversation».'));
+        done();
+        return true;
+      }
       if (!b.clearSystemChat) return false;
-      Promise.resolve(b.clearSystemChat()).then(function () {
-        say(T('امسحت شات السيستم كله.', 'The System chat is cleared.'));
-      }).catch(function () { say(T('مقدرتش أمسحه دلوقتي.', 'I could not clear it just now.')); });
+      Promise.resolve(b.clearSystemChat(n)).then(function (gone) {
+        if (gone === n) say(T('امسحت آخر ' + n + ' من شات السيستم.', 'Deleted the newest ' + n + ' rows of the System chat.'));
+        else if (gone > 0) say(T('امسحت ' + gone + ' من ' + n + '، والباقي مش قادر أوصله.', 'Deleted ' + gone + ' of ' + n + '; the rest I could not reach.'));
+        else say(T('مقدرتش أمسح حاجة دلوقتي.', 'I could not delete anything just now.'));
+      }, function () { say(T('مقدرتش أمسح دلوقتي.', 'I could not delete just now.')); });
+      done();
       return true;
     }
 
-    var list = (b.threads ? b.threads() : []) || [];
-    var hit = null;
-    var words = flat.split(/[^\u0621-\u064Aa-z0-9]+/).filter(Boolean);
-    list.forEach(function (th) {
-      if (!th || !th.name) return;
-      var n = fold(th.name);
-      var byText = n && flat.indexOf(n) >= 0;
-      var bySound = words.some(function (w) { return w.length >= 2 && nearName(w, th.name); });
-      if (byText || bySound) hit = th;
-    });
-    /* he is inside the conversation he means: the person he is writing with is
-       the target, and the conversation's own id is the one on screen */
-    /* did he name somebody at all? a name that matched nothing must never fall
-       through to "the only conversation he has" - that would clear the wrong
-       person's chat, and a deleted conversation does not come back */
-    var STOP = { 'شات': 1, 'الشات': 1, 'الرسايل': 1, 'رسايل': 1, 'رسائل': 1, 'الرسائل': 1, 'محادثة': 1, 'المحادثة': 1,
-      'محادثه': 1, 'بتاعي': 1, 'بتاعتي': 1, 'انا': 1, 'و': 1, 'مع': 1, 'بيني': 1, 'وبين': 1, 'بين': 1, 'في': 1,
-      'ده': 1, 'دي': 1, 'دا': 1, 'اللي': 1, 'كله': 1, 'كل': 1, 'هنا': 1, 'على': 1, 'من': 1, 'يا': 1, 'خاص': 1,
-      'خاصة': 1, 'الخاص': 1, 'clear': 1, 'delete': 1, 'wipe': 1, 'remove': 1, 'empty': 1, 'erase': 1,
-      'the': 1, 'my': 1, 'chat': 1, 'messages': 1, 'conversation': 1, 'thread': 1, 'with': 1, 'and': 1,
-      'here': 1, 'this': 1, 'all': 1, 'our': 1, 'between': 1, 'me': 1, 'please': 1 };
-    var namedSomebody = words.some(function (w) { return w.length >= 3 && !STOP[w]; });
-    if (!hit && !namedSomebody && here && here.where === 'dm' && here.convId) hit = { id: here.convId, name: here.name || '' };
-    /* he was in the conversation a moment ago and opened the System chat to
-       ask about it: that is the conversation he means */
-    if (!hit && !namedSomebody && b.lastChat) {
+    /* he named a person, and there is no conversation with them: say so
+       instead of clearing whichever chat happens to be open */
+    if (!hit && /(بيني وبين|بيني و بين|بينك وبين|انا و|أنا و|between me and|me and|with )/.test(flat)) {
+      say(T('مفيش محادثة بينك وبين حد بالاسم ده.', 'There is no conversation with anyone by that name.'));
+      done();
+      return true;
+    }
+
+    /* the System chat: by name, or because that is the chat he is sitting in */
+    if (saysSystem || (!hit && (!here || here.where === 'system'))) {
+      if (!b.clearSystemChat) return false;
+      Promise.resolve(b.clearSystemChat()).then(function (gone) {
+        if (gone > 0) say(T('امسحت شات السيستم كله — ' + gone + ' رسالة.', 'The System chat is cleared — ' + gone + ' rows.'));
+        else if (gone === 0) say(T('شات السيستم فاضي خلاص.', 'The System chat is already empty.'));
+        else say(T('مش قادر أتأكد إنه اتمسح.', 'I cannot confirm it was cleared.'));
+      }, function () { say(T('مقدرتش أمسحه دلوقتي.', 'I could not clear it just now.')); });
+      done();
+      return true;
+    }
+
+    /* the person he named, the conversation he is sitting in, or the one he
+       left a moment ago to ask about it here */
+    if (!hit && here && here.where === 'dm' && here.convId) hit = { id: here.convId, name: here.name || '' };
+    if (!hit && b.lastChat) {
       var last = b.lastChat();
       if (last && last.convId) hit = { id: last.convId, name: last.name || '' };
     }
-    if (!hit && !namedSomebody && list.length === 1) hit = list[0];
     if (!hit) {
-      if (!list.length) { say(T('مفيش محادثة خاصة مفتوحة عندك أمسحها.', 'No private conversation is open to clear.')); return true; }
+      if (!list.length) { say(T('مفيش محادثة خاصة عندك أمسحها.', 'You have no private conversation to clear.')); return true; }
       say(T('أنهي محادثة؟ ' + list.map(function (x) { return x.name; }).join('، ') + '.',
         'Which conversation? ' + list.map(function (x) { return x.name; }).join(', ') + '.'));
       return true;
     }
     if (!b.clearThread) return false;
-    var who = hit.name || T('الشخص ده', 'them');
+    var who = hit.name || T('الشخص ده', 'that person');
     Promise.resolve(b.clearThread(hit.id)).then(function () {
       return b.threadCount ? b.threadCount(hit.id) : 0;
     }).then(function (left) {
@@ -1900,6 +1986,7 @@
           'I asked to clear the conversation with ' + who + ', and I cannot confirm it went.'));
       }
     }).catch(function () { say(T('مقدرتش أمسحها دلوقتي.', 'I could not clear it just now.')); });
+    done();
     return true;
   }
 
