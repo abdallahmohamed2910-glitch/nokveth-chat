@@ -5341,6 +5341,89 @@
     return step(0);
   };
 
+  /* The counted clear, asked of the store itself.
+   *
+   * The page's own SDK answers a delete from its local queue and its cache: a
+   * delete it reports can be one the store never took, which is how a clear of
+   * five rows removed two and said five. This asks the same Firestore API the
+   * SDK itself uses, over HTTPS, with the signed-in account's own id token -
+   * the token the page already carries and already sends to the push relay.
+   * The rules see him and answer as they would for any of his writes, so
+   * nothing is bypassed; the count that comes back is the store's own, read
+   * after the deletes in the same call. No new secret anywhere.
+   */
+  FirebaseBackend.prototype.clearSystemLogStore = function (count, beforeAt) {
+    var self = this;
+    var cfg = (this.config && this.config.firebase) || {};
+    var project = cfg.projectId || '';
+    var many = Number(count) > 0 ? Math.min(Number(count), 300) : 0;
+    var cut = Number(beforeAt) > 0 ? Number(beforeAt) : 0;
+    if (!project || !many) return Promise.resolve(-1);
+    var docsBase = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(project) +
+      '/databases/(default)/documents';
+    var token = '';
+    var list = function (limit) {
+      var body = {
+        structuredQuery: {
+          from: [{ collectionId: 'systemChat' }],
+          orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }],
+          limit: Math.max(1, Math.min(300, limit))
+        }
+      };
+      return fetch(docsBase + ':runQuery', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        if (!res.ok) throw new Error('read ' + res.status);
+        return res.json();
+      }).then(function (rows) {
+        var out = [];
+        (rows || []).forEach(function (r) {
+          var d = r && r.document;
+          if (!d || !d.name) return;
+          var parts = String(d.name).split('/');
+          var at = 0;
+          try { at = Number((d.fields && d.fields.at && d.fields.at.integerValue) || 0); } catch (e) { at = 0; }
+          out.push({ id: parts[parts.length - 1], at: at });
+        });
+        return out;
+      });
+    };
+    var drop = function (id) {
+      return fetch(docsBase + '/systemChat/' + encodeURIComponent(id), {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer ' + token }
+      }).then(function (res) { return res.ok ? 1 : 0; }, function () { return 0; });
+    };
+    var target = [];
+    return self.idToken().then(function (t) {
+      token = t;
+      return list(many + 8);
+    }).then(function (rows) {
+      /* newest first, and only what was written before his own command */
+      target = rows.filter(function (r) { return !cut || r.at < cut; })
+        .slice(0, many).map(function (r) { return r.id; });
+      if (!target.length) return 0;
+      var gone = 0, i = 0;
+      var step = function () {
+        if (i >= target.length) return Promise.resolve(gone);
+        return drop(target[i]).then(function (n) { gone += n; i += 1; return step(); });
+      };
+      return step();
+    }).then(function (gone) {
+      /* the store's answer, not the client's: how many of the rows it was
+         asked about it no longer has */
+      return list(many + 8).then(function (rows) {
+        var left = {};
+        rows.forEach(function (r) { left[r.id] = 1; });
+        return { asked: target.length, gone: target.filter(function (id) { return !left[id]; }).length, deleted: gone };
+      }, function () {
+        return { asked: target.length, gone: -1, deleted: gone };
+      });
+    });
+  };
+
   /* A picture somebody turned into characters, kept as its original.
      *
      * One row per conversion, written by whoever converted: the picture's URL

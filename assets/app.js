@@ -15335,25 +15335,14 @@
         });
       }
       var cut = Number(SYS.ownerAt) || 0;
-      var want = [];
-      var goneIn = function (rows) {
-        var left = {};
-        (rows || []).forEach(function (r) { left[r.id] = 1; });
-        return want.filter(function (r) { return !left[r.id]; }).length;
-      };
-      return read().then(function (rows) {
-        var older = (rows || []).filter(function (r) { return !cut || (Number(r.at) || 0) < cut; });
-        /* a few more than asked for, so an id that turns out to be gone already
-           does not eat into the count he asked for */
-        want = older.slice(Math.max(0, older.length - (many + 6)));
-        if (!want.length) return 0;
-        /* newest first: a counted clear takes the rows closest to his command */
-        if (b.deleteSystemNodes) return b.deleteSystemNodes(want.slice().reverse().map(function (r) { return r.id; }), many);
-        return b.clearSystemLog(many, cut);
-      }).then(function (gone) {
-        /* the number is what the store confirmed row by row; the feed is then
-           redrawn from a fresh read, and a read that fails leaves it alone
-           rather than emptying it */
+      /* where the data is, with his own token: the store does the deleting and
+         the store says how many it no longer has. The SDK's own path answers
+         from a queue and a cache, and that is what let a clear of five remove
+         two and say five. */
+      if (!b.clearSystemLogStore) return Promise.resolve(-1);
+      return b.clearSystemLogStore(many, cut).then(function (out) {
+        var gone = (out && typeof out === 'object') ? Number(out.gone) : Number(out);
+        if (!isFinite(gone)) gone = -1;
         return read().then(function (after) {
           if (after && after.length) rebuild(after);
           return gone;
